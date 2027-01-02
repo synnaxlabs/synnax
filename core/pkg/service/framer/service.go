@@ -509,10 +509,7 @@ func (s *Service) DiskUsage(
 
 // DiskSpace returns the space of the disk that holds the samples, or false when it is
 // not known, as for samples in memory.
-func (s *Service) DiskSpace() (DiskSpace, bool) {
-	space, ok := s.cfg.Framer.DiskSpace()
-	return DiskSpace(space), ok
-}
+func (s *Service) DiskSpace() (framer.DiskSpace, bool) { return s.cfg.Framer.DiskSpace() }
 
 // Recorded returns the bytes of the samples that writers stored since the Core started,
 // before compression. It counts the stamps of a clock too, and no sample that a writer

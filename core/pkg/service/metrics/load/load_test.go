@@ -19,6 +19,7 @@ import (
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,16 +33,16 @@ const interval = 2 * time.Second
 type host struct {
 	mu       sync.Mutex
 	cpuErr   error
-	disk     *framer.DiskSpace
+	disk     *storage.DiskSpace
 	cpu      []cpu.TimesStat
 	recorded telem.Size
 }
 
-func (h *host) diskSpace() (framer.DiskSpace, bool) {
+func (h *host) diskSpace() (storage.DiskSpace, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.disk == nil {
-		return framer.DiskSpace{}, false
+		return storage.DiskSpace{}, false
 	}
 	return *h.disk, true
 }
@@ -72,7 +73,7 @@ var _ = Describe("Monitor", func() {
 	)
 	BeforeEach(func() {
 		h = &host{
-			disk: &framer.DiskSpace{
+			disk: &storage.DiskSpace{
 				Size:    1000 * telem.Gigabyte,
 				Free:    500 * telem.Gigabyte,
 				Reserve: 5 * telem.Gigabyte,

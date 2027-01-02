@@ -35,7 +35,6 @@ var _ = Describe("Service", func() {
 		) {
 			reader := CreateUser(ctx, db, svc)
 			grant(ctx, access.ActionRetrieve, reader.ResourceID(), object)
-			StartRun(svc.Metrics.Run)
 			Eventually(svc.Metrics.Load).
 				Should(HaveField("Memory", BeNumerically(">", 0)))
 			load := MustSucceed(retrieveLoad(

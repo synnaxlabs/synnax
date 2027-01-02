@@ -51,7 +51,7 @@ func (s *Service) DiskUsage(
 		Unread:     channel.KeysFromUint32(usage.Unread),
 	}
 	if disk, ok := s.cfg.Framer.DiskSpace(); ok {
-		res.Disk = &disk
+		res.Disk = new(framer.DiskSpace(disk))
 	}
 	return res, nil
 }

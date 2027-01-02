@@ -20,6 +20,7 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -46,7 +47,7 @@ type Config struct {
 	// is not known.
 	//
 	// [REQUIRED]
-	DiskSpace func() (framer.DiskSpace, bool)
+	DiskSpace func() (storage.DiskSpace, bool)
 	// Recorded returns the bytes of samples that the Core stored since it started.
 	//
 	// [REQUIRED]
@@ -151,7 +152,7 @@ func (m *Monitor) measure() {
 		next.Recording = scale(stored, over, time.Second)
 	}
 	if disk, ok := m.cfg.DiskSpace(); ok {
-		next.Disk = &disk
+		next.Disk = new(framer.DiskSpace(disk))
 		if freed, over := m.free.change(now, disk.Free); over >= minFillingSpan {
 			next.Filling = new(max(0, scale(-freed, over, day)))
 		}

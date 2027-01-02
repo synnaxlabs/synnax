@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -1068,7 +1069,7 @@ var _ = Describe("Service", func() {
 				distribution.LayerConfig{Storage: store.Layer},
 			)
 			l := MustOpenContext(layer.Open(ctx, node))
-			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(framer.DiskSpace{
+			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(storage.DiskSpace{
 				Size:    10 * telem.Gigabyte,
 				Free:    4 * telem.Gigabyte,
 				Reserve: 500 * telem.Megabyte,
