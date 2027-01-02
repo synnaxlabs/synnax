@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { metrics } from "@synnaxlabs/client";
-import { Size } from "@synnaxlabs/x";
+import { Size, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { diskNoteOf, sharesOf } from "@/feature/cluster/load";
@@ -42,24 +42,38 @@ describe("sharesOf", () => {
 
 describe("diskNoteOf", () => {
   it.each([
-    ["nothing while it lasts more than a weekend", 40, 9, null],
-    ["a warning within a weekend", 40, 15, ["Disk full in 48 h", "warning"]],
-    // 30 GB of room, filled in 8.4 hours and in 7.6 hours.
-    ["an error for 8 hours, rounded down", 40, 85.7, ["Disk full in 8 h", "error"]],
-    ["an error for 8 hours, rounded up", 40, 94.7, ["Disk full in 8 h", "error"]],
-    ["a warning from 9 hours on", 40, 80, ["Disk full in 9 h", "warning"]],
-    ["an error within a shift", 40, 120, ["Disk full in 6 h", "error"]],
-    ["minutes when little is left", 11, 24, ["Disk full in 60 min", "error"]],
+    ["nothing while it lasts more than a weekend", TimeSpan.hours(80), null],
     [
-      "that it is full, also when nothing is known yet",
-      10,
-      undefined,
-      ["Disk full", "error"],
+      "a warning within a weekend",
+      TimeSpan.hours(48),
+      ["Disk full in 48 h", "warning"],
     ],
-    ["nothing while it does not fill", 11, 0, null],
-    ["nothing before the Core knows it", 11, undefined, null],
-  ] as const)("should say %s", (_, free, filling, expected) => {
-    const note = diskNoteOf(createLoad(free, filling));
+    ["a warning from 9 h on", TimeSpan.hours(8.6), ["Disk full in 9 h", "warning"]],
+    [
+      "an error for 8 h, from above",
+      TimeSpan.hours(8.4),
+      ["Disk full in 8 h", "error"],
+    ],
+    [
+      "an error for 8 h, from below",
+      TimeSpan.hours(7.6),
+      ["Disk full in 8 h", "error"],
+    ],
+    [
+      "minutes for a short time",
+      TimeSpan.minutes(60),
+      ["Disk full in 60 min", "error"],
+    ],
+    [
+      "no zero while there is room",
+      TimeSpan.seconds(5),
+      ["Disk full in 1 min", "error"],
+    ],
+    ["that it is full", TimeSpan.ZERO, ["Disk full", "error"]],
+    ["nothing while the Core has no forecast", undefined, null],
+  ] as const)("should say %s", (_, diskFullIn, expected) => {
+    // The disk fills fast by what it will take, and the Core has the last word.
+    const note = diskNoteOf({ ...createLoad(40, 500), diskFullIn });
     expect(note && [note.text, note.variant]).toEqual(expected);
   });
 });

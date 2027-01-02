@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Size, TimeStamp } from "@synnaxlabs/x";
+import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -32,6 +32,7 @@ const createCluster = (): Cluster => ({
         reserve: Size.gigabytes(10),
       },
       filling: Size.gigabytes(60),
+      diskFullIn: TimeSpan.hours(12),
     },
   })),
   pairs: [],
