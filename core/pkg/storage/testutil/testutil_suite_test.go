@@ -23,3 +23,5 @@ func TestTestutil(t *testing.T) {
 	msgpack.RegisterUUID()
 	RunSpecs(t, "Storage Testutil Suite", SuiteConfig())
 }
+
+var _ = ShouldNotLeakGoroutinesPerSpec()

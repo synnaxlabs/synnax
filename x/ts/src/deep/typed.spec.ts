@@ -80,7 +80,7 @@ describe("typed paths", () => {
     it("should keep any field name a path", () => {
       const root = deep.path<Record<string, string>>();
       const names = ["toString", "constructor"];
-      names.forEach((name) => expect(String(root[name])).toEqual(name));
+      for (const name of names) expect(String(root[name])).toEqual(name);
     });
 
     it("should type a field as its value", () => {

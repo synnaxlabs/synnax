@@ -82,6 +82,9 @@ a stop from the scaler, such as by a spot interruption, reruns the failed jobs o
 run once it completes, on its first attempt only and never for a merge group run. Logs
 to runner_scaler_history.
 
+Fail fast (fail_fast.py): cancels a merge group's CI run on its first failed job, and
+starts Merge - Rerun on the first attempt. Logs to runner_scaler_history.
+
 Seats (seats.py): starts a stopped agent, review, or issue seat when a job that asks for
 its labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
@@ -143,6 +146,7 @@ from common import (
 )
 from cost import QUERY_TIME, Cost, Lister
 from events import Events
+from fail_fast import FailFast
 from gate import (
     DRAIN_TIMEOUT,
     GATE_CMD,
@@ -251,6 +255,7 @@ class Controller:
         log: Log,
         webhook: Webhook,
         reruns: Reruns,
+        fail_fast: FailFast,
     ) -> None:
         self.channels = channels
         self.github = github
@@ -264,6 +269,7 @@ class Controller:
         self.log = log
         self.webhook = webhook
         self.reruns = reruns
+        self.fail_fast = fail_fast
         self.pool = ThreadPoolExecutor(8)
         self.known: set[str] = set()
         # Runners whose short name matches more than one instance.
@@ -326,8 +332,22 @@ class Controller:
             or not cost.keys() <= self.cost_channels
         ):
             self.refresh_channels(found)
-        events = self.jobs.apply(self.webhook.drain())
+        deliveries = self.webhook.drain()
+        events = self.jobs.apply(deliveries)
         self.jobs.resync(sy.TimeStamp.now())
+        # Ahead of the steps that can raise, because the next cycle does not get these
+        # jobs again.
+        self.fail_fast.step(
+            [
+                *(
+                    d["workflow_job"]
+                    for d in deliveries
+                    if d.get("action") == "completed"
+                ),
+                *self.jobs.drain_unsuccessful(),
+            ],
+            now=sy.TimeStamp.now(),
+        )
         for runner, lines in self.jobs.poll().items():
             events.setdefault(runner, []).extend(lines)
         events = {r: lines for r, lines in events.items() if r in self.known}
@@ -641,6 +661,7 @@ def main(
         log=log,
         webhook=webhook,
         reruns=Reruns(github=github, log=scaler_log, path=reruns),
+        fail_fast=FailFast(github=github, log=scaler_log),
     )
     try:
         while True:

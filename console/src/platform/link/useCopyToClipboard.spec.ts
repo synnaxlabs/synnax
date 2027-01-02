@@ -18,6 +18,10 @@ import { renderHookWithConsole } from "@/testutil";
 
 const CORE = createCore("My Core");
 
+const LOCAL_ONLY =
+  "This Core's address works only on this computer. To share links, connect to the " +
+  "Core with an address that others can reach.";
+
 describe("Link.useCopyToClipboard", () => {
   let writeText: Mock;
   beforeEach(() => {
@@ -44,6 +48,34 @@ describe("Link.useCopyToClipboard", () => {
         Link.create(CORE, { type: "range", key: "r1" }),
       ),
     );
+  });
+
+  it.each([
+    ["localhost", "warning", LOCAL_ONLY],
+    ["127.0.0.2", "warning", LOCAL_ONLY],
+    ["::1", "warning", LOCAL_ONLY],
+    ["10.0.0.4", "success", ""],
+    ["core.example.com", "success", ""],
+  ])("copies a link to %s with a %s", async (host, variant, description) => {
+    const { result } = await renderHookWithConsole(() => ({
+      copy: Link.useCopyToClipboard(),
+      notifications: Status.useNotifications(),
+    }));
+    const core = createCore("My Core", { host });
+    act(() => result.current.copy({ core, name: "My Core" }));
+    await waitFor(() =>
+      expect(
+        result.current.notifications.statuses.map((s) => ({
+          variant: s.variant,
+          name: s.name,
+          message: s.message,
+          description: s.description,
+        })),
+      ).toEqual([
+        { variant, name: "My Core", message: "Copied link to clipboard", description },
+      ]),
+    );
+    expect(writeText).toHaveBeenCalledWith(Link.create(core));
   });
 
   it("reports a Core whose host is not valid", async () => {

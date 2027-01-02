@@ -118,38 +118,46 @@ func (q *videoQueue) apply(applied int) {
 func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(q.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			var (
-				in   = q.In.Outlet()
-				out  chan<- Response
-				next Response
-			)
-			if q.counted >= q.backlog {
-				in = nil
-			}
-			if len(q.queue) > 0 {
-				// The head may be late with no new frame to check it.
-				q.dropLate(q.queue[0].Frame, false)
-			}
-			if len(q.queue) > 0 {
-				out, next = q.Out.Inlet(), q.queue[0].Response
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case out <- next:
-				q.atRead = false
-				q.pop()
-			case res, ok := <-in:
-				if !ok {
-					return q.drain(ctx)
-				}
-				q.atRead = false
-				q.receive(res)
-			}
+	sCtx.Go(q.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (q *videoQueue) Run(ctx context.Context) error {
+	defer q.Out.Close()
+	return q.serve(ctx)
+}
+
+func (q *videoQueue) serve(ctx context.Context) error {
+	for {
+		var (
+			in   = q.In.Outlet()
+			out  chan<- Response
+			next Response
+		)
+		if q.counted >= q.backlog {
+			in = nil
 		}
-	}, o.Signal...)
+		if len(q.queue) > 0 {
+			// The head may be late with no new frame to check it.
+			q.dropLate(q.queue[0].Frame, false)
+		}
+		if len(q.queue) > 0 {
+			out, next = q.Out.Inlet(), q.queue[0].Response
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case out <- next:
+			q.atRead = false
+			q.pop()
+		case res, ok := <-in:
+			if !ok {
+				return q.drain(ctx)
+			}
+			q.atRead = false
+			q.receive(res)
+		}
+	}
 }
 
 // drain sends the queued responses after the inlet closes.

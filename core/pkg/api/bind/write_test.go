@@ -63,12 +63,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// copyRequest is a request that copies its sources.
-type copyRequest struct{ sources []resource.ID }
+// readsRequest is a request that reads its sources.
+type readsRequest struct{ sources []resource.ID }
 
-var _ bind.Copy = copyRequest{}
+var _ bind.Reads = readsRequest{}
 
-func (r copyRequest) Sources() []resource.ID { return r.sources }
+func (r readsRequest) Sources() []resource.ID { return r.sources }
 
 // namedRequest is a write request that names records.
 type namedRequest struct{ records []resource.ID }
@@ -203,10 +203,10 @@ func writeAs(
 ) error {
 	_, err := bind.Write(
 		binder,
-		func(ctx context.Context, tx gorp.Tx, _ copyRequest) (struct{}, error) {
+		func(ctx context.Context, tx gorp.Tx, _ readsRequest) (struct{}, error) {
 			return struct{}{}, f(ctx, tx)
 		},
-	)(SubjectCtx(ctx, subject), copyRequest{sources: sources})
+	)(SubjectCtx(ctx, subject), readsRequest{sources: sources})
 	return err
 }
 
@@ -2230,6 +2230,62 @@ var _ = Describe("RehearseRetrievable", func() {
 		Expect(svc.Label.NewRetrieve().
 			Where(label.MatchKeys(l.Key)).
 			Exists(ctx, db)).To(BeFalse())
+	})
+})
+
+var _ = Describe("RehearseRights", func() {
+	createLabelAs := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		rights rbac.Rights,
+		l label.Label,
+	) (label.Label, error) {
+		GinkgoHelper()
+		Expect(rights.Allows(access.ActionCreate, l.ResourceID())).To(
+			Equal(l.Name == "allowed"),
+		)
+		return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+	}
+
+	It("Should return the error that the write fails with, or roll back", func(
+		ctx SpecContext,
+	) {
+		u := newUser(ctx)
+		rehearse := bind.RehearseRights(binder, createLabelAs)
+		Expect(rehearse(AuthedCtx(ctx, u), label.Label{
+			Key: uuid.New(), Name: "denied", Color: labelColor,
+		})).To(MatchError(access.ErrDenied))
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLabel})
+		l := label.Label{Key: uuid.New(), Name: "allowed", Color: labelColor}
+		Expect(rehearse(AuthedCtx(ctx, u), l)).To(Succeed())
+		Expect(labelExists(ctx, l.Key)).To(BeFalse())
+	})
+})
+
+var _ = Describe("DryRun", func() {
+	It("Should return what a write returns, store nothing, and need no right", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(bind.DryRun(binder, func(
+			ctx context.Context,
+			tx gorp.Tx,
+			_ rbac.Rights,
+			l label.Label,
+		) (label.Label, error) {
+			err := svc.Label.NewWriter(tx).Create(ctx, &l)
+			return l, err
+		})(AuthedCtx(ctx, newUser(ctx)), label.Label{Name: "dry", Color: labelColor}))
+		Expect(l.Key).ToNot(BeZero())
+		Expect(labelExists(ctx, l.Key)).To(BeFalse())
+	})
+
+	It("Should return the error of the write", func(ctx SpecContext) {
+		failed := errors.New("failed")
+		Expect(bind.DryRun(binder, func(
+			context.Context, gorp.Tx, rbac.Rights, label.Label,
+		) (label.Label, error) {
+			return label.Label{Name: "partial"}, failed
+		})(AuthedCtx(ctx, newUser(ctx)), label.Label{})).Error().To(MatchError(failed))
 	})
 })
 

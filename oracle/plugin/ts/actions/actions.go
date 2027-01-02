@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,11 +78,35 @@ func (p *Plugin) generateFile(
 	outputPath string,
 	req *plugin.Request,
 ) ([]byte, error) {
+	return imports.Render(
+		func(aliases map[imports.Key]string) ([]byte, *imports.Manager, error) {
+			data := buildData(typ, actions, outputPath, req, aliases)
+			content, err := plugin.Render(fileTemplate, data)
+			return content, data.Manager, err
+		},
+		imports.Key{Path: "zod", Name: "z"},
+		imports.Key{Path: actionsModule(outputPath), Name: "actions"},
+	)
+}
+
+// actionsModule returns the module that the template calls actions.
+func actionsModule(outputPath string) string {
+	return paths.CalculateImport(outputPath, "client/ts/src/actions")
+}
+
+func buildData(
+	typ resolution.Type,
+	actions []resolution.Action,
+	outputPath string,
+	req *plugin.Request,
+	aliases map[imports.Key]string,
+) *templateData {
 	mgr := imports.NewManager()
 	fp := &tstypes.FieldProcessor{
 		Imports:    mgr,
 		Namespace:  typ.Namespace,
 		OutputPath: outputPath,
+		Aliases:    aliases,
 		Request:    req,
 	}
 
@@ -125,9 +149,8 @@ func (p *Plugin) generateFile(
 		data.KeyZ = "keyZ"
 		mgr.AddImport(sameDir+"/types.gen", "keyZ")
 	}
-	mgr.AddImport(paths.CalculateImport(outputPath, "client/ts/src/actions"), "actions")
-
-	return plugin.Render(fileTemplate, data)
+	mgr.AddImport(actionsModule(outputPath), "actions")
+	return data
 }
 
 // templateData's fields are read by fileTemplate, so they must stay exported.

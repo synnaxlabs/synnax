@@ -133,17 +133,22 @@ func moves() svctestutil.Moves[schematic.Key, *schematic.Schematic, schematic.Ac
 		New: func(name string, p project.Key) *schematic.Schematic {
 			return &schematic.Schematic{Name: name, Project: &p}
 		},
+		NewInGroup: func(name string, g group.Key, p *project.Key) *schematic.Schematic {
+			return &schematic.Schematic{Name: name, Group: &g, Project: p}
+		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key schematic.Key,
-		) (e *schematic.Schematic, err error) {
-			e = new(schematic.Schematic)
-			err = svc.NewRetrieve().
+		) (*schematic.Schematic, error) {
+			var e schematic.Schematic
+			if err := svc.NewRetrieve().
 				Where(schematic.MatchKeys(key)).
-				Entry(e).
-				Exec(ctx, snap)
-			return e, err
+				Entry(&e).
+				Exec(ctx, snap); err != nil {
+				return nil, err
+			}
+			return &e, nil
 		},
 		Location: func(e *schematic.Schematic) (*group.Key, *project.Key) {
 			return e.Group, e.Project

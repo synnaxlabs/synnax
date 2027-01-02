@@ -13,6 +13,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -20,7 +21,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from conftest import APP_ID, HOUR, NOW, Clock, Server, github as connect, key
-from github import API, REPO, GitHub, send
+from github import API, REPO, GitHub, refused, send
 
 RUNNERS = f"{API}/repos/{REPO}/actions/runners"
 RUNNER = "ubuntu-build-bot-i-0aaa"
@@ -175,6 +176,67 @@ class TestRuns:
     def test_should_rerun_the_failed_jobs(self, github: GitHub, server: Server) -> None:
         github.rerun_failed(7)
         assert server.reruns == [7]
+
+    def test_should_cancel_a_run(self, github: GitHub, server: Server) -> None:
+        github.cancel(7)
+        assert server.cancels == [7]
+
+    def test_should_accept_a_cancel_of_a_finished_run(
+        self, github: GitHub, server: Server
+    ) -> None:
+        server.failures[f"{API}/repos/{REPO}/actions/runs/7/cancel"] = 409
+        github.cancel(7)
+        assert server.cancels == []
+
+    def test_should_raise_any_other_refusal_of_a_cancel(
+        self, github: GitHub, server: Server
+    ) -> None:
+        server.failures[f"{API}/repos/{REPO}/actions/runs/7/cancel"] = 403
+        with pytest.raises(urllib.error.HTTPError):
+            github.cancel(7)
+
+    def test_should_dispatch_a_workflow_on_main(
+        self, github: GitHub, server: Server
+    ) -> None:
+        github.dispatch("merge.rerun.yaml", inputs={"run": "7"})
+        assert server.dispatches == [
+            ("merge.rerun.yaml", {"ref": "main", "inputs": {"run": "7"}})
+        ]
+
+    def test_should_read_the_head_of_a_branch(
+        self, github: GitHub, server: Server
+    ) -> None:
+        server.heads["queue/pr-1"] = "abc"
+        assert github.head("queue/pr-1") == "abc"
+        assert github.head("queue/pr-2") is None
+
+
+class TestRefused:
+    """Tests for telling a lasting refusal from one that a later try gets past."""
+
+    @staticmethod
+    def error(code: int, **headers: str) -> urllib.error.HTTPError:
+        message = Message()
+        for name, value in headers.items():
+            message[name.replace("_", "-")] = value
+        return urllib.error.HTTPError(API, code, "refused", message, None)
+
+    @pytest.mark.parametrize("code", [403, 404, 422])
+    def test_should_hold_for_a_client_error(self, code: int) -> None:
+        assert refused(self.error(code, x_ratelimit_remaining="4999"))
+
+    @pytest.mark.parametrize("code", [401, 429, 502])
+    def test_should_pass_a_transient_error(self, code: int) -> None:
+        assert not refused(self.error(code))
+
+    @pytest.mark.parametrize(
+        "headers", [{"x_ratelimit_remaining": "0"}, {"retry_after": "60"}]
+    )
+    def test_should_pass_a_rate_limit(self, headers: dict[str, str]) -> None:
+        assert not refused(self.error(403, **headers))
+
+    def test_should_pass_an_error_without_a_response(self) -> None:
+        assert not refused(TimeoutError())
 
 
 class Handler(BaseHTTPRequestHandler):

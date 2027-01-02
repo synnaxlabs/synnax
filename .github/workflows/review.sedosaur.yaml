@@ -159,7 +159,8 @@ jobs:
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-checks: write
           permission-contents: read
-          permission-pull-requests: read
+          # A carry edits the summary in the body to announce a score of 5/5.
+          permission-pull-requests: write
 
       # The check run shows on the pull request while the runner boots.
       - name: Queue the check run

@@ -1476,6 +1476,15 @@ func analyzeExprReadReassignment(
 	sym.Reassigned = true
 }
 
+// channelWriteID returns the ID of the channel that a write to sym reaches. A variable
+// that holds an input channel has the ID of that input.
+func channelWriteID(sym *symbol.Symbol) uint32 {
+	if sym.SourceID != nil {
+		return uint32(*sym.SourceID)
+	}
+	return uint32(sym.ID)
+}
+
 func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
@@ -1491,16 +1500,8 @@ func analyzeChannelAssignment(
 		panic(fnErr)
 	}
 	if fn != nil {
-		// Use SourceID if available (for variables assigned from input params),
-		// otherwise use the symbol's own ID
-		writeID := uint32(channelSym.ID)
-		if channelSym.SourceID != nil {
-			writeID = uint32(*channelSym.SourceID)
-		}
-		fn.Channels.Write[writeID] = channelSym.Name
+		fn.Channels.Write[channelWriteID(channelSym)] = channelSym.Name
 	}
-
-	// Track this as a channel write in the function
 
 	// Analyze and type-check the expression
 	expr := ctx.AST.Expression()

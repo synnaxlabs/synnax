@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -360,24 +360,7 @@ func compileSeriesCompoundAssignment(
 		return err
 	}
 
-	switch sym.Kind {
-	case symbol.KindVariable, symbol.KindInput:
-		ctx.Writer.WriteLocalSet(scope.ID)
-	case symbol.KindStatefulVariable:
-		ctx.Writer.WriteLocalSet(scope.ID)
-		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
-		ctx.Writer.WriteLocalGet(scope.ID)
-		ctx.Resolver.EmitStateStoreSeries(ctx.Writer, ctx.WriterID, elemType)
-	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock, symbol.KindOutput,
-		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
-		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient, symbol.KindStruct:
-		fallthrough
-	default:
-		return errors.Newf("compound assignment not supported for %v", sym.Kind)
-	}
-
-	return nil
+	return emitCompoundStore(ctx, scope)
 }
 
 func compileCompoundAssignment(

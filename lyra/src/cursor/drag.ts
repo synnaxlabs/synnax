@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -85,6 +85,8 @@ export const useDrag = ({
     const { pointerId } = e;
     const start = xy.construct(e);
     const press = e.nativeEvent;
+    // A cancel event carries no coordinates, so the drag ends at the last move.
+    let last = start;
     let started = false;
     const listeners = new AbortController();
 
@@ -97,6 +99,7 @@ export const useDrag = ({
     const handleMove = (me: PointerEvent): void => {
       if (me.pointerId !== pointerId) return;
       const next = xy.construct(me);
+      last = next;
       if (!started) {
         if (Math.hypot(next.x - start.x, next.y - start.y) < DRAG_THRESHOLD) return;
         started = true;
@@ -130,7 +133,8 @@ export const useDrag = ({
         // persist move-built state on end, and a release can outrun the frame.
         callBoth(move.flush, () => {
           if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
-          onEnd?.(box.construct(start, xy.construct(ee)), ee);
+          const end = ee.type === "pointercancel" ? last : xy.construct(ee);
+          onEnd?.(box.construct(start, end), ee);
         }),
       );
     };

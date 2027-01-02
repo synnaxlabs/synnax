@@ -495,7 +495,6 @@ describe("AnalogWrite ports", () => {
     );
     const max = await screen.findByLabelText("Maximum value");
     await waitFor(() => expect(max.getAttribute("aria-invalid")).toBe("true"));
-    fireEvent.pointerEnter(max);
     expect(
       await screen.findByText("The device has no range from 0 to 100 V"),
     ).toBeTruthy();

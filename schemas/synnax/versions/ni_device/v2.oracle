@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/ni_chassis/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/spatial/v0"
@@ -266,28 +267,33 @@ Device struct {
     rack          rack.Key        {
         @doc value "is the key of the rack the device is connected to."
     }
-    name          string          {
-        @doc value "is a human-readable name for the device."
+    name          resource.Name   {
+        @doc value           "is a human-readable name for the device."
+        @validate min_length 1
     }
     serial        string?         {
         @doc value           """
             is the serial number of the device. Absent on simulated hardware.
         """
+        @go imex             omit
         @validate min_length 1
     }
     resource_name string          {
         @doc value """
             is the NI-MAX resource name of the device, a GUID that survives renames.
         """
+        @go imex   omit
     }
     alias         string = "" {
         @doc value """
             is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
             every scan, so it follows a rename.
         """
+        @go imex   omit
     }
     model         string          {
         @doc value "is the product name of the device."
+        @go imex   omit
     }
     chassis       ni_chassis.Key? {
         @doc value """
@@ -299,6 +305,7 @@ Device struct {
             is what the Driver read from DAQmx about the device. Absent until the Driver
             reads it.
         """
+        @go imex   omit
     }
     identifier    string?         {
         @doc value   """
@@ -323,6 +330,7 @@ Device struct {
 
     @doc value     "is an NI module in a chassis, or a standalone USB or PCIe device."
     @go entry      "ni_device"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ni_device"

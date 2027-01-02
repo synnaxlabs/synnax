@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -125,6 +125,26 @@ describe("Input.TimeSpan", () => {
   });
 
   describe("inline", () => {
+    it("should select the whole value at each click that focuses the field", async () => {
+      const { getByText } = await renderThemed(
+        <>
+          <button>Elsewhere</button>
+          <Input.TimeSpan inline value={HOUR} onChange={vi.fn()} />
+        </>,
+      );
+      const field = page.getByRole("textbox");
+      const input = field.element() as HTMLInputElement;
+      for (let i = 0; i < 3; i++) {
+        await userEvent.click(field);
+        expect([input.selectionStart, input.selectionEnd]).toEqual([
+          0,
+          input.value.length,
+        ]);
+        await userEvent.click(getByText("Elsewhere"));
+        act(() => input.blur());
+      }
+    });
+
     const field = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("textbox");
 
     it("should show the hint under the readings of the value", () => {

@@ -128,11 +128,10 @@ export const Provider = ({
   // The question only grows, so a channel that recovers, or that comes and goes, sends
   // no new request.
   const [asked, setAsked] = useState(NO_KEYS);
-  const lost = [...reports.values()].flatMap(({ stale, missing, unmatched }) => [
-    ...stale,
-    ...missing,
-    ...unmatched,
-  ]);
+  // A large table gives all of its cells the few reports of its channels.
+  const lost = [...new Set(reports.values())].flatMap(
+    ({ stale, missing, unmatched }) => [...stale, ...missing, ...unmatched],
+  );
   const keys = sorted([...asked, ...lost.filter((key) => primitive.isNonZero(key))]);
   if (keys.length > asked.length) setAsked(keys);
   const asks = visible && !editable && isConnected(connection);
