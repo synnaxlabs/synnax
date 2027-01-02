@@ -246,6 +246,38 @@ describe("Symbol node", () => {
     expect(getComputedStyle(lamp).strokeWidth).toBe("1px");
   });
 
+  it("should turn a group in a nested svg once in a symbol with a click", async () => {
+    const client = createTestClient();
+    const markup =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+      '<svg width="5" height="5"><g class="inner"><rect width="5" height="5"/></g></svg></svg>';
+    const symbol = await client.schematics.symbols.create({
+      name: `Nested ${id.create()}`,
+      data: {
+        drawing: { type: "svg", markup },
+        states: DATA.states,
+        commands: [
+          { key: "set", name: "Set", state: "active", value: { type: "ask" } },
+        ],
+        interactions: [{ type: "fire", key: "click", command: "set" }],
+      },
+    });
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
+    });
+    const { container } = await renderNode(Wrapper, {
+      spec: { type: "custom", key: symbol.key },
+      states: [{ key: "active", source: { type: "local", value: 0 } }],
+      orientation: "right",
+    });
+    const inner = await vi.waitUntil(() =>
+      queryButton(container)?.querySelector(".inner"),
+    );
+    expect(getComputedStyle(inner).transform).toBe("none");
+  });
+
   it("should draw no fill on a shape that sets none", async () => {
     const lamp = await renderLamp();
     expect(getComputedStyle(lamp).fill).toBe("none");

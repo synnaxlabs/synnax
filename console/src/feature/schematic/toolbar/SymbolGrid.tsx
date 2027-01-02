@@ -105,7 +105,7 @@ const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>
  * takes its paints in place of reading them through a hook.
  */
 const DragPicture = (props: Schematic.Node.Custom.DrawingProps): ReactElement => (
-  <Schematic.Node.Primitive.Div orientation="left">
+  <Schematic.Node.Primitive.Div>
     <Schematic.Node.Custom.Drawing {...props} />
   </Schematic.Node.Primitive.Div>
 );

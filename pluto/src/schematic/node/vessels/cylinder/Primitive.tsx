@@ -105,10 +105,7 @@ export const Cylinder = ({
   const transform = `scale(${sx},${sy})`;
 
   return (
-    <Primitive.Div
-      orientation={orientation}
-      className={CSS.cls(className, CSS.B("cylinder"))}
-    >
+    <Primitive.Div className={CSS.cls(className, CSS.B("cylinder"))}>
       <Primitive.SVG
         dimensions={dimensions}
         orientation={orientation}

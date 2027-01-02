@@ -70,7 +70,6 @@ export const OffPageReference = ({
         CSS.loc(orientation),
         className,
       )}
-      orientation={orientation}
       style={style}
       title={title}
     >

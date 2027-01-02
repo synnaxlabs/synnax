@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,10 +46,7 @@ export const Setpoint = ({
   readback,
   ...rest
 }: RenderProps): ReactElement => (
-  <Primitive.Div
-    className={CSS.cls(CSS.B("setpoint"), className)}
-    orientation={orientation}
-  >
+  <Primitive.Div className={CSS.cls(CSS.B("setpoint"), className)}>
     <Handle.Rectangle
       orientation={orientation}
       left={0.5}

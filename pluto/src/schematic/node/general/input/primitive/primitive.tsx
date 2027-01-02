@@ -51,10 +51,7 @@ export const Input = ({
 }: PrimitiveProps): ReactElement => {
   const shown = draft.value ?? "";
   return (
-    <Primitive.Div
-      orientation={orientation}
-      className={CSS.cls(CSS.B("input-symbol"), className)}
-    >
+    <Primitive.Div className={CSS.cls(CSS.B("input-symbol"), className)}>
       <Handle.Rectangle
         orientation={orientation}
         left={0}

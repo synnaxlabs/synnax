@@ -169,14 +169,13 @@ const Drawn = ({
   );
   if (onClick == null)
     return (
-      <Primitive.Div ref={anchorRef} orientation={orientation} className={className}>
+      <Primitive.Div ref={anchorRef} className={className}>
         {drawing}
       </Primitive.Div>
     );
   return (
     <Toggle.Button
       ref={anchorRef}
-      orientation={orientation}
       className={className}
       onClick={onClick}
       onClickDelay={onClickDelay}
