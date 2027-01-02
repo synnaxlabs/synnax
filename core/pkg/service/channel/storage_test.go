@@ -495,6 +495,10 @@ var _ = Describe("Stored samples", func() {
 			data.Key(),
 			(2 * telem.SecondTS).Range(3*telem.SecondTS),
 		)).To(Equal([]channel.UnitKey{4}))
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(svc.StoredUnits(ended, data.Key(), telem.TimeRangeMax)).Error().
+			To(MatchError(context.Canceled))
 	})
 
 	It("Should return no types for a channel with no stored samples", func(

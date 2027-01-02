@@ -35,24 +35,13 @@ const (
 // Format formats Oracle source code in the canonical style. It returns source unchanged
 // when source does not parse.
 func Format(source string) (string, error) {
-	input := antlr.NewInputStream(source)
-	lexer := parser.NewOracleLexer(input)
-	stream := antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel)
-	p := parser.NewOracleParser(stream)
-
-	errListener := &errorListener{}
-	lexer.RemoveErrorListeners()
-	lexer.AddErrorListener(errListener)
-	p.RemoveErrorListeners()
-	p.AddErrorListener(errListener)
-
-	tree := p.Schema()
-	if errListener.hasErrors {
+	tree, diags := parser.Parse(source)
+	if diags != nil && !diags.Ok() {
 		return source, nil
 	}
 
 	f := &formatter{
-		tokens:  stream,
+		tokens:  tree.GetParser().GetTokenStream(),
 		sb:      &strings.Builder{},
 		emitted: make(set.Set[int]),
 	}
@@ -61,24 +50,8 @@ func Format(source string) (string, error) {
 	return f.sb.String(), nil
 }
 
-// errorListener tracks whether any syntax errors occurred.
-type errorListener struct {
-	*antlr.DefaultErrorListener
-	hasErrors bool
-}
-
-func (e *errorListener) SyntaxError(
-	_ antlr.Recognizer,
-	_ any,
-	_, _ int,
-	_ string,
-	_ antlr.RecognitionException,
-) {
-	e.hasErrors = true
-}
-
 type formatter struct {
-	tokens *antlr.CommonTokenStream
+	tokens antlr.TokenStream
 	sb     *strings.Builder
 	// emitted holds the token indices of the comments already written.
 	emitted       set.Set[int]
@@ -141,11 +114,10 @@ func (f *formatter) unwrittenLineComments(from, to antlr.Token) []antlr.Token {
 // emitLeadingComments emits any comments at the very start of the file. Returns true if
 // any comments were emitted.
 func (f *formatter) emitLeadingComments() bool {
-	f.tokens.Fill()
-	allTokens := f.tokens.GetAllTokens()
 	var emitted bool
 	prevEndLine := 0
-	for _, tok := range allTokens {
+	for i := range f.tokens.Size() {
+		tok := f.tokens.Get(i)
 		if tok.GetChannel() == hiddenChan {
 			if tok.GetTokenType() == commentLine || tok.GetTokenType() == commentBlk {
 				prevEndLine = f.emitLeadingComment(tok, emitted, prevEndLine)

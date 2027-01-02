@@ -10,7 +10,7 @@
 import { channel, labjack, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, id, primitive } from "@synnaxlabs/x";
+import { deep, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
@@ -20,10 +20,8 @@ import {
   thermocoupleRateZ,
   uniqueTerminalsZ,
 } from "@/feature/labjack/task/checks";
-import {
-  convertPortTypeToReadChannelType,
-  convertReadChannelTypeToPortType,
-} from "@/feature/labjack/task/convertChannelTypeToPortType";
+import { convertReadChannelTypeToPortType } from "@/feature/labjack/task/convertChannelTypeToPortType";
+import { createReadChannelOn, fitsPort } from "@/feature/labjack/task/createChannelOn";
 import { Port } from "@/feature/labjack/task/port";
 import { PortField } from "@/feature/labjack/task/PortField";
 import { maxTerminalChars, terminalOf } from "@/feature/labjack/task/ports";
@@ -56,7 +54,6 @@ const Properties = () => (
     <Flex.Box x wrap>
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -217,35 +214,6 @@ const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
 };
 
 /**
- * Creates a channel on the port. It copies the template when the template's type fits
- * the port, which keeps a thermocouple a thermocouple on an AI port.
- */
-const createChannelOn = (
-  port: Device.AIPort | Device.DIPort,
-  template?: ReadChannel,
-): ReadChannel => {
-  const type =
-    template != null && convertReadChannelTypeToPortType(template.type) === port.type
-      ? template.type
-      : convertPortTypeToReadChannelType(port.type);
-  const zero = createReadChannel(type);
-  const next: ReadChannel = {
-    ...(template == null
-      ? zero
-      : Task.unbindRead(
-          deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type]),
-        )),
-    key: id.create(),
-    name: "",
-    port: port.key,
-  };
-  // A differential copy reads against the pair of its own port.
-  if ("negChan" in next && next.negChan != null)
-    next.negChan = Device.negativeChannelOf(port.key) ?? undefined;
-  return next;
-};
-
-/**
  * Creates a copy of the channel with the key, or an analog channel without one, on the
  * lowest free port of its type, then of the other type. Null when the channel to copy
  * is gone or every port is taken.
@@ -264,7 +232,7 @@ const createNextChannel = (
   const backup =
     preferred === Device.DI_PORT_TYPE ? Device.AI_PORT_TYPE : Device.DI_PORT_TYPE;
   const port = Port.getOpen(channels, model, [preferred, backup]);
-  return port == null ? null : createChannelOn(port, template);
+  return port == null ? null : createReadChannelOn(port, template);
 };
 
 interface ChannelsFormProps {
@@ -297,10 +265,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
         ...Device.PORTS[model][Device.DI_PORT_TYPE],
       ]}
       create={(channels, port) =>
-        createChannelOn(
-          port,
-          channels.find((c) => convertReadChannelTypeToPortType(c.type) === port.type),
-        )
+        createReadChannelOn(port, channels.find(fitsPort(port)))
       }
       name={(c) => channelName(c, identifier)}
     />

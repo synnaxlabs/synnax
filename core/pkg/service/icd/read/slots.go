@@ -119,12 +119,12 @@ func (rd SlotRead) slots(
 			s := rd.slot(i, b, msg)
 			s.Virtual = virtual
 			s.Exclusive = !rd.VirtualShared || !channels[b.binding.Channel].Virtual
-			s.Name = rd.Prefix + "_"
+			s.Name, s.Default = b.binding.Name, rd.Prefix+"_"
 			name := channel.EscapeName(b.name)
 			if kind := kindOf(msg); kind != "" && clashes.Contains(name) {
-				s.Name += channel.EscapeName(kind) + "_"
+				s.Default += channel.EscapeName(kind) + "_"
 			}
-			s.Name += name
+			s.Default += name
 			s.Set = func(key channel.Key) ([]string, any) {
 				messages[i].Bindings[b.at].Channel = key
 				return rd.messagesPath(), messages
@@ -166,13 +166,16 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 		entry += " (" + rd.Name + ")"
 	}
 	return config.Slot{
-		Path:     channelIn(rd.Keys, i, b.at),
-		Position: channelIn(rd.Path, i, b.at),
-		Channel:  b.binding.Channel,
-		DataType: dataType,
-		Accepts:  accepts,
-		Entry:    entry,
-		Disabled: rd.Disabled,
+		Path:         bindingIn(rd.Keys, i, b.at, "channel"),
+		Position:     bindingIn(rd.Path, i, b.at, "channel"),
+		NamePosition: bindingIn(rd.Path, i, b.at, "name"),
+		Channel:      b.binding.Channel,
+		DataType:     dataType,
+		Accepts:      accepts,
+		Entry:        entry,
+		Disabled:     rd.Disabled,
+		Scale:        b.binding.Scale,
+		Unit:         b.unit,
 	}
 }
 
@@ -192,7 +195,8 @@ func (t Tag) Slots(
 	s.Accepts = lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
 		return takes(dt)
 	})
-	s = s.Input(t.Scale != nil)
+	s.Scale = t.Scale
+	s = s.Input()
 	if t.Raw == nil {
 		return []config.Slot{s}
 	}
@@ -204,11 +208,11 @@ func (rd SlotRead) messagesPath() []string {
 	return append(slices.Clone(rd.Keys), "messages")
 }
 
-// channelIn returns the path of the channel of binding j of message i under base.
-func channelIn(base []string, i, j int) []string {
+// bindingIn returns the path of field of binding j of message i under base.
+func bindingIn(base []string, i, j int, field string) []string {
 	return append(
 		slices.Clone(base),
-		"messages", strconv.Itoa(i), "bindings", strconv.Itoa(j), "channel",
+		"messages", strconv.Itoa(i), "bindings", strconv.Itoa(j), field,
 	)
 }
 

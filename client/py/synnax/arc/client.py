@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -72,21 +72,36 @@ class _UpdateTaskResponse(BaseModel):
     task: task_.Payload | None = None
 
 
-class _UnitChangesRequest(BaseModel):
+class _AffectedProgramsRequest(BaseModel):
     arc: Key | None = None
     channel: channel_.Key | None = None
-    labels: list[channel_.LabelUnitPayload] | None = None
+    actions: list[channel_.Action] | None = None
+    tasks: list[task_.Key] | None = None
+    correct_units: bool = False
 
 
-class UnitChanges(BaseModel):
-    """The records whose programs take other numbers, or do not compile, with a change
-    of units.
-    """
+class UnitMove(BaseModel):
+    """A channel whose new samples get another unit."""
 
-    effects: list[channel_.UnitEffect] = Field(default_factory=list)
-    """Each record that changes and that you may read, with its changes."""
+    channel: channel_.Key
+    """The key of the channel."""
+    name: str
+    """The name of the channel."""
+    old: str
+    """The unit of the stored samples."""
+    new: str
+    """The unit of the new samples."""
+
+
+class AffectedPrograms(BaseModel):
+    """The records whose programs a change affects."""
+
+    programs: list[channel_.AffectedProgram] = Field(default_factory=list)
+    """Each record that you may read, with what changes in its program."""
     hidden: int = 0
-    """The number of records that change and that you may not read."""
+    """The number of records that you may not read."""
+    unit_moves: list[UnitMove] = Field(default_factory=list)
+    """Each channel that you may read and that gets another unit."""
 
 
 class Automation(AutomationPayload):
@@ -155,6 +170,7 @@ class Client:
         self,
         *,
         name: str,
+        handle: str = "",
         graph: Graph | None = None,
         text: Text | None = None,
         mode: Mode = "text",
@@ -173,12 +189,29 @@ class Client:
         arc: Arc | Sequence[Arc] | None = None,
         *,
         name: str = "",
+        handle: str = "",
         graph: Graph | None = None,
         text: Text | None = None,
         mode: Mode = "text",
         type: Type = "automation",
         project: project_.Key | None = None,
     ) -> Arc | list[Arc]:
+        """Creates one or more Arcs directly under the Arcs root.
+
+        :param arc: The Arc or the Arcs to create. When omitted, one is created from the
+            other arguments.
+        :param name: The name of the Arc.
+        :param handle: What links and import paths name the Arc by. The Core makes one
+            from the name when empty.
+        :param graph: The nodes and edges of a graph-mode Arc.
+        :param text: The source code of a text-mode Arc.
+        :param mode: Whether the Arc is written as text or as a graph.
+        :param type: Whether the Arc runs on a rack or holds code to import.
+        :param project: The key of the project that holds the Arc.
+        :returns: The created Arc, or a list of them when ``arc`` is a list.
+        :raises ValidationError: If a name or a handle is taken or invalid.
+        :raises ValueError: If the Arc has both a graph and a text.
+        """
         is_single = not isinstance(arc, Sequence)
         to_create: list[Payload]
         if isinstance(arc, Sequence):
@@ -188,7 +221,10 @@ class Client:
         else:
             to_create = [
                 _PAYLOADS[type](
-                    name=name, project=project, source=_source(mode, text, graph)
+                    name=name,
+                    handle=handle,
+                    project=project,
+                    source=_source(mode, text, graph),
                 )
             ]
         # The Core sets reads and writes at each compile and refuses them at a create,
@@ -208,6 +244,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -227,6 +264,27 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        folders: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_program: bool = ...,
+        include_changes: bool = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Arc: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -246,6 +304,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -267,6 +326,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
@@ -305,9 +365,11 @@ class Client:
         """Retrieves Arcs from the Core. With no arguments, retrieves every Arc.
 
         Each filter field takes a value, a list of values, or an operator, and an Arc
-        must match every field. A plain ``key`` or ``name`` returns one Arc.
+        must match every field. A plain ``key``, ``name``, or ``handle`` returns
+        one Arc.
 
         :param key: Keeps Arcs with this key.
+        :param handle: Keeps Arcs with this handle. Two folders can hold one handle.
         :param name: Keeps Arcs with this name.
         :param folders: Keeps Arcs in any of these folders.
         :param projects: Keeps Arcs in any of these projects.
@@ -328,8 +390,9 @@ class Client:
             since its task was deployed.
         :param include_status: Whether the Core sets each module's compile status.
         :param one: Returns one Arc for any filter.
-        :returns: One Arc for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of Arcs. The list leaves out keys that do not exist.
+        :returns: One Arc for a plain ``key``, ``name``, or ``handle`` or when ``one``
+            is set, otherwise a list of Arcs. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one Arc is wanted and none matches.
         :raises MultipleFoundError: If one Arc is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one Arc is wanted
@@ -360,13 +423,12 @@ class Client:
         )
 
     def rename(self, key: Key, name: str) -> None:
-        """Renames an Arc.
+        """Renames an Arc. Its handle, which links and import paths name it by, stays.
 
         :param key: The key of the Arc to rename.
-        :param name: The new name for the Arc. The name of a module must be an
-            identifier.
+        :param name: The new name for the Arc.
         :raises NotFoundError: If no Arc has the key.
-        :raises ValidationError: If the name is invalid.
+        :raises ValidationError: If the name is empty or taken in the folder.
         """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))
@@ -461,43 +523,52 @@ class Client:
         return None if res.task is None else self._tasks.sugar([res.task])[0]
 
     @overload
-    def retrieve_unit_changes(self, *, arc: Key) -> UnitChanges: ...
+    def retrieve_affected_programs(self, *, arc: Key) -> AffectedPrograms: ...
 
     @overload
-    def retrieve_unit_changes(
-        self,
-        *,
-        channel: channel_.Key,
-        labels: Sequence[channel_.LabelUnitPayload],
-    ) -> UnitChanges: ...
+    def retrieve_affected_programs(
+        self, *, channel: channel_.Key, actions: Sequence[channel_.Action]
+    ) -> AffectedPrograms: ...
 
-    def retrieve_unit_changes(
+    @overload
+    def retrieve_affected_programs(
+        self, *, tasks: Sequence[task_.Key], correct_units: bool = False
+    ) -> AffectedPrograms: ...
+
+    def retrieve_affected_programs(
         self,
         *,
         arc: Key | None = None,
         channel: channel_.Key | None = None,
-        labels: Sequence[channel_.LabelUnitPayload] | None = None,
-    ) -> UnitChanges:
-        """Retrieves the records whose programs take other numbers, or do not compile,
-        once an Arc reads its channels in their units, or once a channel has the
-        labels. Changes nothing.
+        actions: Sequence[channel_.Action] | None = None,
+        tasks: Sequence[task_.Key] | None = None,
+        correct_units: bool = False,
+    ) -> AffectedPrograms:
+        """Retrieves the records whose programs take other numbers, lose samples, or do
+        not compile after a change. Changes nothing.
 
-        :param arc: The key of the Arc that would read its channels in their units, as
+        :param arc: The key of an Arc that would read its channels in their units, as
             update_task with use_units makes it do.
-        :param channel: The key of the channel that would get the labels.
-        :param labels: The new texts of units of the channel.
-        :returns: The records that change.
-        :raises NotFoundError: When the Arc or the channel does not exist.
-        :raises ValidationError: When a label is not valid.
+        :param channel: The key of a channel that would get the actions.
+        :param actions: The edits of the channel, as for client.channels.dispatch.
+        :param tasks: The keys of tasks to deploy. A task that a deploy would refuse
+            adds no record.
+        :param correct_units: Checks a deploy of tasks with correct_units, as in
+            client.tasks.configure.
+        :returns: The records whose programs the change affects.
+        :raises NotFoundError: When the Arc, the channel, or a task does not exist.
+        :raises ValidationError: When an action is not valid.
         """
         return self._client.send(
-            "/arc/unit-changes",
-            _UnitChangesRequest(
+            "/arc/affected-programs",
+            _AffectedProgramsRequest(
                 arc=arc,
                 channel=channel,
-                labels=None if labels is None else list(labels),
+                actions=None if actions is None else list(actions),
+                tasks=None if tasks is None else list(tasks),
+                correct_units=correct_units,
             ),
-            UnitChanges,
+            AffectedPrograms,
         )
 
     def _sugar(self, payloads: list[Payload]) -> list[Arc]:

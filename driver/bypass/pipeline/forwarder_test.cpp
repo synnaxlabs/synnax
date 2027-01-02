@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,7 @@
 #include "x/cpp/fs/file.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/unit/unit.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bypass/pipeline/forwarder.h"
@@ -1121,10 +1122,16 @@ TEST(ForwarderTest, ReusesSentFramesForCopies) {
 /// old series of that one, and send each frame with only its own channels and data.
 TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     const auto server = factory();
+    // No frame goes to the Core before the first write returns, so that write has none
+    // to give back.
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
     // A commit after each frame confirms that the Core took it.
     Forwarder forwarder(server, {.channels = {1, 2}}, {.commit_frames = 1});
     auto fr = frame(0);
-    ASSERT_NIL(forwarder.write(fr));
+    const auto err = forwarder.write(fr);
+    gate.set_value();
+    ASSERT_NIL(err);
     ASSERT_EQ(fr.size(), 0);
     ASSERT_AWAITED_SAME(server->writes->size(), 1);
     // The forwarder thread gives back a sent frame after the Core confirms it, so a
@@ -2422,22 +2429,29 @@ public:
 
 /// @brief it should cost a write no wait while the Core takes no frames.
 TEST(ForwarderTest, DoesNotWaitOnAStalledCore) {
-    const auto server = std::make_shared<SlowThenStuckFactory>(100);
-    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
-    x::defer::defer release([&server] { server->lose(); });
+    const auto server = std::make_shared<GatedFactory>();
+    const auto clock = std::make_shared<TestClock>();
+    const auto reads = std::make_shared<std::atomic<size_t>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN, .clock = [clock, reads] {
+             ++*reads;
+             return clock->now();
+         }}
+    );
+    x::defer::defer release([&server] { server->allow_all(); });
     ASSERT_NIL(forwarder.opened());
-    const Deadline deadline("the Core to stall");
-    while (!server->stuck) {
-        ASSERT_TRUE(deadline.check());
-        ASSERT_NIL(forwarder.write(frame(0)));
-    }
-    // Lets the stall bound pass once, so the writes below see a stalled Core.
     ASSERT_NIL(forwarder.write(frame(0)));
-    const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < 2000; i++)
-        ASSERT_NIL(forwarder.write(frame(0)));
-    // A write that polls for the Core first would take 50 us each.
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(40));
+    // The Core holds this frame, so only the writes below read the clock.
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
+    clock->advance(std::chrono::hours(1));
+    const size_t before = *reads;
+    constexpr size_t writes = 2000;
+    for (size_t i = 1; i <= writes; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    // Each write reads the clock once to see the stall. A wait would read it again.
+    EXPECT_EQ(*reads - before, writes);
 }
 
 /// @brief it should stop making writes wait once a slow Core stops taking frames, so
@@ -6963,6 +6977,10 @@ protected:
     const std::shared_ptr<Warnings> warnings = std::make_shared<Warnings>();
     /// @brief runs before each read of stored samples.
     std::function<void()> on_read = [] {};
+    /// @brief the reads of stored samples that fail before one succeeds.
+    std::atomic<int> failed_reads = 0;
+    /// @brief reads the stored range of a refused group.
+    ReadStored read_stored;
 
     static Times at(const std::vector<std::int64_t> &times) {
         return {times.begin(), times.end()};
@@ -6983,6 +7001,51 @@ protected:
             fr.emplace_time(g, x::telem::Series(std::vector{x::telem::Timestamp(t)}));
         }
         return fr;
+    }
+
+    /// @returns a frame with a sample at each of times on each time group.
+    static x::telem::Frame frame_of(const Times &times) {
+        x::telem::Frame fr;
+        for (std::uint32_t g = 0; g < 3; g++) {
+            fr.emplace(g + 1, x::telem::Series(std::vector<float>(times.size())));
+            fr.emplace_time(g, x::telem::Series(times));
+        }
+        return fr;
+    }
+
+    /// @brief stores in one segment of the spool a frame for each of frames, with those
+    /// times on each time group, or with a sample on channel 1 and no times for none.
+    [[nodiscard]] spool::Header spool_frames(const std::vector<Times> &frames) const {
+        auto header = three_groups();
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (const auto &times: frames)
+            EXPECT_NIL(writer->write(
+                times.empty() ? x::telem::Frame(1, x::telem::Series(1.0f))
+                              : frame_of(times)
+            ));
+        EXPECT_NIL(writer->close());
+        return header;
+    }
+
+    /// @brief makes the Core refuse each commit on channel as not valid, for one stored
+    /// range that holds every time.
+    void refuse_group(const std::uint32_t channel) {
+        this->read_stored = [](const std::vector<std::uint32_t> &,
+                               x::telem::Timestamp,
+                               const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{std::optional{always()}, x::errors::NIL};
+        };
+        this->server->block(channel, always(), x::errors::VALIDATION, true);
+    }
+
+    /// @brief makes another writer store times on channel once the Core refused a
+    /// batch and then its first frame, which splits the frame.
+    void store_after_split(const std::uint32_t channel, const Times &times) const {
+        this->server->on_open =
+            [server = this->server.get(), channel, times, done = false]() mutable {
+                if (server->refusals < 2 || std::exchange(done, true)) return;
+                server->store(channel, times);
+            };
     }
 
     static spool::Header three_groups() {
@@ -7039,15 +7102,18 @@ protected:
             .breaker = {.base_interval = x::telem::MILLISECOND},
             .spool = this->spool,
             .segment_header = fixed_header(header),
+            .read_stored = this->read_stored,
             .read_times =
                 [this, read = this->server->read_times()](
                     const spool::ChannelBounds &bounds,
                     const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
                     const std::shared_ptr<freighter::Canceler> &canceler
-                ) {
-                    this->on_read();
-                    return read(bounds, types, canceler);
-                },
+                ) -> std::pair<spool::StoredTimes, x::errors::Error> {
+                this->on_read();
+                if (this->failed_reads.fetch_sub(1) > 0)
+                    return {{}, freighter::UNREACHABLE};
+                return read(bounds, types, canceler);
+            },
             .clock = [clock = this->clock] { return clock->now(); },
         };
         if (budget != nullptr) config.budget = budget;
@@ -7172,6 +7238,184 @@ TEST_F(ForwarderMissingTest, WaitsAgainForALaterHoldOfTheBacklog) {
     ASSERT_EQ(this->server->taken(2), at({20, 30, 40}));
     ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
     ASSERT_EQ(forwarder->dropped().total(), 1);
+}
+
+/// @brief a group of a split frame that the Core holds in part, and one that it
+/// refuses.
+struct SplitCase {
+    std::string name;
+    std::uint32_t partial;
+    std::uint32_t refused;
+    /// @brief the reads of stored samples that fail.
+    int failed_reads = 0;
+};
+
+class ForwarderSplitTest : public ForwarderMissingTest,
+                           public ::testing::WithParamInterface<SplitCase> {
+protected:
+    /// @brief checks that the Core has each sample of times once, without the refused
+    /// group, and that the forwarder sent only the ones at sent of the partial group.
+    void expect_stored(const Times &times, const Times &sent) const {
+        const auto &p = GetParam();
+        for (const std::uint32_t channel: {1, 2, 3}) {
+            const auto refused = channel == p.refused;
+            EXPECT_EQ(this->server->stored(channel), refused ? Times{} : times);
+            if (channel == p.partial) { EXPECT_EQ(this->server->taken(channel), sent); }
+        }
+    }
+};
+
+/// @brief it should send the samples that the Core lacks of a time group that the Core
+/// holds in part, when it sends the frame one group at a time, send the other groups
+/// once, and count only the group that the Core refused.
+TEST_P(ForwarderSplitTest, SendsTheMissingSamplesOfAGroup) {
+    const auto times = at({10, 11, 12, 13});
+    const auto header = this->spool_frames({times});
+    this->failed_reads = GetParam().failed_reads;
+    this->server->block(GetParam().refused, always(), x::errors::VALIDATION, true);
+    this->store_after_split(GetParam().partial, at({12, 13}));
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    this->expect_stored(times, at({10, 11}));
+    ASSERT_EQ(forwarder->dropped().refused, 1);
+    ASSERT_EQ(forwarder->dropped().total(), 1);
+}
+
+/// @brief it should lose no group of a split frame when an earlier writer also sent a
+/// frame with no times after it.
+TEST_P(ForwarderSplitTest, SendsEachGroupBeforeAFrameWithNoTimes) {
+    const auto times = at({10, 11, 12, 13});
+    const auto header = this->spool_frames({times, {}});
+    this->failed_reads = GetParam().failed_reads;
+    this->server->block(GetParam().refused, always(), x::errors::VALIDATION, true);
+    this->store_after_split(GetParam().partial, at({12, 13}));
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    this->expect_stored(times, at({10, 11}));
+    ASSERT_EQ(forwarder->dropped().refused, 1);
+    ASSERT_EQ(forwarder->dropped().total(), 1);
+}
+
+/// @brief it should ask the Core once to refuse a group of a split frame, and leave the
+/// group out of the later frames in the same stored range, and count each of them.
+TEST_P(ForwarderSplitTest, LeavesARefusedGroupOutOfTheLaterFrames) {
+    std::vector<Times> frames;
+    Times times;
+    for (std::int64_t t = 10; t < 110; t += 10) {
+        frames.push_back(at({t, t + 1}));
+        times.insert(times.end(), frames.back().begin(), frames.back().end());
+    }
+    const auto header = this->spool_frames(frames);
+    this->failed_reads = GetParam().failed_reads;
+    this->refuse_group(GetParam().refused);
+    this->store_after_split(GetParam().partial, at({11}));
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    Times sent = times;
+    std::erase(sent, x::telem::Timestamp(11));
+    this->expect_stored(times, sent);
+    // The batch, its first frame, and the group alone.
+    ASSERT_EQ(this->server->refusals.load(), 3);
+    ASSERT_EQ(forwarder->dropped().refused, frames.size());
+    ASSERT_EQ(forwarder->dropped().total(), frames.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Groups,
+    ForwarderSplitTest,
+    ::testing::Values(
+        SplitCase{.name = "FirstThenRefused", .partial = 1, .refused = 2},
+        SplitCase{.name = "FirstThenLastRefused", .partial = 1, .refused = 3},
+        SplitCase{.name = "MiddleAfterRefused", .partial = 2, .refused = 1},
+        SplitCase{.name = "MiddleThenRefused", .partial = 2, .refused = 3},
+        SplitCase{.name = "LastAfterRefused", .partial = 3, .refused = 1},
+        SplitCase{
+            .name = "FirstWithFailedReads",
+            .partial = 1,
+            .refused = 3,
+            .failed_reads = 2,
+        },
+        SplitCase{
+            .name = "LastWithFailedReads",
+            .partial = 3,
+            .refused = 1,
+            .failed_reads = 2,
+        }
+    ),
+    [](const ::testing::TestParamInfo<SplitCase> &info) { return info.param.name; }
+);
+
+/// @brief it should count a refused group of a later frame that the Core holds in part,
+/// when it leaves the group out of the missing samples of that frame.
+TEST_F(ForwarderMissingTest, CountsARefusedGroupOfALaterFrameThatTheCoreHoldsInPart) {
+    const auto header = this->spool_frames({at({10}), at({20}), at({30})});
+    this->server->store(2, at({20}));
+    this->server->store(2, at({30}));
+    this->refuse_group(3);
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->stored(1), at({10, 20, 30}));
+    ASSERT_EQ(this->server->stored(2), at({10, 20, 30}));
+    ASSERT_EQ(this->server->taken(3), Times{});
+    ASSERT_EQ(forwarder->dropped().refused, 3);
+    ASSERT_EQ(forwarder->dropped().total(), 3);
+}
+
+/// @brief it should count a refused group of a frame once while a hold of another group
+/// makes the frame go again.
+TEST_F(ForwarderMissingTest, CountsARefusedGroupOnceWhileTheFrameGoesAgain) {
+    const auto header = this->spool_frames({at({10}), at({20}), at({30})});
+    this->refuse_group(3);
+    this->server->block(1, only(20), x::errors::HELD, true);
+    const auto forwarder = this->open(header);
+    // The batch, its first frame, and the group alone, and then the hold.
+    ASSERT_AWAITED_AT_LEAST(this->server->refusals.load(), 6);
+    ASSERT_EQ(forwarder->dropped().refused, 3);
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), at({10, 20, 30}));
+    ASSERT_EQ(this->server->taken(2), at({10, 20, 30}));
+    ASSERT_EQ(this->server->taken(3), Times{});
+    ASSERT_EQ(forwarder->dropped().total(), 3);
+}
+
+/// @brief it should count a refused group of a frame once when the missing samples of
+/// the frame wait for a hold and go again.
+TEST_F(ForwarderMissingTest, CountsARefusedGroupOnceWhileTheMissingSamplesGoAgain) {
+    const auto header = this->spool_frames({at({10}), at({20}), at({30})});
+    this->server->store(2, at({20}));
+    this->refuse_group(3);
+    this->server->block(1, only(20), x::errors::HELD);
+    const auto forwarder = this->open(header);
+    // The batch, its first frame, and the group alone, and then the hold.
+    ASSERT_AWAITED_AT_LEAST(this->server->refusals.load(), 6);
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), at({10, 20, 30}));
+    ASSERT_EQ(this->server->taken(2), at({10, 30}));
+    ASSERT_EQ(this->server->taken(3), Times{});
+    ASSERT_EQ(forwarder->dropped().refused, 3);
+    ASSERT_EQ(forwarder->dropped().total(), 3);
+}
+
+/// @brief it should send the missing samples of the frames before and after a frame
+/// with no times.
+TEST_F(ForwarderMissingTest, SendsTheMissingSamplesAroundAFrameWithNoTimes) {
+    this->server->store(1, at({10, 20}));
+    const auto header = this->spool_frames({at({10}), {}, at({20})});
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10, 20}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
 }
 
 /// @brief it should send each missing sample once when the connection to the Core fails
@@ -7784,9 +8028,12 @@ TEST_F(ForwarderSpoolTest, CommitsTheSentFramesDuringAPause) {
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_AWAITED_SAME(server->persisted_values().size(), 4);
+    ASSERT_AWAITED_SAME(server->written_values().size(), 5);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 4}));
+    // The live writer stores a frame that comes after the reopen.
+    auto stored = server->written_values();
+    std::ranges::sort(stored);
+    ASSERT_EQ(stored, (std::vector<float>{0, 1, 2, 3, 4}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
@@ -12077,6 +12324,10 @@ TEST(ForwarderTest, CopiesTheTimeOfAFrameIntoASpentFrame) {
 /// filled again by emplace keeps the time of each group through the filter.
 TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
     const auto server = factory();
+    // No frame goes to the Core before the first write returns, so that write has none
+    // to give back.
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
     Forwarder forwarder(
         server,
         {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
@@ -12084,7 +12335,10 @@ TEST(ForwarderTest, GivesBackASpentFrameWithNoGroups) {
     );
     auto fr = three_groups(0, x::telem::Timestamp(1000));
     fr.writer = 7;
-    ASSERT_NIL(forwarder.write(fr));
+    const auto err = forwarder.write(fr);
+    gate.set_value();
+    ASSERT_NIL(err);
+    ASSERT_EQ(fr.channels, nullptr);
     ASSERT_TRUE(awaited(
         [&] { return same(server->writes->size(), 1); },
         "server->writes->size() == 1"
@@ -12378,6 +12632,37 @@ TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInItsUnitsAndTypes) {
     EXPECT_EQ(in_unit->header.unit_keys, other_unit.unit_keys);
     const auto in_type = ASSERT_NIL_P(this->spool->open_reader(left[1]));
     EXPECT_EQ(in_type->header.data_types, other_type.data_types);
+}
+
+/// @brief it should claim no segment in another unit than its writer names when only a
+/// text names both units.
+TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInTheTextOfItsUnit) {
+    auto kpa = task_header();
+    kpa.unit_keys = {x::unit::NAMED_KEY};
+    kpa.unit_texts = {{1, "kPa"}};
+    auto bar = kpa;
+    bar.unit_texts = {{1, "bar"}};
+    write_segment(*this->spool, kpa, 1);
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(bar));
+        ASSERT_NIL(writer->write(stamped(100)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.spool = this->spool, .segment_header = fixed_header(kpa)}
+    );
+    ASSERT_NIL(forwarder.write(stamped(300)));
+    ASSERT_AWAITED_AT_LEAST(server->written.load(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), std::vector<float>{0});
+    const auto left = this->spool->segments();
+    ASSERT_EQ(left.size(), 1);
+    const auto in_bar = ASSERT_NIL_P(this->spool->open_reader(left[0]));
+    EXPECT_EQ(in_bar->header.unit_texts, bar.unit_texts);
 }
 
 /// @brief it should name the unit that each spooled channel was written in for the

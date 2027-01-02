@@ -887,6 +887,22 @@ describe("createBuilder", () => {
     expect(String(caught)).toMatch(/demo rename action/);
   });
 
+  it("should not read the schemas of the other action types", () => {
+    const keyZ = vi.fn(() => z.string());
+    const lazyZ: z.ZodType<Action> = z.discriminatedUnion("type", [
+      z.object({ type: z.literal("rename"), rename: z.object({ name: z.string() }) }),
+      z.object({
+        type: z.literal("set_item"),
+        setItem: z.object({ key: z.lazy(keyZ), value: z.number() }),
+      }),
+    ]);
+    const buildLazy = actions.createBuilder("demo", lazyZ);
+    buildLazy("rename", "rename")({ name: "a" });
+    expect(keyZ).not.toHaveBeenCalled();
+    buildLazy("set_item", "setItem")({ key: "a", value: 1 });
+    expect(keyZ).toHaveBeenCalled();
+  });
+
   it("should not build an action type that the union does not hold", () => {
     // @ts-expect-error - the union holds no rname action.
     expect(() => build("rname", "rename")({ name: "a" })).toThrow(zod.ParseError);

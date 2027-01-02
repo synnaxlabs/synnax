@@ -51,7 +51,8 @@ field with no channel.
 
 The **Source** under **Timestamp** of a message sets its timestamps:
 
-- **Poll time** -> the time halfway through the request.
+- **Poll time** -> the time halfway between the send of the request and the start of the
+  response. It does not include the time to connect.
 - **Payload value** -> the value of a timestamp **Field** of the message, in the format
   of that field: ISO 8601, or Unix time in seconds, milliseconds, microseconds, or
   nanoseconds. A field with a constant default cannot give the timestamps.

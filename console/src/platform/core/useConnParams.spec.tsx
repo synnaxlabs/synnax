@@ -247,7 +247,10 @@ describe("Core.useConnParams", () => {
   it("should reach a CNSA 2.0 Core through the TLS proxy", async () => {
     mocks.tlsProxy = TLS_PROXY;
     const { result } = await renderParams({ ...CORE, password: "pw", cnsa2: true });
-    expect(result.current).toMatchObject({ host: "example.com", tlsProxy: TLS_PROXY });
+    expect(result.current).toMatchObject({
+      host: "example.com",
+      tlsProxy: `${TLS_PROXY}/cnsa2`,
+    });
   });
 
   it("should log in to a CNSA 2.0 Core with a code through the TLS proxy", async () => {
@@ -260,7 +263,7 @@ describe("Core.useConnParams", () => {
       redirectUri: "https://example.com:9095/",
     };
     const { result } = await renderParams({ ...CORE, oidc, cnsa2: true });
-    expect(result.current).toMatchObject({ oidc, tlsProxy: TLS_PROXY });
+    expect(result.current).toMatchObject({ oidc, tlsProxy: `${TLS_PROXY}/cnsa2` });
   });
 
   it("should give new parameters when the user turns CNSA 2.0 off", async () => {

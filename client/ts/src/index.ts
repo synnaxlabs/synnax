@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,6 +68,7 @@ export {
   PlanChangedError,
   ProviderLinkedError,
   ProviderRefusedError,
+  PullFirstError,
   QueryError,
   RepeatedUsernameError,
   ReversalTooLargeError,
@@ -125,6 +126,7 @@ export { task } from "@/task";
 export { tcp } from "@/tcp";
 export { text } from "@/text";
 export { tls } from "@/tls";
+export { tree } from "@/tree";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { video } from "@/video";

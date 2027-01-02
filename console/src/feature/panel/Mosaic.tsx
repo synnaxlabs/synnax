@@ -264,8 +264,21 @@ const EmptyTabContent = ({
   );
 };
 
+type MarkedTabQuery = Panel.RetrieveQuery & { resource: resource.ID | null };
+
+// Selects the tab key alone, so a change elsewhere in the panel does not render the
+// mosaic again.
+const useMarkedTab = Panel.Scope.bindHook(
+  Panel.createSelector<panel.TabKey | undefined, MarkedTabQuery>(
+    ({ root }, { resource: id }) =>
+      id == null ? undefined : panel.findTabByResource(root, id)?.key,
+  ),
+);
+
 const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const selected = Session.Panel.useSelectSelectedTabs();
+  const markedResource = Session.Panel.useSelectMarked() ?? null;
+  const marked = useMarkedTab({ resource: markedResource });
   const handleSelect = Session.Panel.useSelectTab();
   const focusedTab = Session.Panel.useSelectFocusedTab();
   const isOverlaid = Session.Panel.useSelectIsTabOverlaid(undefined, focusedTab);
@@ -284,6 +297,7 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
       onStopOverlay={handleStopOverlay}
       flashing={flashing}
       onFlashEnd={handleFlashEnd}
+      marked={marked}
       onReopen={handleReopen}
       onCreateTab={onCreateTab}
       onFileDrop={onFileDrop}

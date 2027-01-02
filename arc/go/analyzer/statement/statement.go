@@ -590,10 +590,7 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
 		return false
 	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
 	)
@@ -1536,9 +1533,8 @@ func analyzeChannelAssignment(
 		if converts {
 			expected.Unit = exprType.Unit
 		}
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 
 	checkValueType(
 		ctx, expected, exprType, expr, "channel write type compatibility",
@@ -1900,9 +1896,7 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	source, target types.Type,
 ) bool {
 	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
-		if !expression.CheckOperandUnits(ctx, target, source) {
-			return false
-		}
+		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
 	}
 	_, ok := checkUnits(
@@ -2058,10 +2052,7 @@ func analyzeValueAssignment(
 	if !ok {
 		return
 	}
-	if varType.Unit != nil && exprType.Unit != nil {
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	// Check structural compatibility (series/channel structure must match)
 	if !types.StructuralMatch(varType, exprType) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(

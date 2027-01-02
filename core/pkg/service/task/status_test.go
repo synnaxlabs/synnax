@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package task_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -96,37 +97,43 @@ var _ = DescribeTable("ErrorText",
 	),
 )
 
-var _ = Describe("Sentences", func() {
-	DescribeTable("Should return an error as sentences with no config path",
-		func(err error, text string) {
-			Expect(task.Sentences(err)).To(Equal(text))
+var _ = Describe("Drifted", func() {
+	details := func() task.StatusDetails {
+		return task.StatusDetails{
+			Running: true, ConfigHash: "current", Rack: new(rack.Key(65_538)),
+		}
+	}
+	DescribeTable("Should report whether a redeploy would change the instance",
+		func(change func(*task.StatusDetails), drifted bool) {
+			stored := task.Task{ConfigHash: "current", Rack: new(rack.Key(65_538))}
+			s := task.Status{Details: details()}
+			change(&s.Details)
+			Expect(task.Drifted(stored, &s)).To(Equal(drifted))
 		},
-		Entry("an error that is not a validation error",
-			errors.New("connection refused"), "Connection refused.",
+		Entry("the same config and rack", func(*task.StatusDetails) {}, false),
+		Entry(
+			"an older config",
+			func(d *task.StatusDetails) { d.ConfigHash = "old" },
+			true,
 		),
 		Entry(
-			"a validation error with no suffix",
-			validate.Errorf(
-				"the cluster has no brokers",
-			),
-			"The cluster has no brokers.",
+			"another rack",
+			func(d *task.StatusDetails) { d.Rack = new(rack.Key(65_539)) },
+			true,
 		),
-		Entry("a validation error with no config path",
-			validate.PathedError(validate.Errorf("the broker has no host"), "location"),
-			"The broker has no host.",
+		Entry("no rack", func(d *task.StatusDetails) { d.Rack = nil }, true),
+		Entry(
+			"an older config of a task that does not run",
+			func(d *task.StatusDetails) { d.Running, d.ConfigHash = false, "old" },
+			false,
 		),
-		Entry("a joined validation error with a line for each member",
-			errors.Join(
-				validate.PathedError(
-					validate.Errorf("the cluster has no brokers"),
-					"a",
-				),
-				validate.PathedError(
-					validate.Errorf("the CA certificate requires TLS"),
-					"b",
-				),
-			),
-			"The cluster has no brokers.\nThe CA certificate requires TLS.",
+		Entry(
+			"an instance whose config is unknown",
+			func(d *task.StatusDetails) { d.ConfigHash = "" },
+			false,
 		),
 	)
+	It("Should be false for a task with no status", func() {
+		Expect(task.Drifted(task.Task{ConfigHash: "current"}, nil)).To(BeFalse())
+	})
 })

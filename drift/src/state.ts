@@ -508,21 +508,20 @@ export const reducer: Reducer<SliceState, Action> = slice.reducer;
  */
 export const restoreWindows = (current: SliceState, stored: SliceState): SliceState => {
   const windows: Record<string, WindowState> = {};
-  Object.entries(current.windows).forEach(([label, win]) => {
+  for (const [label, win] of Object.entries(current.windows))
     if (label === MAIN_WINDOW || !win.reserved) windows[label] = win;
-  });
-  Object.entries(stored.windows).forEach(([label, win]) => {
-    if (label === MAIN_WINDOW || !win.reserved) return;
+  for (const [label, win] of Object.entries(stored.windows)) {
+    if (label === MAIN_WINDOW || !win.reserved) continue;
     windows[label] = resetTransientState(win);
-  });
+  }
   const labelKeys: Record<string, string> = {};
   const keyLabels: Record<string, string> = {};
   // Pre-rendered windows share the prerender key, so they never enter the maps.
-  Object.entries(windows).forEach(([label, win]) => {
-    if (!win.reserved) return;
+  for (const [label, win] of Object.entries(windows)) {
+    if (!win.reserved) continue;
     labelKeys[label] = win.key;
     keyLabels[win.key] = label;
-  });
+  }
   const next: SliceState = {
     ...current,
     windows,
@@ -542,14 +541,13 @@ export const restoreWindows = (current: SliceState, stored: SliceState): SliceSt
  */
 export const ensureOrdinals = (s: SliceState): void => {
   let next = s.nextOrdinal ?? 1;
-  Object.values(s.windows).forEach(({ ordinal }) => {
+  for (const { ordinal } of Object.values(s.windows))
     if (ordinal != null && ordinal >= next) next = ordinal + 1;
-  });
-  Object.entries(s.windows).forEach(([label, win]) => {
-    if (!win.reserved || win.ordinal != null) return;
+  for (const [label, win] of Object.entries(s.windows)) {
+    if (!win.reserved || win.ordinal != null) continue;
     s.windows[label] = { ...win, ordinal: next };
     next += 1;
-  });
+  }
   s.nextOrdinal = next;
 };
 

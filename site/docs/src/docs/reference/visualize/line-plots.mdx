@@ -38,10 +38,9 @@ a range is active, the plot shows that range instead.
 
 You can also run the "Create line plot" command from the
 [command palette](/reference/get-started/ui-overview#search-and-command-palette). In the
-channels toolbar, double-click a channel to add it to the focused line plot, or to a new
-line plot when none is focused. When a [log](/reference/visualize/logs) that you can
-edit has the focus, the channel goes to the log. To create a line plot from a Python or
-TypeScript script, see
+channels toolbar, right-click a channel and select **Plot** to open it in a new line
+plot, or double-click it to add it to the focused line plot. To create a line plot from
+a Python or TypeScript script, see
 [visualizations in code](/reference/visualize/code#create-a-line-plot).
 
 <Video
@@ -211,6 +210,9 @@ the time of the T0. To go back to the start, right-click the range name and sele
 - Right-click a line, or a channel in the legend, for **Isolate in this range**,
   **Isolate in all ranges**, and **Hide in all ranges**. For a channel hidden in all
   ranges, **Hide in all ranges** reads **Show in all ranges**.
+- The menu of a range name or a channel in the legend also holds the actions of the
+  range or the channel, such as **Open** and **Download data**. The download of a
+  channel opens on the times of all the ranges.
 - When an item is hidden, right-click the plot and select **Show all** to show every
   item again.
 
@@ -357,6 +359,8 @@ The legend lists each line with its color and label.
 - Click the eye beside a line to hide or show it.
 - Click a color swatch to change the color of the line.
 - Click a label to rename the line. The channel keeps its name.
+- Right-click a channel to open its menu. You can open, copy, or move the channel,
+  download its data for the time of the plot, or add it to another plot.
 - Drag the legend to move it.
 
 In relative time, the legend groups the lines by range. See

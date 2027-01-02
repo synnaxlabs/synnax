@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,14 +10,15 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { run } from "@/cli/common";
-import { loadTimeline, runCapture, runRender } from "@/cli/pipeline";
+import { parsePositive, run } from "@/cli/common";
+import { loadTimeline, runCapture, runRender, withCompositor } from "@/cli/pipeline";
 import type { Timeline } from "@/timeline";
 
 const usage = `usage: pnpm produce --script <path> --out <dir> [options]
   --script <path>   video script module (default export: async (session) => {})
   --out <dir>       output directory for frames, timeline, and video
-  --url <url>       Console URL (default http://localhost:5173)
+  --url <url>       Console URL, such as a dev server (default: the Console that the
+                    capture's Core serves)
   --desktop-url <url>  Console URL of a Desktop build (VITE_DESKTOP=true), for
                     scripts that export desktop (default http://localhost:5175)
   --core <mode>     ephemeral | external (default ephemeral): ephemeral starts a
@@ -25,8 +26,7 @@ const usage = `usage: pnpm produce --script <path> --out <dir> [options]
                     is already listening on --port
   --core-bin <path> synnax binary for --core ephemeral (default: $SYNNAX_CORE_BIN
                     or core/synnax found walking up from the studio)
-  --port <n>        core port (default 9095 ephemeral, 9090 external); the dev
-                    Console is pointed at it via its dev-connection override
+  --port <n>        core port (default 9095 ephemeral, 9090 external)
   --theme <t>       light | dark (default light)
   --width <px>      capture viewport width in CSS px (default 1600)
   --height <px>     capture viewport height in CSS px (default 900)
@@ -37,20 +37,15 @@ const usage = `usage: pnpm produce --script <path> --out <dir> [options]
   --headed          run the capture browser headed
   --insecure        accept self-signed certificates from the capture Core
   --skip-capture    reuse <out>/timeline.json and frames from a prior run
-  --capture-only    stop after capture (no render)`;
-
-const parseDim = (flag: string, value: string): number => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) throw new Error(`invalid ${flag}: ${value}`);
-  return n;
-};
+  --capture-only    stop after capture (no render)
+  --rehearse        play the script without recording, to check that it works`;
 
 const main = async (): Promise<void> => {
   const { values } = parseArgs({
     options: {
       script: { type: "string" },
       out: { type: "string" },
-      url: { type: "string", default: "http://localhost:5173" },
+      url: { type: "string" },
       "desktop-url": { type: "string" },
       core: { type: "string", default: "ephemeral" },
       "core-bin": { type: "string" },
@@ -66,6 +61,7 @@ const main = async (): Promise<void> => {
       insecure: { type: "boolean", default: false },
       "skip-capture": { type: "boolean", default: false },
       "capture-only": { type: "boolean", default: false },
+      rehearse: { type: "boolean", default: false },
     },
   });
   if (values.script == null || values.out == null) {
@@ -80,7 +76,7 @@ const main = async (): Promise<void> => {
     console.log("reusing existing capture");
     timeline = await loadTimeline(outDir);
   } else {
-    console.log("capturing...");
+    console.log(values.rehearse ? "rehearsing..." : "capturing...");
     timeline = await runCapture({
       scriptPath: values.script,
       outDir,
@@ -90,14 +86,22 @@ const main = async (): Promise<void> => {
       headed: values.headed,
       insecure: values.insecure,
       hideCaret: values["hide-caret"],
+      rehearsal: values.rehearse,
       core: values.core === "external" ? "external" : "ephemeral",
       coreBin: values["core-bin"],
-      ...(values.port != null && { port: parseDim("--port", values.port) }),
-      ...(values.width != null && { width: parseDim("--width", values.width) }),
-      ...(values.height != null && { height: parseDim("--height", values.height) }),
-      ...(values.dsf != null && { dsf: parseDim("--dsf", values.dsf) }),
+      ...(values.port != null && { port: parsePositive("--port", values.port) }),
+      ...(values.width != null && { width: parsePositive("--width", values.width) }),
+      ...(values.height != null && {
+        height: parsePositive("--height", values.height),
+      }),
+      ...(values.dsf != null && { dsf: parsePositive("--dsf", values.dsf) }),
     });
-    console.log(`captured ${timeline.meta.frames} frames`);
+    if (values.rehearse) {
+      console.log("played to the end");
+      return;
+    }
+    const seconds = (timeline.meta.frames / timeline.meta.fps).toFixed(1);
+    console.log(`captured ${timeline.meta.frames} frames, ${seconds} s of video`);
   }
 
   if (values["capture-only"]) return;
@@ -109,17 +113,21 @@ const main = async (): Promise<void> => {
     `${path.basename(outDir)}-${theme}.mp4`,
   );
   console.log(`rendering ${timeline.meta.frames} frames...`);
-  await runRender({
-    timeline,
-    captureDir: outDir,
-    outputLocation,
-    target: values.target,
-    draft: values.draft,
-    onProgress: (progress) => {
-      if (Math.round(progress * 100) % 10 === 0)
-        process.stdout.write(`\r${Math.round(progress * 100)}%`);
-    },
-  });
+  await withCompositor(
+    async (compositor) =>
+      await runRender({
+        compositor,
+        timeline,
+        captureDir: outDir,
+        outputLocation,
+        target: values.target,
+        draft: values.draft,
+        onProgress: (progress) => {
+          if (Math.round(progress * 100) % 10 === 0)
+            process.stdout.write(`\r${Math.round(progress * 100)}%`);
+        },
+      }),
+  );
   console.log(`\nwrote ${outputLocation}`);
 };
 

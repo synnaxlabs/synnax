@@ -1,0 +1,60 @@
+# Copyright 2027 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Set timeout-minutes on the step that uses this action. GitHub rejects it in here.
+name: Set up Studio
+description: Installs on Linux what each Studio script needs, except the Core
+
+runs:
+  using: composite
+  steps:
+    # The CAN scripts connect to this interface.
+    - name: Bring up the virtual CAN interface
+      shell: bash
+      run: |
+        if ! sudo modprobe vcan; then
+          .github/scripts/apt_install.sh "linux-modules-extra-$(uname -r)"
+          sudo modprobe vcan
+        fi
+        sudo ip link add dev vcan0 type vcan
+        sudo ip link set vcan0 up
+
+    - name: Set up pnpm and Node.js
+      uses: ./.github/actions/setup-pnpm
+
+    - name: Build the packages of Studio
+      shell: bash
+      run: pnpm turbo build --filter "@synnaxlabs/studio^..."
+
+    - name: Install browsers
+      uses: ./.github/actions/setup-browsers
+      with:
+        package: studio
+
+    # Some scripts start a device server from the Python examples or from core/cmd. A
+    # script waits a limited time for its server, so the first start must not install or
+    # compile anything.
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+
+    - name: Install the Python packages of the device servers
+      shell: bash
+      working-directory: client/py
+      run: uv sync --locked
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: core/go.mod
+        cache: false
+
+    - name: Compile the Go device servers
+      shell: bash
+      working-directory: core
+      run: go build ./cmd/studio/...

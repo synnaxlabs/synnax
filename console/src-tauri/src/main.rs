@@ -30,7 +30,6 @@ mod updater;
 use desktop::certificate;
 use desktop::{background::Background, crypto, fips, tls_proxy};
 use tauri::{Manager, State};
-use tokio_rustls::TlsConnector;
 
 use tauri_plugin_prevent_default::Flags;
 use tauri_plugin_prevent_default::KeyboardShortcut;
@@ -137,7 +136,7 @@ fn main() {
             });
             app.manage(openssl.clone());
             app.manage(ProxyTls(proxy.ok().map(|(proxy, _)| {
-                let tls = proxy.connector(&openssl);
+                let tls = proxy.connectors(&openssl);
                 tauri::async_runtime::spawn(proxy.serve(tls.clone()));
                 tls
             })));
@@ -223,7 +222,7 @@ async fn core_certificate(
 }
 
 /// The TLS of the proxy, or None when the proxy did not start.
-struct ProxyTls(Option<Background<TlsConnector>>);
+struct ProxyTls(Option<Background<tls_proxy::Connectors>>);
 
 /// Returns why the TLS of a proxy that started failed, or None when it works. Waits
 /// while it starts. A page asks for it, since it can open before the answer is known.

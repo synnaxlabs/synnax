@@ -221,7 +221,7 @@ func NewPicks(opts PlanOptions) (Picks, error) {
 		return Picks{}, errors.Wrapf(
 			validate.ErrValidation,
 			"%q is not a choice",
-			opts.Picks[slices.MinFunc(invalid, compareRecords)],
+			opts.Picks[slices.MinFunc(invalid, resource.ID.Compare)],
 		)
 	}
 	return Picks{named: opts.Picks}, nil
@@ -279,7 +279,7 @@ func (p Picks) Check(entries []Entry) error {
 	if len(refused) == 0 {
 		return nil
 	}
-	r := slices.MinFunc(refused, compareRecords)
+	r := slices.MinFunc(refused, resource.ID.Compare)
 	return errors.Wrapf(
 		validate.ErrValidation,
 		"entry %s cannot take %s",

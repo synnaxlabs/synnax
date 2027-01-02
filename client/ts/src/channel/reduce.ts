@@ -39,6 +39,8 @@ const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
       ...stored,
       unit: stored.units[stored.unit],
       unitKey: stored.unit,
+      // A retrieve gives no units for a channel that never had one.
+      units: Object.keys(stored.units).length === 0 ? undefined : stored.units,
       leaseholder,
       concurrency: stored.virtual
         ? control.Concurrency.shared
@@ -97,15 +99,13 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       const { unit: prev = "", units = {} } = state;
       const unit = xUnit.normalize(action.setUnit.unit);
       if (prev === unit) return actions.NO_OP_RESULT;
-      const found = findUnit(units, unit);
+      // Each stretch of samples with no unit has an entry, so a person can label it.
+      const found = unit === "" ? undefined : findUnit(units, unit);
       const key = found ?? nextUnit(units, unit);
       state.unit = unit;
       state.unitKey = key;
       state.units = { ...units, [key]: unit };
-      // The Core takes no unit off, so the inverse of a new one empties its label.
-      const inverse =
-        found == null ? labelUnit({ key, unit: prev }) : setUnit({ unit: prev });
-      return { inverse: [inverse], targets: ["unit"] };
+      return { inverse: [setUnit({ unit: prev })], targets: ["unit"] };
     }
     case "label_unit": {
       const { unitKey, units = {} } = state;

@@ -65,10 +65,13 @@ class TestVideo:
         )
         assert [(v.name, v.channel) for v in made] == [("A", None), ("B", None)]
 
-    def test_create_without_project(self, client: sy.Synnax) -> None:
-        """Should raise when a video view belongs to no project."""
-        with pytest.raises(ValidationError, match="project"):
-            client.videos.create(sy.Video(name="Orphan"))
+    def test_create_global(self, client: sy.Synnax) -> None:
+        """Should create a global video view from a Video with no project."""
+        made = client.videos.create(sy.Video(name=f"Global {uuid4()}"))
+        try:
+            assert client.videos.retrieve(key=made.key).project is None
+        finally:
+            client.videos.delete(made.key)
 
     def test_create_missing_channel(
         self, client: sy.Synnax, project: sy.Project

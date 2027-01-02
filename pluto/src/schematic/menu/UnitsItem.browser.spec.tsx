@@ -13,7 +13,7 @@ import { Menu as Base } from "@synnaxlabs/lyra/menu";
 import { id } from "@synnaxlabs/x";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Schematic } from "@/schematic";
@@ -48,6 +48,9 @@ describe("Schematic.Menu.UnitsItem", () => {
   let psi: channel.Key;
 
   beforeAll(async () => {
+    // The default window has no room for a submenu beside its menu. A submenu that
+    // opens on the hover before a click then covers the item and takes the click.
+    await page.viewport(1600, 900);
     Wrapper = await createAsyncSynnaxWrapper({ client });
     const ch = await client.channels.create({
       name: `menu_${id.create()}`,

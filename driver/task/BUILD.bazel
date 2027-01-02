@@ -60,6 +60,7 @@ cc_test(
     deps = [
         "//client/cpp/can/bus",
         "//client/cpp/errors",
+        "//client/cpp/labjack/device",
         "//client/cpp/status",
         "//client/cpp/tcp/server",
         "//client/cpp/testutil",
