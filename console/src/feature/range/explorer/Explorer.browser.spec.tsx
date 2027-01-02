@@ -1065,6 +1065,86 @@ describe("range/explorer/Explorer", () => {
         expect(isCut(itemOf(plain.name))).toBe(false);
       });
     });
+
+    const getList = (): HTMLElement =>
+      getBySelector(document.body, '[style*="200rem"]');
+
+    /** Narrows the list in small steps until it cuts the name of item. */
+    const narrowUntilCut = async (item: HTMLElement): Promise<HTMLElement> => {
+      const list = getList();
+      for (let width = list.clientWidth; !isCut(item); width -= 10) {
+        list.style.width = `${width}px`;
+        // The labels column settles one frame after the resize.
+        for (let i = 0; i < 2; i++)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      return list;
+    };
+
+    const expectTagsFit = (item: HTMLElement): void =>
+      expect(item.querySelector("[data-stacked], [data-hidden]")).toBeNull();
+
+    it("should give room to the first label and take it back from the last", async () => {
+      const token = uniqueToken();
+      const label = await createTestLabel(client, {
+        name: uniqueName("a label with a long name"),
+      });
+      const rng = await createRange(longName(token));
+      await renderExplorer(client, { width: "200rem" });
+      await search(token);
+      const item = await findSearchedItem(rng.name, token);
+      await waitFor(() => expect(isCut(item)).toBe(false));
+      const list = await narrowUntilCut(item);
+      list.style.width = `${list.clientWidth + 10}px`;
+      await waitFor(() => expect(isCut(item)).toBe(false));
+
+      fireEvent.click(within(item).getByRole("button", { name: "Labels" }));
+      await pickOption(label.name, "Search labels...");
+      await within(item).findByText(label.name);
+      await waitFor(() => {
+        expect(isCut(item)).toBe(true);
+        expectTagsFit(item);
+      });
+
+      fireEvent.click(await within(item).findByLabelText(`Remove ${label.name}`));
+      await waitFor(() => expect(isCut(item)).toBe(false));
+    });
+
+    it("should take back the room of one of two labels", async () => {
+      const token = uniqueToken();
+      const rng = await createRange(longName(token), { labels: await createLabels(2) });
+      await renderExplorer(client, { width: "200rem" });
+      await search(token);
+      const item = await findSearchedItem(rng.name, token);
+      await within(item).findByText(/^label 1/);
+      await waitFor(() => expect(isCut(item)).toBe(false));
+      await narrowUntilCut(item);
+      expectTagsFit(item);
+
+      fireEvent.click(await within(item).findByLabelText(/^Remove label 1/));
+      await waitFor(() => expect(isCut(item)).toBe(false));
+    });
+
+    it("should show a long name in full when stacked labels fit again", async () => {
+      const token = uniqueToken();
+      const rng = await createRange(longName(token), { labels: await createLabels(2) });
+      await renderExplorer(client, { width: "200rem" });
+      await search(token);
+      const item = await findSearchedItem(rng.name, token);
+      await within(item).findByText(/^label 1/);
+      await waitFor(() => expect(isCut(item)).toBe(false));
+      const list = getList();
+      list.style.width = "105rem";
+      await waitFor(() =>
+        expect(item.querySelector("[data-stacked], [data-hidden]")).not.toBeNull(),
+      );
+
+      list.style.width = "200rem";
+      await waitFor(() => {
+        expectTagsFit(item);
+        expect(isCut(item)).toBe(false);
+      });
+    });
   });
 
   describe("color", () => {

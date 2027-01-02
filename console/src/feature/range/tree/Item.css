@@ -67,15 +67,14 @@
     min-width: 0;
     overflow: hidden;
 
-    & .console-range-item__tags {
+    /* With no labels, the name takes the column, up to the button that adds the first. */
+    &:not(.console-range-item__labels--empty) .console-range-item__tags {
         width: var(--console-range-labels-room, 0);
+    }
+
+    & .console-range-item__tags {
         max-width: 100%;
     }
-}
-
-/* With no labels, the name takes the column, up to the button that adds the first. */
-.console-range-item__labels--empty .console-range-item__tags {
-    width: auto;
 }
 
 /* Only its tags take a click, so a click on the room around them opens the item. */
