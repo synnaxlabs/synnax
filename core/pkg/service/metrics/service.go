@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -150,6 +151,7 @@ type Service struct {
 	prefix   string
 	metrics  []metric
 	channels []channel.Channel
+	load     *load.Monitor
 	// guard orders Run against Close.
 	guard lifetime.Guard
 	mu    struct {
@@ -198,6 +200,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{
 		cfg:    cfg,
 		prefix: fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey),
+	}
+	if s.load, err = load.NewMonitor(load.Config{
+		Instrumentation: cfg.Child("load"),
+		DiskSpace:       cfg.Framer.DiskSpace,
+		Recorded:        cfg.Framer.Recorded,
+	}); err != nil {
+		return nil, err
 	}
 	if s.group, err = openFolder(ctx, cfg); err != nil {
 		return nil, err
@@ -332,7 +341,13 @@ func (s *Service) IsMetric(ch channel.Channel) bool {
 	return strings.HasPrefix(ch.Name, s.prefix)
 }
 
-// Run writes the host metrics on each CollectionInterval until Close or until ctx ends.
+// Load returns how much of its computer the Core uses, by a measure of the last 2
+// seconds. It is zero before Run. A Core whose channel limit refuses the metrics
+// channels has it too.
+func (s *Service) Load() load.Load { return s.load.Load() }
+
+// Run measures the load, and writes the host metrics on each CollectionInterval until
+// Close or until ctx ends.
 // On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,
 // Run drops them. A second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) (err error) {
@@ -372,6 +387,12 @@ func (s *Service) run(ctx context.Context) error {
 		return err
 	}
 	defer s.end()
+	var measuring sync.WaitGroup
+	measuring.Go(func() { s.load.Run(collectCtx) })
+	defer func() {
+		stop(nil)
+		measuring.Wait()
+	}()
 	// The channel limit refused the metrics channels, so there is nothing to record.
 	if len(s.channels) == 0 {
 		<-collectCtx.Done()

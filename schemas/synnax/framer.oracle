@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ WriterCommand enum {
         defines the commands of a frame writer in the Synnax framer protocol. A writer
         opens first, and then writes, commits, and sets its authority.
     """
+    @go omit
     @py omit
 }
 
@@ -44,6 +45,7 @@ IteratorCommand enum {
         seek commands position the cursor without yielding data; Next/Prev advance
         through the range and emit data frames.
     """
+    @go omit
     @py omit
 }
 
@@ -57,6 +59,7 @@ IteratorResponseVariant enum {
         and carries the success boolean, while Data carries a frame of telemetry
         produced by the iterator.
     """
+    @go omit
     @py omit
 }
 
@@ -108,4 +111,23 @@ UnitSelection struct {
     @go hand
     @go output "core/pkg/service/framer"
     @py output "client/py/synnax/channel"
+}
+
+DiskSpace struct {
+    size    telem.Size {
+        @doc value "is the size of the disk."
+    }
+    free    telem.Size {
+        @doc value "is the space that the Core can still use."
+    }
+    reserve telem.Size {
+        @doc value """
+            is the free space at which the Core stops saving samples. With zero it never
+            stops.
+        """
+    }
+
+    @cpp omit
+    @doc value "is the space of the disk that holds the samples of a Core."
+    @go output "core/pkg/service/framer"
 }

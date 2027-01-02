@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -83,7 +83,7 @@ var _ = Describe("DiskUsage", func() {
 		l := MustOpenContext(layer.Open(ctx, node))
 		usage := MustSucceed(openService(l, node.DB).
 			DiskUsage(rootCtx(ctx), apiframer.DiskUsageRequest{}))
-		Expect(usage.Disk).To(HaveValue(Equal(apiframer.DiskSpace{
+		Expect(usage.Disk).To(HaveValue(Equal(svcframer.DiskSpace{
 			Size:    10 * telem.Gigabyte,
 			Free:    4 * telem.Gigabyte,
 			Reserve: 500 * telem.Megabyte,

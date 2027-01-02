@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -1048,6 +1047,16 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	It("Should count the bytes of the samples that a writer stores", func(
+		ctx SpecContext,
+	) {
+		ch := createStored(ctx)
+		before := framerSvc.Recorded()
+		write(ctx, ch, 1)
+		// Three samples, each with a stamp.
+		Expect(framerSvc.Recorded() - before).To(Equal(telem.Size(3 * (4 + 8))))
+	})
+
 	Describe("DiskSpace", func() {
 		It("Should return the space of the disk of the samples", func(ctx SpecContext) {
 			store := DeferClose(storagetestutil.OpenLayer(
@@ -1059,7 +1068,7 @@ var _ = Describe("Service", func() {
 				distribution.LayerConfig{Storage: store.Layer},
 			)
 			l := MustOpenContext(layer.Open(ctx, node))
-			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(storage.DiskSpace{
+			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(framer.DiskSpace{
 				Size:    10 * telem.Gigabyte,
 				Free:    4 * telem.Gigabyte,
 				Reserve: 500 * telem.Megabyte,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -232,6 +232,9 @@ func (s *session) write(
 	st, refused, err := s.writeClocks(ctx, st)
 	if err != nil {
 		return false, s.fail(err)
+	}
+	if s.live == nil && s.cfg.Mode != ModeStreamOnly {
+		s.svc.countRecorded(st)
 	}
 	s.writeUnsaved = s.live != nil && !st.Empty()
 	s.unsaved = s.unsaved || s.writeUnsaved

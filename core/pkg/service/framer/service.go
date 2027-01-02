@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -509,7 +509,15 @@ func (s *Service) DiskUsage(
 
 // DiskSpace returns the space of the disk that holds the samples, or false when it is
 // not known, as for samples in memory.
-func (s *Service) DiskSpace() (framer.DiskSpace, bool) { return s.cfg.Framer.DiskSpace() }
+func (s *Service) DiskSpace() (DiskSpace, bool) {
+	space, ok := s.cfg.Framer.DiskSpace()
+	return DiskSpace(space), ok
+}
+
+// Recorded returns the bytes of the samples that writers stored since the Core started,
+// before compression. It counts the stamps of a clock too, and no sample that a writer
+// only streamed.
+func (s *Service) Recorded() telem.Size { return s.cfg.Framer.Recorded() }
 
 // ControlStates returns the state of control over each channel that a writer controls.
 func (s *Service) ControlStates() []ControlState { return s.cfg.Framer.ControlStates() }

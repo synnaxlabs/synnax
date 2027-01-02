@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -397,6 +397,22 @@ type Service struct {
 	claims   *claims
 	controls *controls
 	cfg      ServiceConfig
+	// recorded is what Recorded returns.
+	recorded atomic.Int64
+}
+
+// Recorded returns the bytes of the samples that writers stored since the service
+// opened, before compression. It counts the stamps of a clock too, and no sample that a
+// writer only streamed.
+func (s *Service) Recorded() telem.Size { return telem.Size(s.recorded.Load()) }
+
+// countRecorded adds the samples of fr, which a writer stored, to Recorded.
+func (s *Service) countRecorded(fr cesium.Frame) {
+	var size telem.Size
+	for _, series := range fr.Entries() {
+		size += series.Size()
+	}
+	s.recorded.Add(int64(size))
 }
 
 // ControlStates returns the state of control over each channel that a writer controls.
