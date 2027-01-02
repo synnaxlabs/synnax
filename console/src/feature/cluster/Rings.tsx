@@ -10,7 +10,13 @@
 import "@/feature/cluster/Rings.css";
 
 import type { metrics } from "@synnaxlabs/client";
-import type { ReactElement } from "react";
+import {
+  type PointerEventHandler,
+  type ReactElement,
+  type SVGProps,
+  useEffect,
+  useRef,
+} from "react";
 
 import { CORE_RADIUS, CORE_SIZE } from "@/feature/cluster/layout";
 import { type Metric, sharesOf } from "@/feature/cluster/load";
@@ -28,6 +34,36 @@ export interface Focus {
   isNext?: boolean;
 }
 
+interface FocusHandlers {
+  onPointerEnter: PointerEventHandler;
+  onPointerLeave: PointerEventHandler;
+}
+
+/** Gives `focus` while the pointer is on an element, and until that element goes. */
+const useFocusHandlers = (
+  focus: Focus,
+  onFocus: (focus: Focus | null) => void,
+): FocusHandlers => {
+  const isOnRef = useRef(false);
+  // The browser sends no leave event for an element that goes away.
+  useEffect(
+    () => () => {
+      if (isOnRef.current) onFocus(null);
+    },
+    [onFocus],
+  );
+  return {
+    onPointerEnter: () => {
+      isOnRef.current = true;
+      onFocus(focus);
+    },
+    onPointerLeave: () => {
+      isOnRef.current = false;
+      onFocus(null);
+    },
+  };
+};
+
 const EDGE = 4;
 const STEP = 11;
 
@@ -37,6 +73,15 @@ export interface RingsProps {
   focus: Focus | null;
   onFocus: (focus: Focus | null) => void;
 }
+
+interface HitProps extends Pick<RingsProps, "onFocus">, SVGProps<SVGCircleElement> {
+  metric: Metric;
+}
+
+const Hit = ({ metric, onFocus, ...rest }: HitProps): ReactElement => {
+  const handlers = useFocusHandlers({ metric }, onFocus);
+  return <circle {...rest} {...handlers} className={CSS.BE(B, "hit")} />;
+};
 
 /** Draws how full the disk, the memory, and the CPU of a Core are, as rings. */
 export const Rings = ({ load, focus, onFocus }: RingsProps): ReactElement => {
@@ -78,12 +123,7 @@ export const Rings = ({ load, focus, onFocus }: RingsProps): ReactElement => {
                   strokeDasharray={around}
                   strokeDashoffset={around * (1 - share.now)}
                 />
-                <circle
-                  {...ring}
-                  className={CSS.BE(B, "hit")}
-                  onPointerEnter={() => onFocus({ metric })}
-                  onPointerLeave={() => onFocus(null)}
-                />
+                <Hit {...ring} metric={metric} onFocus={onFocus} />
               </>
             )}
           </g>
@@ -100,6 +140,29 @@ const ENTRIES: { name: string; focus: Focus }[] = [
   { name: "CPU", focus: { metric: "cpu" } },
 ];
 
+interface EntryProps extends Pick<RingsProps, "onFocus"> {
+  name: string;
+  focus: Focus;
+}
+
+const Entry = ({ name, focus, onFocus }: EntryProps): ReactElement => {
+  const handlers = useFocusHandlers(focus, onFocus);
+  return (
+    <span
+      {...handlers}
+      className={CSS.cls(CSS.BE(B, "entry"), CSS.BEM(B, "ring", focus.metric))}
+    >
+      <i
+        className={CSS.cls(
+          CSS.BE(B, "mark"),
+          focus.isNext && CSS.BEM(B, "mark", "next"),
+        )}
+      />
+      {name}
+    </span>
+  );
+};
+
 export interface LegendProps extends Pick<RingsProps, "onFocus"> {
   hasLoads: boolean;
   hasDelays: boolean;
@@ -108,21 +171,8 @@ export interface LegendProps extends Pick<RingsProps, "onFocus"> {
 /** Names the rings. The pointer on a name shows that value in every Core. */
 export const Legend = ({ hasLoads, hasDelays, onFocus }: LegendProps): ReactElement => (
   <div className={CSS.BE(B, "legend")}>
-    {(hasLoads ? ENTRIES : []).map(({ name, focus }) => (
-      <span
-        key={name}
-        className={CSS.cls(CSS.BE(B, "entry"), CSS.BEM(B, "ring", focus.metric))}
-        onPointerEnter={() => onFocus(focus)}
-        onPointerLeave={() => onFocus(null)}
-      >
-        <i
-          className={CSS.cls(
-            CSS.BE(B, "mark"),
-            focus.isNext && CSS.BEM(B, "mark", "next"),
-          )}
-        />
-        {name}
-      </span>
+    {(hasLoads ? ENTRIES : []).map((entry) => (
+      <Entry key={entry.name} {...entry} onFocus={onFocus} />
     ))}
     {hasDelays && <span className={CSS.BE(B, "hint")}>Longer link: more delay</span>}
   </div>

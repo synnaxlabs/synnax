@@ -193,14 +193,13 @@ const WORST: State[] = [
 const pairKey = (a: string, b: string): string => [a, b].sort().join("/");
 
 export interface CreateClusterParams {
-  /** What this Core says about itself. */
-  here: Pick<Member, "name" | "version" | "address" | "failed" | "load">;
+  here: Pick<Member, "name" | "version">;
+  /** What this Core answered. */
+  reading: Reading;
   /** Whether the Console reaches this Core now. */
   isConnected: boolean;
   /** The links of this Core. */
   links: link.Link[];
-  /** The delay of each link of this Core that is up. */
-  delays: Delays;
   /** What each linked Core answered, by the key of its link. */
   readings: Record<link.Key, Reading>;
 }
@@ -224,14 +223,22 @@ const uniqueByCluster = (links: link.Link[]): link.Link[] => {
 /** Puts together every linked Core, and every link that one of them reports. */
 export const createCluster = ({
   here,
+  reading,
   isConnected,
   links: all,
-  delays,
   readings,
 }: CreateClusterParams): Cluster => {
   const links = uniqueByCluster(all);
+  const answer = reading.error == null ? reading.report : null;
   const members: Member[] = [
-    { ...here, key: HERE, state: "connected", message: MESSAGES.connected },
+    {
+      ...here,
+      key: HERE,
+      state: "connected",
+      message: MESSAGES.connected,
+      failed: answer?.failed ?? [],
+      load: answer?.load,
+    },
     ...links.map((l) => memberOf(l, readings[l.key])),
   ];
   const pairs = new Map<string, Pair>();
@@ -240,7 +247,7 @@ export const createCluster = ({
       key: l.key,
       ends: [HERE, l.key],
       ...conditionOf(l),
-      delay: isUp(l) ? delays[l.key] : undefined,
+      delay: isUp(l) ? answer?.delays[l.key] : undefined,
     }),
   );
   // A Core knows another one only by its cluster, and by no key that this Core has.
