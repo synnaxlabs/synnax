@@ -37,6 +37,6 @@ type formatter interface {
 // per batch instead of once per file. It returns one Result per file, in order, and
 // holds one slot of workers while each tool process runs. It keeps the idempotence and
 // determinism contract of formatter.
-type batchformatter interface {
+type batchFormatter interface {
 	formatBatch(ctx context.Context, files []File, workers *semaphore.Weighted) []Result
 }
