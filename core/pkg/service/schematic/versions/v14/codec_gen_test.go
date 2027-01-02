@@ -277,10 +277,11 @@ var (
 		StalenessTimeout: telem.TimeSpan(26),
 		StateChannel:     channel.Key(27),
 		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
-		Disabled:         false,
+		Units:            "test_28",
+		Disabled:         true,
 		Size:             v14.ComponentSize("tiny"),
-		Control:          v14.ControlStateConfig{Hidden: true},
-		InlineSize:       33,
+		Control:          v14.ControlStateConfig{Hidden: false},
+		InlineSize:       34,
 	}
 	fullyPopulatedScaleSymbolConfig = v14.ScaleSymbolConfig{
 		Label: v14.LabelConfig{
@@ -1459,6 +1460,7 @@ var _ = Describe("Codec", func() {
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
 				Enumeration:      nil,
+				Units:            "",
 				Disabled:         false,
 				Size:             v14.ComponentSize(""),
 				Control:          v14.ControlStateConfig{Hidden: false},
@@ -4116,6 +4118,7 @@ func FuzzDecodeSelectSymbolConfig(f *testing.F) {
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
 			Enumeration:      nil,
+			Units:            "",
 			Disabled:         false,
 			Size:             v14.ComponentSize(""),
 			Control:          v14.ControlStateConfig{Hidden: false},
