@@ -25,6 +25,7 @@
 @import url("@synnaxlabs/lyra/dist/theme.css") layer(lyra.base);
 
 /* Import our CSS into higher priority layers */
+@import url("@synnaxlabs/site-common/fonts.css") layer(base);
 @import url("@synnaxlabs/site-common/base.css") layer(base);
 @import url("@synnaxlabs/site-common/article/theme.css") layer(base);
 @import url("@synnaxlabs/site-common/article/elements.css") layer(base);

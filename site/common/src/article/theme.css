@@ -26,7 +26,6 @@
 
     /* Pluto typography overrides. Line heights are lengths, since Lyra sizes boxes such
        as keycaps from them. */
-    --pluto-font-family: "Inter Variable", sans-serif;
     --pluto-h1-size: 7rem;
     --pluto-h1-weight: 550;
     --pluto-h1-line-height: calc(var(--pluto-h1-size) * 1.2);

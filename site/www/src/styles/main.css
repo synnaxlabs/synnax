@@ -15,5 +15,6 @@
  * lyra.components, above lyra.base, through the PostCSS plugin in astro.config.ts. */
 @import url("@synnaxlabs/lyra/dist/base.css") layer(lyra.base);
 @import url("@synnaxlabs/lyra/dist/theme-dark.css") layer(lyra.base);
+@import url("@synnaxlabs/site-common/fonts.css") layer(base);
 @import url("@synnaxlabs/site-common/base.css") layer(base);
 @import url("./base.css") layer(base);
