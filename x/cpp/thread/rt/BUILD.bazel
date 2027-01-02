@@ -70,3 +70,18 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "rt_linux_test",
+    srcs = [
+        "rt_linux_test.cpp",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//x/cpp/defer",
+        "//x/cpp/testutil:syscall",
+        "//x/cpp/thread/rt",
+        "@abseil-cpp//absl/log:scoped_mock_log",
+        "@googletest//:gtest_main",
+    ],
+)
