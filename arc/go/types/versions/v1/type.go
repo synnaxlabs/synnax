@@ -99,7 +99,11 @@ func (t Type) String() string {
 
 func (t Type) variableString() string {
 	if t.Elem != nil {
-		return t.Elem.String() + " in the unit of the input"
+		text := numericName(t.Elem.Kind) + " in the unit of the input"
+		if per := t.Elem.Unit; per != nil {
+			text += " per " + per.Name
+		}
+		return text
 	}
 	if t.Constraint != nil {
 		return t.Constraint.String()

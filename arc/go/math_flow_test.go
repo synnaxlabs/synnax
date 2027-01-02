@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/symbol"
@@ -371,6 +372,43 @@ my_sensor -> math.derivative() -> rate_out`)
 				Expect(vals[1]).To(BeNumerically("~", 10.0, 0.01))
 				Expect(vals[2]).To(BeNumerically("~", 10.0, 0.01))
 			},
+		)
+
+		DescribeTable("Should convert from the unit of the input per second",
+			func(ctx SpecContext, input, output string, factor float64) {
+				h := newRuntimeHarness(ctx, `import math
+my_sensor -> math.derivative() -> rate_out`,
+					channelSymbols(map[string]channelDef{
+						"my_sensor": {units.In(types.F64(), input), 100},
+						"rate_out":  {units.In(types.F64(), output), 200},
+					}),
+					channels.Digest{Key: 100, DataType: telem.Float64T},
+					channels.Digest{Key: 200, DataType: telem.Float64T},
+				)
+				DeferCleanup(h.Close)
+				h.IngestIndexed(99, telem.NewSeriesSecondsTSV(1, 2, 4),
+					100, telem.NewSeriesV(10.0, 20.0, 60.0))
+				h.Tick(ctx, telem.Millisecond)
+				out, _ := h.Flush()
+				Expect(out.Get(200).Series).To(HaveLen(1))
+				Expect(
+					out.Get(200).Series[0].Unmarshal[float64](),
+				).To(HaveExactElements(
+					BeZero(),
+					BeNumerically("~", 10*factor, 1e-9*factor),
+					BeNumerically("~", 20*factor, 1e-9*factor),
+				))
+			},
+			Entry("into its unit", "psi", "psi/s", 1.0),
+			Entry("into no unit", "psi", "", 1.0),
+			Entry("from no unit", "", "psi/s", 1.0),
+			Entry("into a larger unit", "bar", "kPa/s", 100.0),
+			Entry("into a longer time", "m", "km/h", 3.6),
+			Entry("into a listed unit of its size", "J", "kW", 0.001),
+			Entry("of a time span", "ms", "%", 0.1),
+			Entry("of a rate", "kHz", "Hz/s", 1000.0),
+			Entry("of a temperature", "°C", "°F/s", 1.8),
+			Entry("of a gauge pressure", "psig", "psi/s", 1.0),
 		)
 
 		It("Should take the derivative of a timestamp channel", func(ctx SpecContext) {

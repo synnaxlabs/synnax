@@ -134,7 +134,7 @@ var (
 	)
 	derivativeDoc = doc.New(
 		doc.Paragraph(
-			"Computes the rate of change (derivative) of input values. Output is always f64.",
+			"Computes the rate of change (derivative) of input values. Output is always f64, in the unit of the input per second.",
 		),
 		doc.Divider(),
 		doc.Code("arc", "sensor -> math.derivative() -> rate_output"),
@@ -271,16 +271,18 @@ func newAbsSymbol() *symbol.Symbol {
 }
 
 func newDerivativeSymbol() *symbol.Symbol {
+	input := types.Variable("T", &numConstraint)
+	rate := types.WithUnit(types.F64(), types.ReadUnit("s"))
 	return &symbol.Symbol{
 		Name: derivativeSymbolName,
 		Kind: symbol.KindFunction,
 		Exec: symbol.ExecFlow,
 		Type: types.Function(types.FunctionProperties{
 			Inputs: types.Params{
-				{Name: ir.DefaultInputParam, Type: types.Variable("T", &numConstraint)},
+				{Name: ir.DefaultInputParam, Type: input},
 			},
 			Outputs: types.Params{
-				{Name: ir.DefaultOutputParam, Type: types.F64()},
+				{Name: ir.DefaultOutputParam, Type: types.WithUnitOf(rate, input)},
 			},
 		}),
 		Trigger: symbol.TriggerInput(ir.DefaultInputParam),

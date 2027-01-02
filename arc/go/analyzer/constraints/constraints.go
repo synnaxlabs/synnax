@@ -73,8 +73,9 @@ type System struct {
 	literals set.Set[string]
 	// Constraints holds all type relationships to be solved.
 	Constraints []Constraint
-	// LateUnits lets a generic call on a literal take its unit from a later use, as a
-	// v0.62 Core did. Only the upgrade of the text of such a Core sets it.
+	// LateUnits lets a generic call on a literal take its unit from a later use, and
+	// gives a derivative no unit, as a v0.62 Core did. Only the upgrade of the text of
+	// such a Core sets it.
 	LateUnits bool
 }
 
@@ -199,8 +200,8 @@ func (s *System) applySubstitutionsToParams(
 	return t2
 }
 
-// applyUnitOf returns the number type of t in the unit that its variable has, or t
-// when nothing binds the variable yet.
+// applyUnitOf returns the number type of t in the unit that types.WithUnitOf gives it,
+// or t when nothing binds its variable yet.
 func (s *System) applyUnitOf(t types.Type, visited set.Set[string]) types.Type {
 	variable := t
 	variable.Elem = nil
@@ -208,7 +209,10 @@ func (s *System) applyUnitOf(t types.Type, visited set.Set[string]) types.Type {
 	if bound.Kind == types.KindVariable && bound.Unit == nil {
 		return t
 	}
-	return types.WithUnit(*t.Elem, bound.Unwrap().Unit)
+	if s.LateUnits {
+		return types.WithUnit(*t.Elem, nil)
+	}
+	return types.WithUnit(*t.Elem, types.UnitPer(bound.Unwrap().Unit, t.Elem.Unit))
 }
 
 func (s *System) applySubstitutions(t types.Type, visited set.Set[string]) types.Type {

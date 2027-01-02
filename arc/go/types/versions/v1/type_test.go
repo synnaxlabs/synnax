@@ -602,6 +602,12 @@ var _ = Describe("Type", func() {
 			Entry("the unit of a variable",
 				types.WithUnitOf(types.F64(), types.Variable("T", nil)),
 				"f64 in the unit of the input"),
+			Entry("the unit of a variable per second",
+				types.WithUnitOf(
+					types.WithUnit(types.F64(), types.ReadUnit("s")),
+					types.Variable("T", nil),
+				),
+				"f64 in the unit of the input per s"),
 			Entry("numeric constraint", func() types.Type {
 				c := types.NumericConstraint()
 				return types.Variable("N", &c)

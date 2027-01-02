@@ -1292,6 +1292,37 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should check the unit of a derivative against the output",
+			func(
+				ctx SpecContext, input, unit string, want types.GomegaMatcher,
+			) {
+				from := createVirtual(ctx, input)
+				label(ctx, from, "", "psi", nil)
+				out := createChannel(ctx, channel.Channel{
+					Name: "out", DataType: telem.Float64T, Virtual: true,
+				})
+				label(ctx, out, "", unit, nil)
+				Expect(create(ctx, &calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return " + input,
+					Operations: []calculation.Operation{
+						{Variant: calculation.DerivativeOperation{}},
+					},
+				})).To(want)
+			},
+			Entry("that converts", "tank", "psi/min", Succeed()),
+			Entry(
+				"that converts, of a channel named rate",
+				"rate",
+				"psi/min",
+				Succeed(),
+			),
+			Entry("that does not convert", "tank", "psi", MatchError(
+				ContainSubstring("cannot write psi/s to the result of 'rate' (psi)"),
+			)),
+		)
+
 		cannotWrite := func(unit string) types.GomegaMatcher {
 			return MatchError(ContainSubstring(
 				"cannot write " + unit + " to the result of 'calculation' (widgets)",

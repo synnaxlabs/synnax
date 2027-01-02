@@ -230,6 +230,16 @@ func PowerUnit(base *Unit, exponent float64) *Unit {
 	return newUnit(multiply(nil, base, exponent))
 }
 
+// UnitPer returns the unit of a value in u for each per, such as psi/s, or u when
+// either is nil. Nothing converts, so ms per s is ms/s. It is nil for s per s, a plain
+// number as in s / 1s.
+func UnitPer(u, per *Unit) *Unit {
+	if u == nil || per == nil {
+		return u
+	}
+	return newUnit(multiply(multiply(nil, u, 1), per, -1))
+}
+
 // fromShared returns u as a unit of Arc. °C and °F get no scale, because a scale holds
 // no offset.
 func fromShared(u unit.Unit) *Unit {

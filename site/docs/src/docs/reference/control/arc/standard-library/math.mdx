@@ -91,7 +91,8 @@ Gives the rate of change of the trigger, in units per second.
 
 - Trigger -> a numeric value.
 - Output -> one `f64` value for each trigger value, with the same timestamp. The rate is
-  the change from the previous value, divided by the time between their timestamps.
+  the change from the previous value, divided by the time between their timestamps. Its
+  unit is the unit of the trigger per second, such as psi/s for a channel in psi.
 - Runs -> on each new trigger. The first value, and a value with a timestamp that is not
   later than the one before it, give 0. It starts again when its stage starts.
 
