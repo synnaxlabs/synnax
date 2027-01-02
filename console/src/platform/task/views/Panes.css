@@ -60,8 +60,13 @@
         width: var(--console-list-width);
     }
 
-    .console-panes__list > :is(.lyra-header, .console-panes__create) {
+    .console-panes__list
+        > :is(.lyra-header, .console-panes__errors, .console-panes__create) {
         flex-shrink: 0;
+    }
+
+    .console-panes__errors:not(:empty) {
+        padding: 0.5rem 1rem;
     }
 
     /* Its side margins come out of the column's width. */

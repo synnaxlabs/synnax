@@ -3010,11 +3010,8 @@ describe("MQTT read form", () => {
         );
         await screen.findByText(MISSING_TEXT);
         const item = screen.getByRole("treeitem", { name });
-        const mark = within(item).getByRole("img", { name: "Message not found" });
-        fireEvent.pointerOver(mark, { pointerType: "mouse" });
-        expect((await screen.findByRole("tooltip")).textContent).toContain(
-          MISSING_TEXT,
-        );
+        within(item).getByRole("img", { name: "Message not found" });
+        screen.getByText("plant/oven: Message not found");
       },
     );
 

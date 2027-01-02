@@ -81,6 +81,11 @@
   which saves to the ICD, then its channel. A field that the task does not read is
   struck through, and its dot starts reading it. Rejected: a list of topics with a
   channel table, and a fields table in the topic details, which showed each field twice.
+- One line of text under the tree names the first message with an error and counts the
+  others ("plant/pump: Message has no fields (2 more errors)"). It stays in view while
+  the tree scrolls, and it also names an item in a closed group. The item keeps only its
+  mark, because the text does not fit beside the name at the width of the tree. The
+  details of the item say what to do.
 - A topic that reads several messages holds a node for each, with its fields beneath. A
   message's details hold its name and match, from the ICD, then its timestamp.
 - A topic that reads one message picks it in **Message format**, from the messages of

@@ -30,7 +30,7 @@ import { Broker } from "@/feature/mqtt/broker";
 import type { Format, Kind } from "@/feature/mqtt/task/discover/Discover";
 import { createDiscoverModal } from "@/feature/mqtt/task/discover/modal";
 import { formatOf, type TopicPick } from "@/feature/mqtt/task/discover/Topics";
-import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
+import { EntryItem, EntryLabel, entryName } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
 import { toSparkplugDataType } from "@/feature/mqtt/task/sparkplug";
@@ -374,6 +374,7 @@ const Targets = ({
     ICD.Write.useTree({
       path: root.config.targets,
       messageOf,
+      nameOf: entryName,
       TargetItem,
       targetPane: (target, onAddField) => ({
         path: root.config.targets[target.key],

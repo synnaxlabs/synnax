@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 
+import { problemOf, useRequiredIdentifier } from "@/platform/icd/Details";
 import { copyName, copyPointer } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
 import {
@@ -96,6 +97,11 @@ export interface UseTreeArgs<T extends Target> {
   path: deep.Target<T[]>;
   /** @returns the ICD message that a target sends, or null when it sends none. */
   messageOf: (target: T) => TargetMessage | null;
+  /**
+   * @returns the name of a target in the line under the tree, or "" for none. It holds
+   * the name of the group too, because the group can be closed.
+   */
+  nameOf: (target: T) => string;
   /** Puts the targets in groups. Omitted, the targets are the roots of the tree. */
   groups?: Groups<T>;
   TargetItem: FC<Tree.ItemRenderProps<string>>;
@@ -118,7 +124,7 @@ export interface UseTreeArgs<T extends Target> {
 }
 
 export interface UseTreeReturn {
-  tree: Tree.UseReturn<string>;
+  tree: Tree.UseReturn<string> & Pick<Task.Views.TreeListProps, "problems">;
   handleSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
   contextMenu: (props: Menu.ContextMenuMenuProps) => ReactElement;
   renderItem: (props: Tree.ItemRenderProps<string>) => ReactElement;
@@ -219,6 +225,7 @@ const FieldItem = ({
 export const useTree = <T extends Target>({
   path,
   messageOf,
+  nameOf,
   groups,
   TargetItem,
   targetPane,
@@ -232,6 +239,7 @@ export const useTree = <T extends Target>({
   const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = ICDTree.useDeleteItem();
+  const identifier = useRequiredIdentifier();
   const inheritFolder = Task.useInheritFolder();
   const inheritFolders = useInheritFolders();
   const all = Form.useFieldValue(path);
@@ -254,6 +262,22 @@ export const useTree = <T extends Target>({
       ];
     }),
   );
+  const problems = ICDTree.useStructure(formats, () => {
+    const rows = ctx.get(path).value.map((target, i) => ({ target, row: i + 1 }));
+    // The tree shows the targets of a group together, where the first of them is.
+    const grouped = Map.groupBy(rows, ({ target }) => groups?.of(target) ?? null);
+    return [...grouped.values()]
+      .flat()
+      .flatMap(({ target, row }): Task.Views.TreeProblem[] => {
+        const sent = messageOf(target);
+        if (sent == null) return [];
+        const message = heldMessage(formats, sent.icd, sent.message) ?? null;
+        const problem = problemOf({ message, written: true, identifier });
+        if (problem == null) return [];
+        const name = nameOf(target) || `Row ${row}`;
+        return [{ key: target.key, name, message: problem.message }];
+      });
+  });
   const byKey = new Map<string, Node>();
   const groupNames = new Map<string, string>();
   /** The open key of each target in a group. */
@@ -607,7 +631,7 @@ export const useTree = <T extends Target>({
   if (node != null && target == null)
     throw new Error(`The task has no target ${node.target}`);
   return {
-    tree,
+    tree: { ...tree, problems },
     handleSelect,
     contextMenu,
     renderItem,

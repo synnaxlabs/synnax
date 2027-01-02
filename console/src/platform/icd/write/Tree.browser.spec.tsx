@@ -66,6 +66,7 @@ const Targets: FC = () => {
     ICD.Write.useTree<mqtt.WriteTarget>({
       path: path.config.targets,
       messageOf,
+      nameOf: (t) => (t.type === "plain" ? t.topic : t.tag),
       groups,
       TargetItem,
       targetPane: (target) => ({
@@ -132,13 +133,15 @@ describe("ICD.Write.useTree", () => {
     icd.jsonFieldZ.parse({ name: "setpoint", pointer: "/setpoint", type: "float" });
 
   // Creates a draft with a target for each topic. Each sends one message of fields, on
-  // channels unless bindingsOf says otherwise, with disabledBindings switched off.
+  // channels unless bindingsOf says otherwise, with disabledBindings switched off. The
+  // targets at the indexes in empty send a message with no fields.
   const renderTargets = async (
     topics: string[],
     fields: icd.JSONField[] = [createSetpoint()],
     bindingsOf: (i: number, message: icd.Message) => icd.WriteBinding[] = (_, m) =>
       ICD.Write.create(m).bindings,
     disabledBindings: icd.WriteBinding[] = [],
+    empty: number[] = [],
   ) => {
     const message: icd.Message = {
       key: uuid.create(),
@@ -146,9 +149,15 @@ describe("ICD.Write.useTree", () => {
       payload: { format: "json" as const, fields },
       replies: [],
     };
+    const bare: icd.Message = {
+      ...message,
+      key: uuid.create(),
+      name: "Bare",
+      payload: { format: "json", fields: [] },
+    };
     const ic = await client.icds.create({
       name: uniqueName("icd"),
-      messages: [message],
+      messages: empty.length === 0 ? [message] : [message, bare],
     });
     const targets = topics.map((topic, i) =>
       mqtt.plainWriteTargetZ.parse({
@@ -156,11 +165,13 @@ describe("ICD.Write.useTree", () => {
         key: `t${i}`,
         topic,
         icd: ic.key,
-        message: {
-          message: message.key,
-          bindings: bindingsOf(i, message),
-          disabledBindings,
-        },
+        message: empty.includes(i)
+          ? { message: bare.key, bindings: [] }
+          : {
+              message: message.key,
+              bindings: bindingsOf(i, message),
+              disabledBindings,
+            },
       }),
     );
     const draft = await client.tasks.create(
@@ -207,6 +218,18 @@ describe("ICD.Write.useTree", () => {
     expect(levelOf("Target t2")).toBe("2");
     const fields = screen.getAllByRole("treeitem", { name: /^setpoint/ });
     expect(fields.map(({ ariaLevel }) => ariaLevel)).toEqual(["3", "3", "3"]);
+  });
+
+  it("should name a target whose message has no fields under the tree", async () => {
+    await renderTargets(["a"], []);
+    await screen.findByText("a: Message has no fields");
+  });
+
+  it("should name the first bad target in the order of the groups", async () => {
+    // The tree shows the third target under topic a, above topic b.
+    await renderTargets(["a", "b", "a"], undefined, undefined, undefined, [1, 2]);
+    await screen.findByText("a: Message has no fields");
+    screen.getByText("(1 more error)");
   });
 
   it("should name the source of a field that is on no channel", async () => {

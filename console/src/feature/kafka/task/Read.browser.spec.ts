@@ -5524,6 +5524,7 @@ describe("Kafka read form", () => {
         records: [rec],
         beforeRender: () => removeMessage(rec),
       });
+      await screen.findByText(`${TOPIC}: Message not found`);
       await screen.findByText("Message not found");
       await clickDeploy(container);
       await waitFor(() =>

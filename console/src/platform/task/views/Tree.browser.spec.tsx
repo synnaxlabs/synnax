@@ -14,14 +14,13 @@ import { Task } from "@/platform/task";
 import { renderInTaskForm } from "@/platform/task/testutil";
 
 describe("TreeError", () => {
-  it("should show code in the description in its tooltip as code", async () => {
-    await renderInTaskForm(
-      <Task.Views.TreeError message="ICD not found" description="Add `icd_1` again." />,
-    );
-    fireEvent.pointerOver(screen.getByRole("img", { name: "ICD not found" }), {
+  it("should name the error with no tooltip", async () => {
+    await renderInTaskForm(<Task.Views.TreeError message="Message has no fields" />);
+    fireEvent.pointerOver(screen.getByRole("img", { name: "Message has no fields" }), {
       pointerType: "mouse",
     });
-    const tooltip = await screen.findByRole("tooltip");
-    expect(tooltip.querySelector("code")?.textContent).toBe("icd_1");
+    await expect
+      .poll(() => screen.queryByRole("tooltip"), { timeout: 1000 })
+      .toBeNull();
   });
 });

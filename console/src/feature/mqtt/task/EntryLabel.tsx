@@ -69,6 +69,17 @@ const Label = ({ type, kind, identity }: LabelProps) => {
   );
 };
 
+/** @returns the full path of a Sparkplug B tag, or "" while it has no name. */
+const tagPath = ({ group, edgeNode, device, tag }: SparkplugTagID): string =>
+  tag === ""
+    ? ""
+    : [group, edgeNode, device, tag].filter((level) => level !== "").join("/");
+
+/** @returns the name that the label of an entry shows. */
+export const entryName = (entry: { type: "plain"; topic: string } | SparkplugEntry) =>
+  (entry.type === "plain" ? entry.topic : tagPath(entry)) ||
+  KINDS[entry.type].placeholder;
+
 const PlainLabel = ({ path }: { path: deep.Path<PlainEntry> }) => {
   const formats = ICD.useFormats();
   const icdKey = Form.useFieldValue(path.icd);
@@ -97,10 +108,7 @@ const SparkplugLabel = ({ path }: { path: deep.Path<SparkplugEntry> }) => {
   const edgeNode = Form.useFieldValue(path.edgeNode);
   const device = Form.useFieldValue(path.device);
   const tag = Form.useFieldValue(path.tag);
-  const identity =
-    tag === ""
-      ? ""
-      : [group, edgeNode, device, tag].filter((level) => level !== "").join("/");
+  const identity = tagPath({ group, edgeNode, device, tag });
   return <Label type="sparkplug" kind="SpB" identity={identity} />;
 };
 

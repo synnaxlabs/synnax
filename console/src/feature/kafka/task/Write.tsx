@@ -181,6 +181,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
     ICD.Write.useTree<WriteTarget>({
       path: root.config.targets,
       messageOf,
+      nameOf: ({ topic, recordKey }) => `${topic} ${recordKey}`.trim() || NO_KEY,
       groups: TOPICS,
       TargetItem,
       targetPane: (target, onAddField) => ({

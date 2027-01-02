@@ -47,7 +47,7 @@ import {
   type TopicPick,
 } from "@/feature/mqtt/task/discover/Topics";
 import { createSparkplugEntry } from "@/feature/mqtt/task/entries";
-import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
+import { EntryItem, EntryLabel, entryName } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
@@ -978,6 +978,7 @@ const Entries: FC<EntriesProps> = ({
   } = ICD.Tree.use({
     sources: root.config.entries,
     sourceOf: (e) => (isPlain(e) ? e : null),
+    nameOf: entryName,
     pathOf: plainPath,
     SourceItem,
     sourceMove: tagMove,

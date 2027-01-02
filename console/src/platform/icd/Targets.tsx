@@ -27,6 +27,7 @@ import {
 } from "@/platform/icd/Details";
 import {
   formatOf,
+  heldMessage,
   messagesOf,
   useAddDisabledReason,
   useFormats,
@@ -223,6 +224,8 @@ const Panes = ({ device }: TargetsProps): ReactElement => {
   const { tree, handleSelect, contextMenu, renderItem, pane } = Write.useTree({
     path: TARGETS,
     messageOf,
+    nameOf: ({ icd: icdKey, message }) =>
+      heldMessage(formats, icdKey, message.message)?.name ?? "",
     TargetItem,
     targetPane: (target, onAddField) => ({
       path: TARGETS[target.key],

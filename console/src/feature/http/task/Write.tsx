@@ -21,8 +21,12 @@ import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
 import { Server } from "@/feature/http/server";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
-import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
-import { type Line, messageName } from "@/feature/http/task/request";
+import {
+  EndpointItem,
+  EndpointLabel,
+  endpointName,
+} from "@/feature/http/task/EndpointLabel";
+import { heldOf, type Line, messageName } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
   deployWriteConfigZ,
@@ -238,6 +242,10 @@ const Endpoints = ({ selected, onSelect, expanded, onExpand }: EndpointsProps) =
   const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({
     path: root.config.endpoints,
     messageOf,
+    nameOf: (ep) => {
+      const request = heldOf(ICD.messagesOf(formats), ep.icd, ep.message);
+      return endpointName(Server.requestOf(request, ep.message?.bindings).path);
+    },
     TargetItem,
     targetPane: (ep, onAddField) => ({
       path: root.config.endpoints[ep.key],

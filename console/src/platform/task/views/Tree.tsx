@@ -15,13 +15,14 @@ import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive, type record } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode, Ref } from "react";
+import { type ReactElement, type ReactNode, type Ref, useId } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -74,17 +75,37 @@ export const ChannelIcon = ({
 
 export interface TreeErrorProps {
   message: string;
-  description: string;
 }
 
-/** Marks a tree item with an error, which its tooltip explains. */
-export const TreeError = ({ message, description }: TreeErrorProps): ReactElement => (
-  <Message variant="error" message={message} description={description}>
-    <Status.Indicator variant="error" role="img" aria-label={message}>
-      <Icon.Warning />
-    </Status.Indicator>
-  </Message>
+/** Marks a tree item with an error. The line under the tree shows its text. */
+export const TreeError = ({ message }: TreeErrorProps): ReactElement => (
+  <Status.Indicator variant="error" role="img" aria-label={message}>
+    <Icon.Warning />
+  </Status.Indicator>
 );
+
+/** An item with an error, which a {@link TreeError} marks. */
+export interface TreeProblem extends record.Keyed<string> {
+  /** Names the item in the line under the tree. */
+  name: string;
+  message: string;
+}
+
+/** Names the first item with an error, in view or not. */
+const TreeErrorLine = ({ problems }: { problems: TreeProblem[] }): ReactElement => {
+  const id = useId();
+  return (
+    <Input.ErrorLine
+      statuses={problems.map(({ key, name, message }) => ({
+        id: `${id}-${key}`,
+        name,
+        variant: "error",
+        message,
+      }))}
+      className={CSS.BE("panes", "errors")}
+    />
+  );
+};
 
 export interface TreeGroupItemProps extends Tree.ItemRenderProps<string> {
   /** Names the group. */
@@ -165,6 +186,8 @@ export const TreeFieldItem = ({
 );
 
 export interface TreeListProps extends Tree.UseReturn<string> {
+  /** The items with an error, in the order of the tree. */
+  problems: TreeProblem[];
   /** The tree, which takes focus for its items. */
   ref?: Ref<HTMLDivElement>;
   onSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
@@ -194,6 +217,7 @@ export const TreeList = ({
   onAdd,
   addDisabled = false,
   addDisabledReason,
+  problems,
   children,
   ...props
 }: TreeListProps): ReactElement => {
@@ -214,6 +238,7 @@ export const TreeList = ({
           {children}
         </Tree.Tree>
       </Menu.ContextMenu>
+      <TreeErrorLine problems={problems} />
       {!isPreview && (
         <Button.CreateListItem
           onClick={onAdd}

@@ -34,7 +34,11 @@ import {
 import { Server } from "@/feature/http/server";
 import { type Additions, type Source, useAddData } from "@/feature/http/task/AddData";
 import { DEFAULT_READ_NAME } from "@/feature/http/task/create";
-import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
+import {
+  EndpointItem,
+  EndpointLabel,
+  endpointName,
+} from "@/feature/http/task/EndpointLabel";
 import { createRequest, heldOf, httpOf, replyName } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
@@ -281,6 +285,10 @@ const Endpoints: FC<EndpointsProps> = ({
   } = ICD.Tree.use({
     sources: root.config.endpoints,
     sourceOf: (ep) => (readsICD(ep) ? ep : null),
+    nameOf: (ep) => {
+      const request = requestMessage(ICD.messagesOf(formats), ep);
+      return endpointName(Server.requestOf(request, ep.request?.bindings).path);
+    },
     pathOf: icdPath,
     SourceItem,
     tareable: true,
