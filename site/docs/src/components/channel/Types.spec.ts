@@ -72,6 +72,14 @@ const render = async (...types: TypeProps[]): Promise<Root> => {
   return await renderTypes(panes.join("\n"));
 };
 
+describe("Channel.Type", () => {
+  it("should name the type one heading level below its section", async () => {
+    const root = fromHtml(await renderType(VOLTAGE), { fragment: true });
+    const [name] = withClass(root, "channel-type__name");
+    expect(name.properties.ariaLevel).toBe(3);
+  });
+});
+
 describe("Channel.Types", () => {
   describe("without groups", () => {
     it("should show a chip for each type in order", async () => {

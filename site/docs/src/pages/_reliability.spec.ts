@@ -9,9 +9,10 @@
 
 // @vitest-environment node
 
-import { elements, hasClass } from "@synnaxlabs/site-common/testutil/hast";
+import { elements, hasClass, text } from "@synnaxlabs/site-common/testutil/hast";
+import type { Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import Reliability from "@/pages/reliability.astro";
 import { createContainer } from "@/testutil/container";
@@ -21,14 +22,35 @@ import { ROOT } from "@/util/version";
 const HEADING = /^h[1-6]$/;
 
 describe("Reliability", () => {
-  it("should put each tile one heading level below its section", async () => {
+  let root: Root;
+
+  beforeAll(async () => {
     const container = await createContainer(ROOT);
     const html = await container.renderToString(Reliability, {
       locals: { releases: createReleases([]) },
     });
-    const tiles = elements(fromHtml(html)).filter((n) =>
-      hasClass(n, "reliability-tile"),
+    root = fromHtml(html);
+  });
+
+  it("should not mark a count of tests as a heading", () => {
+    const names = elements(root)
+      .filter(({ tagName }) => HEADING.test(tagName))
+      .map((heading) => text(heading).trim());
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => /^[\d,]+$/.test(name))).toEqual([]);
+  });
+
+  // Lyra gives a span the size of the text around it, so a level has no effect there.
+  it("should show each count at the size of its level", () => {
+    const counts = elements(root).filter(
+      (n) => hasClass(n, "lyra-text--code") && /^[\d,]+$/.test(text(n).trim()),
     );
+    expect(counts.length).toBeGreaterThan(0);
+    expect(counts.filter(({ tagName }) => tagName === "span")).toEqual([]);
+  });
+
+  it("should put each tile one heading level below its section", () => {
+    const tiles = elements(root).filter((n) => hasClass(n, "reliability-tile"));
     expect(tiles.length).toBeGreaterThan(0);
     for (const tile of tiles) {
       const title = elements(tile).find(({ tagName }) => HEADING.test(tagName));

@@ -111,7 +111,7 @@ const share = (n: number) => Math.round(Math.min(1, Math.sqrt(n / max)) * 100) /
                     className="reliability-cell"
                     style={{ "--share": share(get(key).count) } as CSSProperties}
                 >
-                    <Text.Text level="h4" variant="code">
+                    <Text.Text level="h4" el="p" variant="code">
                         {fmt(get(key).count)}
                     </Text.Text>
                     <Text.Text level="small" color={9}>
@@ -130,7 +130,7 @@ const share = (n: number) => Math.round(Math.min(1, Math.sqrt(n / max)) * 100) /
                 className="reliability-cell"
                 style={{ "--share": share(get(key).count) } as CSSProperties}
             >
-                <Text.Text level="h4" variant="code">
+                <Text.Text level="h4" el="p" variant="code">
                     {fmt(get(key).count)}
                 </Text.Text>
                 <Text.Text level="small" color={9}>
