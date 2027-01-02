@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds as xBounds, scale as xScale, type Series, unit } from "@synnaxlabs/x";
+import {
+  type bounds as xBounds,
+  scale as xScale,
+  type Series,
+  unit,
+} from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
 
@@ -20,7 +25,7 @@ export const bounds = (
   b: xBounds.Bounds,
   conversion?: unit.Conversion,
 ): xBounds.Bounds =>
-  conversion == null || !xBounds.isFinite(b)
+  conversion == null
     ? b
     : { lower: conversion.value(b.lower), upper: conversion.value(b.upper) };
 

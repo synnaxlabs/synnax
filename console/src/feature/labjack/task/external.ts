@@ -15,6 +15,7 @@ export * from "@/feature/labjack/task/commands";
 export * from "@/feature/labjack/task/create";
 export * from "@/feature/labjack/task/devicePorts";
 export * from "@/feature/labjack/task/integration";
+export * from "@/feature/labjack/task/portUses";
 export * from "@/feature/labjack/task/SelectReadChannelTypeField";
 export * from "@/feature/labjack/task/SelectWriteChannelType";
 export * from "@/feature/labjack/task/sourceConfig";

@@ -28,6 +28,10 @@ sprites are own artwork, never OS cursor bitmaps.
 **The compositor is Remotion.** PNG sequence as source, the camera as a CSS transform,
 cursor and ripples as React components.
 
+**Renders draw on the GPU, except on Linux.** Remotion draws in software by default. The
+two do not match byte for byte, but a GPU video scores SSIM 0.999 against a software
+one. CI renders on Linux machines with no GPU, so Linux keeps the default.
+
 **The effect math is ported conceptually from Cap, never copied.** Cap is AGPL; the
 constants below are re-derived, and the implementation is ours.
 

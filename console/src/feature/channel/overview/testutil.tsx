@@ -16,6 +16,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { Overview } from "@/feature/channel/overview";
+import { Device } from "@/feature/device";
 import { type RenderedResourceTab, renderResourceTab } from "@/platform/panel/testutil";
 import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
@@ -76,13 +77,15 @@ export const renderOverview = async (
       );
     return (
       <Task.RegistryProvider registry={TASK_REGISTRY}>
-        <Tree.Provider items={items}>
-          {languages == null ? (
-            page
-          ) : (
-            <Code.Provider languages={languages}>{page}</Code.Provider>
-          )}
-        </Tree.Provider>
+        <Device.ChangeSourceProvider>
+          <Tree.Provider items={items}>
+            {languages == null ? (
+              page
+            ) : (
+              <Code.Provider languages={languages}>{page}</Code.Provider>
+            )}
+          </Tree.Provider>
+        </Device.ChangeSourceProvider>
       </Task.RegistryProvider>
     );
   };
