@@ -84,7 +84,7 @@ func (s *lateSender) run(ctx context.Context) error {
 // replaces reports whether the copy of the channel with key loses what it holds at the
 // times that the sender sends.
 func (s *lateSender) replaces(key channel.Key) bool {
-	return s.replaced.Contains(key) && s.cfg.Asked.contains(key)
+	return s.replaced.Contains(key) && s.cfg.Asked.Contains(key)
 }
 
 // sendPart sends the newest part of the spans. It returns false when there is nothing
@@ -217,11 +217,17 @@ func (s *lateSender) makeRoom(
 	ctx context.Context,
 	reads map[telem.TimeRange]channel.Keys,
 ) error {
+	replaced := lo.Filter(s.spans, func(sp *span, _ int) bool {
+		return s.replaces(sp.Channel)
+	})
+	if len(replaced) == 0 {
+		return nil
+	}
 	// Channels with the same times there share a delete.
 	deletes := make(map[telem.TimeRange]channel.Keys)
 	for r, keys := range reads {
-		for _, sp := range s.spans {
-			if !slices.Contains(keys, sp.Channel) || !s.replaces(sp.Channel) {
+		for _, sp := range replaced {
+			if !slices.Contains(keys, sp.Channel) {
 				continue
 			}
 			held := within(sp.held, r)

@@ -14,7 +14,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -46,8 +46,8 @@ func (a *Asked) Keep(keeps func(channel.Key) bool) channel.Keys {
 	return slices.Sorted(maps.Keys(a.keys))
 }
 
-// contains reports whether a person asked to replace the channel with key.
-func (a *Asked) contains(key channel.Key) bool {
+// Contains reports whether a person asked to replace the channel with key.
+func (a *Asked) Contains(key channel.Key) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.keys.Contains(key)

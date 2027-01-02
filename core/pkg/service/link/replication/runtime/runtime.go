@@ -644,11 +644,17 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	if err = r.checkFree(ctx, there, key); err != nil {
 		return err
 	}
+	p, err := r.cfg.newPlacement(ctx, key)
+	if err != nil {
+		return err
+	}
 	if w, ok := r.closeWorker(key); ok {
 		// The next worker starts later, and a warning can ask for what was just done.
 		w.reporter.stop(ctx, status.VariantSuccess, comparing)
 	}
-	return r.progress.forget(ctx, there)
+	return r.progress.forget(ctx, there, key, lo.Map(
+		p.here, func(c copied, _ int) channel.Key { return c.Key() },
+	))
 }
 
 // copiesTo returns the cluster key of the Core that the link with key copies to. It

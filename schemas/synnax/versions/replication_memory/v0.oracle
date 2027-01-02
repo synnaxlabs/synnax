@@ -130,9 +130,10 @@ Memory struct {
     }
     asked     channel.Key[]             {
         @doc value """
-            are the channels on this Core that a person asked to copy again, until the
-            other Core is owed nothing old of them. Only then may this Core replace the
-            old samples of a copy that gets single samples.
+            are the channels on this Core that a policy covered when a person asked to
+            copy everything again, until the other Core is owed nothing old of them or
+            no policy covers them. Only for these does this Core replace old single
+            samples there.
         """
     }
     deletes   Span[]                    {

@@ -355,7 +355,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		becomes(ctx, other, all.values...)
 	})
 
-	It("Should replace nothing any more once what a person asked for is there", func(
+	It("Should forget what a person asked for once it is there", func(
 		ctx SpecContext,
 	) {
 		storeOld(ctx)
@@ -370,6 +370,30 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Asked", BeEmpty()))
 	})
+
+	DescribeTable("Should delete nothing there for a rule made after a person asked",
+		func(ctx SpecContext, unrule func(context.Context) link.Key) {
+			storeOld(ctx)
+			copyAs(ctx, all, all.values...)
+			to := unrule(ctx)
+			Expect(here.runtime.CopyAgain(ctx, to)).To(Succeed())
+			here.apply(ctx, wholeCoreAs(to, eachFourth.Samples))
+			here.store(ctx, keys, 41, 42, 43, 44)
+			here.settle(ctx, keys, 44)
+			becomes(ctx, other, all.values...)
+			By("Asking for that")
+			Expect(here.runtime.CopyAgain(ctx, to)).To(Succeed())
+			becomes(ctx, other, eachFourth.values...)
+		},
+		Entry("when the rule before it was gone", func(ctx context.Context) link.Key {
+			here.stopCopies(ctx, replication.Destination{Link: line})
+			return line
+		}),
+		Entry("when the link is a new one", func(ctx context.Context) link.Key {
+			here.deleteLink(ctx, line)
+			return here.linkTo(ctx, other, "Core B again")
+		}),
+	)
 
 	It("Should fill only the groups that a taken over copy lacks", func(
 		ctx SpecContext,
