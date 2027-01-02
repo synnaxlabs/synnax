@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <functional>
 #include <mutex>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -18,15 +21,18 @@
 #include "driver/pipeline/base.h"
 
 namespace driver::pipeline {
+/// @brief a pipeline whose run() calls throws.
 class ThrowingPipeline final : public Base {
+    std::function<void()> throws;
+
 public:
-    explicit ThrowingPipeline(const x::breaker::Config &config): Base(config) {}
+    explicit ThrowingPipeline(std::function<void()> throws):
+        Base(x::breaker::Config{}), throws(std::move(throws)) {}
 
     std::mutex mu;
     x::errors::Error err;
 
-    // NOLINTNEXTLINE(bugprone-std-exception-baseclass): tests a non-std exception.
-    void run() override { throw 1; }
+    void run() override { this->throws(); }
 
     void stopped_with_err(const x::errors::Error &err) override {
         std::lock_guard lock(this->mu);
@@ -34,20 +40,24 @@ public:
     }
 };
 
-class StdExceptionPipeline final : public Base {
-public:
-    explicit StdExceptionPipeline(const x::breaker::Config &config): Base(config) {}
-
-    std::mutex mu;
-    x::errors::Error err;
-
-    void run() override { throw std::out_of_range("test std::exception"); }
-
-    void stopped_with_err(const x::errors::Error &err) override {
-        std::lock_guard lock(this->mu);
-        this->err = err;
+namespace {
+/// @brief expects a pipeline to catch the exception that throws raises in run() as an
+/// error with message, and to stay stopped, so a later start() runs it again.
+void expect_catches(const std::function<void()> &throws, const std::string &message) {
+    ThrowingPipeline pipeline(throws);
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    {
+        std::lock_guard lock(pipeline.mu);
+        ASSERT_MATCHES(pipeline.err, x::errors::INTERNAL);
+        ASSERT_EQ(pipeline.err.data(), message);
     }
-};
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_FALSE(pipeline.stop());
+}
+}
 
 class SelfStoppingPipeline final : public Base {
     std::atomic<int> run_count{0};
@@ -68,35 +78,17 @@ public:
 /// @brief it should catch an unknown exception in run() and leave the pipeline
 /// stopped, so a later start() runs it again instead of doing nothing.
 TEST(BasePipeline, testUnknownExceptionHandling) {
-    auto pipeline = ThrowingPipeline(x::breaker::Config{});
-    ASSERT_TRUE(pipeline.start());
-    x::defer::defer stop([&] { pipeline.stop(); });
-    ASSERT_EVENTUALLY_FALSE(pipeline.running());
-    {
-        std::lock_guard lock(pipeline.mu);
-        ASSERT_MATCHES(pipeline.err, x::errors::INTERNAL);
-        ASSERT_EQ(pipeline.err.data(), "unknown exception");
-    }
-    ASSERT_TRUE(pipeline.start());
-    ASSERT_EVENTUALLY_FALSE(pipeline.running());
-    ASSERT_FALSE(pipeline.stop());
+    // NOLINTNEXTLINE(bugprone-std-exception-baseclass): tests a non-std exception.
+    expect_catches([] { throw 1; }, "unknown exception");
 }
 
 /// @brief it should catch a std::exception in run() and leave the pipeline stopped,
 /// so a later start() runs it again instead of doing nothing.
 TEST(BasePipeline, testStdExceptionHandling) {
-    auto pipeline = StdExceptionPipeline(x::breaker::Config{});
-    ASSERT_TRUE(pipeline.start());
-    x::defer::defer stop([&] { pipeline.stop(); });
-    ASSERT_EVENTUALLY_FALSE(pipeline.running());
-    {
-        std::lock_guard lock(pipeline.mu);
-        ASSERT_MATCHES(pipeline.err, x::errors::INTERNAL);
-        ASSERT_EQ(pipeline.err.data(), "test std::exception");
-    }
-    ASSERT_TRUE(pipeline.start());
-    ASSERT_EVENTUALLY_FALSE(pipeline.running());
-    ASSERT_FALSE(pipeline.stop());
+    expect_catches(
+        [] { throw std::out_of_range("test std::exception"); },
+        "test std::exception"
+    );
 }
 
 /// @brief calling start() after run() self-stops must not abort or deadlock.

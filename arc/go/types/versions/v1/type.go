@@ -73,13 +73,7 @@ func (t Type) String() string {
 	case KindVarRef:
 		return t.elemString("var")
 	case KindVariable:
-		if t.Elem != nil {
-			return t.Elem.String() + " in the unit of the input"
-		}
-		if t.Constraint != nil {
-			return t.Constraint.String()
-		}
-		return "unknown"
+		return t.variableString()
 	case KindNumericConstant:
 		return "numeric"
 	case KindIntegerConstant:
@@ -101,6 +95,16 @@ func (t Type) String() string {
 	default:
 		return t.Kind.String()
 	}
+}
+
+func (t Type) variableString() string {
+	if t.Elem != nil {
+		return t.Elem.String() + " in the unit of the input"
+	}
+	if t.Constraint != nil {
+		return t.Constraint.String()
+	}
+	return "unknown"
 }
 
 func (t Type) elemString(prefix string) string {

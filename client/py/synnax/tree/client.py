@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -233,7 +233,8 @@ class Client:
         found = self._find(unit.unit, names, project, new_project)
         base_commit, base = None, dict[str, bytes]()
         if found.commit is not None and not no_base:
-            base_commit, base = found.commit, _read_base(unit, found)
+            base_commit = found.commit
+            base = _read_base(unit, found.commit, found.commit_path or "")
         upload = _Upload(
             params=UnitPlanParams(
                 path=unit.unit,
@@ -396,9 +397,8 @@ def _is_sent(path: str, unit: str) -> bool:
     return path == git.FORMAT_FILE or git.in_unit(path, unit)
 
 
-def _read_base(unit: git.Checkout, found: UnitFindResponse) -> dict[str, bytes]:
+def _read_base(unit: git.Checkout, commit: str, folder: str) -> dict[str, bytes]:
     """Returns the files of the unit at the commit that it applied last."""
-    commit, folder = found.commit or "", found.commit_path or ""
     name = unit.unit or "The root of the tree"
     if not unit.has(commit):
         fetch = "git fetch --unshallow" if unit.is_shallow() else "git fetch"

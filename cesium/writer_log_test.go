@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1321,10 +1321,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		fs := fstestutil.Intercept(xfs.NewMem())
 		removes := countRemoves(fs)
 		db := openDBOnFS(ctx, fs)
-		runCtx, cancel := context.WithCancel(context.Background())
-		DeferCleanup(cancel)
-		ran := make(chan error, 1)
-		go func() { ran <- db.Run(runCtx) }()
+		cancel, ran := runDB(db)
 		clock := GenerateChannelKey()
 		clockCh := testutil.Channel{
 			Key: clock, IsIndex: true, DataType: telem.TimestampT,
@@ -1501,10 +1498,7 @@ var _ = Describe("Close on the pointer log", func() {
 			fs,
 			cesium.WithFileSizeCap(16*telem.Byte),
 		)
-		runCtx, cancel := context.WithCancel(context.Background())
-		DeferCleanup(cancel)
-		ran := make(chan error, 1)
-		go func() { ran <- db.Run(runCtx) }()
+		cancel, ran := runDB(db)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		for _, start := range []telem.TimeStamp{10, 20} {

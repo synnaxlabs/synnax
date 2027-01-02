@@ -29,8 +29,10 @@ import (
 )
 
 // dropUnit takes the unit off each product, quotient, and power of src that had none
-// in a v0.62 Core, so that it keeps its number when math gives a unit. It returns the
-// analysis of the new text, or false for a text that does not parse.
+// in a v0.62 Core, so that it keeps its number when math gives a unit. It also takes
+// the unit off each operand of a sum or a remainder that a v0.62 Core read as a bare
+// number. It returns the analysis of the new text, or false for a text that does not
+// parse.
 func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, error) {
 	a, ok, err := c.analyze(ctx, s)
 	for _, write := range []func(*unitWriter) []text.Edit{
@@ -68,7 +70,7 @@ type unitWriter struct {
 	solved *constraints.System
 	// expr holds the types of the nodes of one value before solved binds them.
 	expr acontext.Context[parser.IExpressionContext]
-	// refused is true for a text in which a v0.62 Core found units that do not fit.
+	// refused is true when a v0.62 Core refused the text for units that do not fit.
 	refused bool
 	// number is the type of a cast around only literals, which take it, or invalid.
 	number types.Type
@@ -101,7 +103,7 @@ type hint struct {
 }
 
 // casts returns the edits that take the unit off each operator that had none in a v0.62
-// Core.
+// Core, and off each operand that it read as a bare number.
 func (w *unitWriter) casts() []text.Edit {
 	// It knows no literals, so each takes the unit that it meets, as in a v0.62 Core.
 	w.solved = constraints.New()
@@ -111,12 +113,9 @@ func (w *unitWriter) casts() []text.Edit {
 			break // A v0.62 Core refused the text too.
 		}
 	}
-	w.refused = slices.ContainsFunc(
-		*w.ctx.Diagnostics,
-		func(d diagnostics.Diagnostic) bool {
-			return d.Code == codes.DimensionMismatch.Code
-		},
-	)
+	w.refused = lo.ContainsBy(*w.Diagnostics, func(d diagnostics.Diagnostic) bool {
+		return d.Code == codes.DimensionMismatch.Code
+	})
 	for node := range w.ctx.TypeMap {
 		if value, ok := node.(parser.IExpressionContext); ok {
 			w.value(value)
@@ -224,9 +223,9 @@ func children[T any](node antlr.Tree) []T {
 	})
 }
 
-// chain adds a wrap for each operator of n that had no unit in a v0.62 Core. A literal
-// that starts n had the unit of n, which a cast takes away: for `2ft * w * h` with w
-// and h in m, 2ft was 0.6096m.
+// chain adds a wrap for each operator of n that had no unit in a v0.62 Core, and for
+// each operand that it read as a bare number. A literal that starts n had the unit of
+// n, which a cast takes away: for `2ft * w * h` with w and h in m, 2ft was 0.6096m.
 func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 	operands := children[antlr.ParserRuleContext](n)
 	first, start := operands[0], hint{}
