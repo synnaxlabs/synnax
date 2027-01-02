@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, type user } from "@synnaxlabs/client";
+import { link, type SynnaxParams, type user } from "@synnaxlabs/client";
 import {
   createTestClient,
+  createTestUser,
   testClientParams,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
-import { TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -40,8 +41,12 @@ const type = (name: string | RegExp, value: string): void => {
   fireEvent.blur(input);
 };
 
-const typeLogin = async (): Promise<void> => {
-  const { username, password } = testClientParams();
+const typeLogin = async (
+  {
+    username,
+    password,
+  }: Pick<SynnaxParams, "username" | "password"> = testClientParams(),
+): Promise<void> => {
   assert(username != null && password != null);
   await screen.findByRole("textbox", { name: /Username/ });
   type(/Username/, username);
@@ -96,6 +101,44 @@ describe("CoreLink.useKeepBackupsModal", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await roleOf(holder)).toBe("Viewer with backups");
     expect(await backupsOf(live)).toEqual({ ...DAILY, keep: 3 });
+  });
+
+  it("should add the right to the role that the user has at the save", async () => {
+    const { live, holder } = await createLive("Viewer");
+    await open(live);
+    await screen.findByText(/there the role Viewer with backups\./);
+    const [engineer] = await client.access.roles.retrieve({
+      where: { name: { eq: "Engineer" } },
+    });
+    await client.users.setRole(holder.key, engineer.key);
+    await typeLogin();
+    fireEvent.click(findButton("Keep backups"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await roleOf(holder)).toBe("Managing Core with backups");
+  });
+
+  it("should change nothing with a login that may not give roles", async () => {
+    const { live, holder } = await createLive("Viewer");
+    const login = await createTestUser(client, { role: holder.role });
+    await open(live);
+    await screen.findByText(/may not make backups of .* yet. An Owner of/);
+    await typeLogin(login);
+    fireEvent.click(findButton("Keep backups"));
+    await screen.findByText(/^This login may not give roles on .* as an Owner of/);
+    expect(await roleOf(holder)).toBe("Viewer");
+    expect(await backupsOf(live)).toBeUndefined();
+  });
+
+  it("should change nothing when another Core answers at the address", async () => {
+    const { live, holder } = await createLive("Viewer");
+    assert(live.status != null);
+    const details = { ...live.status.details, cluster: uuid.create() };
+    await open({ ...live, status: { ...live.status, details } });
+    await screen.findByText(/may not make backups of .* yet. An Owner of/);
+    await typeLogin();
+    fireEvent.click(findButton("Keep backups"));
+    await screen.findByText(/^Another Core answers/);
+    expect(await roleOf(holder)).toBe("Viewer");
   });
 
   it("should give the user its old role back when the link is gone", async () => {

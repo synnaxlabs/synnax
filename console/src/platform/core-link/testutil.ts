@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type link, type secret, type Synnax, user } from "@synnaxlabs/client";
+import { link, type secret, type Synnax, user } from "@synnaxlabs/client";
 import { createTestUser, testCoreAddress } from "@synnaxlabs/client/testutil";
+import { TimeSpan } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 
 const createSecret = async (
@@ -74,6 +75,38 @@ export const awaitConnected = async (
       throw new Error(`link ${held.name} is not connected`);
     return held;
   });
+
+export interface MadeBackups {
+  cluster: string;
+  /** Every backup that the Core has. */
+  all: link.backup.Backup[];
+}
+
+/** Lets the Core make one backup of itself over a new link, and then no more. */
+export const createBackup = async (
+  client: Synnax,
+  name: string,
+): Promise<MadeBackups> => {
+  const { key } = await createLinkToItself(client, name, "Viewer with backups");
+  const { status } = await awaitConnected(client, key);
+  const cluster = status?.details.cluster;
+  if (cluster == null) throw new Error("the link knows no cluster");
+  const { length } = await client.links.backups.retrieve();
+  await client.links.dispatch(
+    key,
+    link.set({
+      path: ["backups"],
+      value: { interval: TimeSpan.days(1), keep: length + 5 },
+    }),
+  );
+  const all = await waitFor(async () => {
+    const backups = await client.links.backups.retrieve();
+    if (backups.length === 0) throw new Error("no backup yet");
+    return backups;
+  });
+  await client.links.dispatch(key, link.set({ path: ["backups"], value: null }));
+  return { cluster, all };
+};
 
 /**
  * Creates a link that waits for the other Core to connect, once it has its status. The

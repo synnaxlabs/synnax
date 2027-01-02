@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { BACKUP_KEY_PREFIX } from "@/platform/core-link/backup";
 export { useBackups, useBackupsModal } from "@/platform/core-link/Backups";
 export * from "@/platform/core-link/Create";
 export * from "@/platform/core-link/Edit";

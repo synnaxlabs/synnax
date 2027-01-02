@@ -7,47 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeSpan, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { assert, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { CoreLink } from "@/platform/core-link";
-import {
-  awaitConnected,
-  createLinkToItself,
-  deleteMade,
-} from "@/platform/core-link/testutil";
+import { createBackup, deleteMade } from "@/platform/core-link/testutil";
 import { findLastButton, renderModalOpener } from "@/platform/modals/testutil";
 import { clickAndSettle } from "@/testutil";
 
 const client = createTestClient();
 
-/** Lets the Core make one backup of itself over a link, and then no more. */
-const createBackup = async () => {
+const create = async () => {
   const name = uniqueName("Hall");
   onTestFinished(async () => await deleteMade(client, [name]));
-  const { key } = await createLinkToItself(client, name, "Viewer with backups");
-  const { status } = await awaitConnected(client, key);
-  const cluster = status?.details.cluster;
-  assert(cluster != null);
-  const before = await client.links.backups.retrieve();
-  await client.links.dispatch(
-    key,
-    link.set({
-      path: ["backups"],
-      value: { interval: TimeSpan.days(1), keep: before.length + 5 },
-    }),
-  );
-  const all = await waitFor(async () => {
-    const backups = await client.links.backups.retrieve();
-    if (backups.length === 0) throw new Error("no backup yet");
-    return backups;
-  });
-  await client.links.dispatch(key, link.set({ path: ["backups"], value: null }));
-  return { name, cluster, all };
+  return { name, ...(await createBackup(client, name)) };
 };
 
 const open = async (of?: { cluster: string; name: string }): Promise<void> => {
@@ -57,7 +33,7 @@ const open = async (of?: { cluster: string; name: string }): Promise<void> => {
 
 describe("CoreLink.useBackupsModal", () => {
   it("should list the backups of a Core and delete one", async () => {
-    const { name, cluster, all } = await createBackup();
+    const { name, cluster, all } = await create();
     await open({ cluster, name });
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(all.length));
     const [first] = screen.getAllByRole("option");
@@ -75,7 +51,7 @@ describe("CoreLink.useBackupsModal", () => {
   });
 
   it("should leave out the backups of other Cores", async () => {
-    await createBackup();
+    await create();
     await open({ cluster: uuid.create(), name: "Office" });
     await screen.findByText(/no backups/i);
     expect(screen.queryAllByRole("option")).toHaveLength(0);

@@ -9,6 +9,7 @@
 
 import {
   access,
+  AccessDeniedError,
   core,
   DisconnectedError,
   link,
@@ -18,6 +19,9 @@ import {
 } from "@synnaxlabs/client";
 
 import { allOrNothing } from "@/platform/core-link/undo";
+
+/** Starts the key of the status of the backups of each linked Core. */
+export const BACKUP_KEY_PREFIX = "link_backup:";
 
 /** Each role that a link gives, with the one that also lets its user make backups. */
 const WITH_BACKUPS: Record<string, string> = {
@@ -29,21 +33,17 @@ const WITH_BACKUPS: Record<string, string> = {
 export interface Right {
   /** The user of this Core on the other one. */
   user: user.User;
+  /** The name of the role of that user. */
+  role?: string;
   isGranted: boolean;
   /** The role that adds only this right to its own, or undefined when none does. */
-  role?: string;
+  larger?: string;
 }
 
-/**
- * Reads from a linked Core whether the user of the link may make backups there.
- * @param linked - A client that `links.open` made. Its own answer on what is granted is
- * about the person here, so this reads the policies of the user.
- */
-export const retrieveRight = async (linked: Synnax): Promise<Right> => {
-  const holder = await linked.users.current.retrieve();
+const retrieveRightOf = async (there: Synnax, holder: user.User): Promise<Right> => {
   const [policies, roles] = await Promise.all([
-    linked.access.policies.retrieve({ roles: [holder.role] }),
-    linked.access.roles.retrieve({}),
+    there.access.policies.retrieve({ roles: [holder.role] }),
+    there.access.roles.retrieve({}),
   ]);
   const isGranted = access.allowRequest(
     {
@@ -53,13 +53,23 @@ export const retrieveRight = async (linked: Synnax): Promise<Right> => {
     },
     policies,
   );
-  const name = roles.find(({ key }) => key === holder.role)?.name;
+  const role = roles.find(({ key }) => key === holder.role);
   return {
     user: holder,
+    role: role?.name,
     isGranted,
-    role: name == null ? undefined : WITH_BACKUPS[name],
+    // Only a role that the Core ships has the rights that its name promises.
+    larger: role?.internal === true ? WITH_BACKUPS[role.name] : undefined,
   };
 };
+
+/**
+ * Reads from a linked Core whether the user of the link may make backups there.
+ * @param linked - A client that `links.open` made. Its own answer on what is granted is
+ * about the person here, so this reads the policies of the user.
+ */
+export const retrieveRight = async (linked: Synnax): Promise<Right> =>
+  await retrieveRightOf(linked, await linked.users.current.retrieve());
 
 export interface KeepBackupsParams {
   /** The client of this Core, or null while the Console has none. */
@@ -86,32 +96,67 @@ export const keepBackups = async ({
 export interface AllowBackupsParams extends KeepBackupsParams {
   /** The other Core, with the login of a person who may give roles there. */
   there: Synnax;
-  right: Right;
+  /** The name of the other Core here. */
+  name: string;
+  /** The cluster of the other Core, as the link knows it. */
+  cluster?: string;
+  /** The key of the user of this Core there. */
+  holder: user.Key;
 }
 
 /**
  * Gives the user of a link the right to make backups on the other Core, and sets how
  * this Core keeps them. The user gets its old role back when that fails.
- * @throws {AccessDeniedError} if the person may not give roles on the other Core.
+ * @throws {Error} with a message for the person if the login leads to another Core or
+ * may not give roles.
  * @throws {NotFoundError} if the other Core has no role that fits.
  */
 export const allowBackups = async ({
   there,
-  right: { user: holder, role: name },
+  name,
+  cluster,
+  holder: holderKey,
   ...keep
 }: AllowBackupsParams): Promise<void> => {
-  const roles =
-    name == null
-      ? []
-      : await there.access.roles.retrieve({ where: { name: { eq: name } } });
-  // Only a role that the Core ships has the rights that its name promises.
-  const fits = roles.find(({ internal }) => internal);
-  if (fits == null) throw new NotFoundError(`role ${name ?? "with backups"} not found`);
-  await allOrNothing(async (undo) => {
-    await there.users.setRole(holder.key, fits.key);
-    undo.add(`the role ${fits.name} of the user ${holder.name}`, async () => {
-      await there.users.setRole(holder.key, holder.role);
-    });
+  const { details } = await there.connect();
+  if (cluster != null && details.clusterKey !== cluster)
+    throw new Error(`Another Core answers this Console at the address of ${name}.`);
+  // The role can have changed since the dialog opened.
+  const holder = await there.users.retrieve({ key: holderKey });
+  const { role, isGranted, larger } = await retrieveRightOf(there, holder);
+  if (isGranted) {
     await keepBackups(keep);
-  });
+    return;
+  }
+  const roles =
+    larger == null
+      ? []
+      : await there.access.roles.retrieve({ where: { name: { eq: larger } } });
+  const fits = roles.find(({ internal }) => internal);
+  if (fits == null)
+    throw new NotFoundError(`role ${larger ?? "with backups"} not found`);
+  await allOrNothing(
+    async (undo) => {
+      const giveBack = (): void =>
+        undo.add(`the role of the user ${holder.name}`, async () => {
+          await there.users.setRole(holder.key, holder.role);
+        });
+      try {
+        await there.users.setRole(holder.key, fits.key);
+      } catch (e) {
+        if (AccessDeniedError.matches(e))
+          throw new Error(
+            `This login may not give roles on ${name}. Log in as an Owner of ${name}.`,
+            { cause: e },
+          );
+        // The answer can be lost after the other Core gave the role.
+        giveBack();
+        throw e;
+      }
+      giveBack();
+      await keepBackups(keep);
+    },
+    () =>
+      `The user ${holder.name} can still have the role ${fits.name}. Ask an Owner of ${name} to give it the role ${role} again.`,
+  );
 };

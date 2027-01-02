@@ -178,6 +178,7 @@ const CorePanel = ({
       <Backups
         member={member}
         link={hereLinks.find((l) => l.key === key)}
+        links={hereLinks}
         hereName={names.get(HERE) ?? ""}
         now={now}
       />

@@ -109,8 +109,9 @@ const KeepBackups = ({
   const isBusy = variant === "loading";
   Modals.useBusy(isBusy);
   // Only a Core with an address takes a login, and only some roles have a larger one.
-  const canLogIn = route.type === "dial" && right?.role != null;
+  const canLogIn = route.type === "dial" && right?.larger != null;
   const isMissing = right != null && !right.isGranted;
+  const askOwner = `Ask an Owner of ${name} to give the user ${right?.user.name} there ${right?.larger == null ? "a role that may create backups" : `the role ${right.larger}`}.`;
   const submit = async (save: () => Promise<void>): Promise<void> => {
     if (isBusy) return;
     setVariant("loading");
@@ -135,8 +136,17 @@ const KeepBackups = ({
       }
       const { address, transport } = route;
       await withLogin(
-        { here, address, transport, login, known },
-        async (there) => await allowBackups({ here, there, key, right, backups: next }),
+        { here, address, transport, login, known, otherwise: askOwner },
+        async (there) =>
+          await allowBackups({
+            here,
+            there,
+            name,
+            cluster: target.status?.details.cluster,
+            holder: right.user.key,
+            key,
+            backups: next,
+          }),
       );
     });
   };
@@ -184,7 +194,9 @@ const KeepBackups = ({
                 <Text.Text level="small" color={9}>
                   {surplus > 0
                     ? `Save deletes the ${surplus === 1 ? "oldest backup" : `${surplus} oldest backups`}.`
-                    : backups == null && `${hereName} makes the first one at once.`}
+                    : backups == null &&
+                      stored === 0 &&
+                      `${hereName} makes the first one at once.`}
                 </Text.Text>
               </Form.Aligned>
             </Form.Section>
@@ -194,8 +206,8 @@ const KeepBackups = ({
                 <Form.Aligned>
                   <Text.Text level="small" color={9}>
                     {canLogIn
-                      ? `${hereName} may not make backups of ${name} yet. An Owner of ${name} can allow it. This login is used once and not stored.`
-                      : `${hereName} may not make backups of ${name} yet. Ask an Owner of ${name} to give the user ${right.user.name} there ${right.role == null ? "a role that may create backups" : `the role ${right.role}`}.`}
+                      ? `${hereName} may not make backups of ${name} yet. An Owner of ${name} can give the user ${right.user.name} there the role ${right.larger}. This login is used once and not stored.`
+                      : `${hereName} may not make backups of ${name} yet. ${askOwner}`}
                   </Text.Text>
                 </Form.Aligned>
               </Form.Section>

@@ -35,9 +35,9 @@ export const noteOf = (
     };
   const disk = load == null ? null : diskNoteOf(load);
   if (disk != null) return disk;
+  if (since != null) return { text: `Since ${CoreLink.formatSince(since, now)}` };
   if (kept.some(({ status }) => status?.variant === "error"))
     return { text: "Backup failed", variant: "error" };
-  if (since != null) return { text: `Since ${CoreLink.formatSince(since, now)}` };
   if (state === "other_release" && version != null)
     return { text: Version.format(version) };
   return { text: "" };

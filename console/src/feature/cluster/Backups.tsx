@@ -61,8 +61,8 @@ const Edit = ({ link: of, kept }: HereActionsProps): ReactElement | null => {
   );
 };
 
-const ShowAll = ({ link: of, kept }: HereActionsProps): ReactElement | null => {
-  const stored = useStored(of, kept);
+const ShowAll = ({ link: of }: Pick<HereActionsProps, "link">): ReactElement | null => {
+  const stored = useStored(of);
   const open = CoreLink.useBackupsModal();
   const cluster = of.status?.details.cluster;
   if (stored === 0 || cluster == null) return null;
@@ -81,6 +81,8 @@ export interface BackupsProps {
   member: Member;
   /** The link of this Core to the member, or undefined for this Core itself. */
   link?: link.Link;
+  /** The links of this Core. Two of them can lead to the member. */
+  links: link.Link[];
   hereName: string;
   now: TimeStamp;
 }
@@ -89,6 +91,7 @@ export interface BackupsProps {
 export const Backups = ({
   member: { kept },
   link: of,
+  links,
   hereName,
   now,
 }: BackupsProps): ReactElement | null => {
@@ -113,14 +116,15 @@ export const Backups = ({
       )}
       {kept.map((k) => {
         const { on, backups, status } = k;
-        const isHere = on.key === HERE && of != null;
+        const by =
+          on.key === HERE ? links.find(({ key }) => key === k.link) : undefined;
         return (
-          <Flex.Box y key={on.key} gap="small">
+          <Flex.Box y key={`${on.key}/${k.link}`} gap="small">
             <Fact name={`On ${on.name}`} value={keptText(backups)}>
-              {isHere && <Edit link={of} kept={k} />}
+              {by != null && <Edit link={by} kept={k} />}
             </Fact>
             <Fact name="Last one" value={lastText(k, now)}>
-              {isHere && <ShowAll link={of} kept={k} />}
+              {by != null && <ShowAll link={by} />}
             </Fact>
             {status != null && status.variant !== "success" && (
               <Text.Text status={status.variant}>{status.message}</Text.Text>

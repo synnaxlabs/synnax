@@ -155,12 +155,12 @@ const explainLoginFailure = (
   error: unknown,
   { type }: ClientLogin,
   { host, port = DEFAULT_PORT }: net.Address,
+  otherwise: string,
 ): Error => {
   const cause = errors.fromUnknown(error);
   if (Unreachable.matches(error) || Timeout.matches(error))
     return new Error(
-      `This Console cannot reach a Core at ${url.formatAddress(host, port)}. If this ` +
-        "Core can reach it, log in with an API key.",
+      `This Console cannot reach a Core at ${url.formatAddress(host, port)}. ${otherwise}`,
       { cause },
     );
   if (type === "saved" && AuthError.matches(error))
@@ -194,6 +194,8 @@ export interface WithLoginParams extends Pick<Values, "address" | "transport"> {
   login: ClientLogin;
   /** The Core of this Console at the address, if any. */
   known?: Session.Core.Core;
+  /** What the person can do when this Console cannot reach the other Core. */
+  otherwise: string;
 }
 
 /**
@@ -203,7 +205,7 @@ export interface WithLoginParams extends Pick<Values, "address" | "transport"> {
  * @throws {Error} with a message for the person if the login fails.
  */
 export const withLogin = async <T>(
-  { here, login, known, ...reach }: WithLoginParams,
+  { here, login, known, otherwise, ...reach }: WithLoginParams,
   act: (there: Synnax, thereName: string | undefined) => Promise<T>,
 ): Promise<T> => {
   const started = TimeStamp.now();
@@ -216,7 +218,7 @@ export const withLogin = async <T>(
         () => new Timeout(`no answer within ${LOGIN_LIMIT.toString()}`),
       );
     } catch (e) {
-      throw explainLoginFailure(e, login, reach.address);
+      throw explainLoginFailure(e, login, reach.address, otherwise);
     }
   };
   const there = new Synnax({
@@ -273,7 +275,14 @@ export const connect = async ({
       secret: login.secret,
     });
   return await withLogin(
-    { here, address, transport, login, known },
+    {
+      here,
+      address,
+      transport,
+      login,
+      known,
+      otherwise: "If this Core can reach it, log in with an API key.",
+    },
     async (there, thereName) => {
       if (viewable && thereName == null) {
         if (name === "") throw new NameError("Enter a name. The other Core has none.");

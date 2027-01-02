@@ -17,6 +17,8 @@ import {
 } from "@synnaxlabs/client";
 import { errors, map, sync, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 
+import { CoreLink } from "@/platform/core-link";
+
 /**
  * Whether a Core or a link works. "silent" is a Core that does not answer over a link
  * that is up, and "unknown" is anything while this Core itself is out of reach.
@@ -61,6 +63,8 @@ export type BackupStatus = status.Status<typeof link.backup.statusDetailsZ>;
 export interface Kept {
   /** The Core that keeps them. */
   on: { key: string; name: string };
+  /** The key of the link there that makes them. */
+  link: link.Key;
   backups: link.Backups;
   /** Absent until that Core has looked at them. */
   status?: BackupStatus;
@@ -128,9 +132,6 @@ const readAllowed = async <T, F>(read: Promise<T>, refused: F): Promise<T | F> =
   }
 };
 
-/** Starts the key of the status of the backups of each linked Core. */
-const BACKUP_KEY_PREFIX = "link_backup:";
-
 /** Reads the links of a Core, and how the backups go that it keeps over them. */
 const retrieveLinks = async (
   client: Synnax,
@@ -138,7 +139,7 @@ const retrieveLinks = async (
   const links = await readAllowed(client.links.retrieve({ includeStatus: true }), []);
   const keys = links
     .filter((l) => l.backups != null)
-    .map((l) => `${BACKUP_KEY_PREFIX}${l.key}`);
+    .map((l) => `${CoreLink.BACKUP_KEY_PREFIX}${l.key}`);
   if (keys.length === 0) return { links, backups: {} };
   const statuses = await readAllowed(
     client.statuses.retrieve({ where: { key: { in: keys } } }),
@@ -283,6 +284,7 @@ const collectKept = (
         .getOrInsert(all, of, () => [])
         .push({
           on: { key: on, name },
+          link: l.key,
           backups: l.backups,
           status: report.backups[l.key],
         });
