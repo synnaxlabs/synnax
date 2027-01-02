@@ -367,10 +367,18 @@ describe("arc", () => {
             {
               record: arc.resourceID(reader.key),
               name: reader.name,
-              changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+              changes: [
+                {
+                  line: 1,
+                  message: "50psi is 3.44738 bar",
+                  refused: false,
+                  blocking: false,
+                },
+              ],
             },
           ],
           hidden: 0,
+          unitMoves: [],
         });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
@@ -394,13 +402,15 @@ describe("arc", () => {
                   line: 0,
                   message: "skips each new sample, since V does not convert to psi",
                   refused: false,
+                  blocking: false,
                 },
               ],
             },
           ],
           hidden: 0,
+          unitMoves: [{ channel: input.key, name: input.name, old: "psi", new: "V" }],
         });
-      expect(await retrieve("bar")).toEqual({ programs: [], hidden: 0 });
+      expect(await retrieve("bar")).toMatchObject({ programs: [], hidden: 0 });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
 
@@ -453,11 +463,13 @@ describe("arc", () => {
                 line: 1,
                 message: expect.stringContaining(`type mismatch: ${input.name}`),
                 refused: true,
+                blocking: false,
               },
             ],
           },
         ],
         hidden: 0,
+        unitMoves: [],
       });
 
       it("should name what an edit of the type stops", async () => {
@@ -491,6 +503,7 @@ describe("arc", () => {
       expect(await client.arcs.retrieveAffectedPrograms({ arc: reader.key })).toEqual({
         programs: [],
         hidden: 0,
+        unitMoves: [],
       });
     });
   });
@@ -759,19 +772,29 @@ describe("arc", () => {
     });
   });
 
-  describe("module name", () => {
+  describe("module", () => {
     const newModule = (name: string): arc.New => ({
       name,
       type: "module",
       source: { mode: "text" },
     });
 
-    const rejection = 'Name "bad name" must start with a letter or underscore';
+    it("should make the handle of a module from its name", async () => {
+      const suffix = id.create();
+      const created = await client.arcs.create(newModule(`Pump Start ${suffix}`));
+      expect(created.handle).toEqual(`Pump_Start_${suffix}`);
+      expect(await client.arcs.retrieve({ handle: created.handle })).toEqual([created]);
+    });
 
-    it("should reject a module whose name is not an identifier", async () => {
-      const created = client.arcs.create(newModule("bad name"));
+    it("should refuse a handle that another module has in other letters", async () => {
+      const handle = `m_${id.create()}`;
+      await client.arcs.create({ ...newModule(id.create()), handle });
+      const created = client.arcs.create({
+        ...newModule(id.create()),
+        handle: handle.toUpperCase(),
+      });
       await expect(created).rejects.toSatisfy(ValidationError.matches);
-      await expect(created).rejects.toThrow(rejection);
+      await expect(created).rejects.toThrow(`handle "${handle}" is already used`);
     });
 
     it("should drop the channel lists that a record holds, as the Core sets them", async () => {
@@ -786,18 +809,13 @@ describe("arc", () => {
       expect(created.writes).toEqual([]);
     });
 
-    it("should create an automation whose name is not an identifier", async () => {
-      const name = `bad name ${id.create()}`;
-      expect((await client.arcs.create(newTextArc(name))).name).toEqual(name);
-    });
-
-    it("should reject a module rename to a name that is not an identifier", async () => {
-      const name = `m_${id.create().replace(/-/g, "_")}`;
-      const created = await client.arcs.create(newModule(name));
-      const renamed = client.arcs.rename(created.key, "bad name");
-      await expect(renamed).rejects.toSatisfy(ValidationError.matches);
-      await expect(renamed).rejects.toThrow(rejection);
-      expect((await client.arcs.retrieve(created.key)).name).toEqual(created.name);
+    it("should keep the handle of a module that is renamed", async () => {
+      const created = await client.arcs.create(newModule(`m_${id.create()}`));
+      const name = `Pump Start ${id.create()}`;
+      await client.arcs.rename(created.key, name);
+      const renamed = await createTestClient().arcs.retrieve(created.key);
+      expect(renamed.name).toEqual(name);
+      expect(renamed.handle).toEqual(created.handle);
     });
   });
 

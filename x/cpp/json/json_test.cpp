@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,12 +12,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace x::json {
 namespace {
@@ -211,6 +213,76 @@ std::vector<ChildConfig> parse_children(const Parser &parser) {
     });
     return children;
 }
+}
+
+/// @brief parses the number in the field v of an item.
+int parse_v(Parser p) {
+    return p.field<int>("v");
+}
+
+/// @brief it should parse each value of a map with the given function, and find it by
+/// the key text of the JSON when the key has another canonical form.
+TEST(testConfig, testMapField) {
+    Parser p(json::parse(R"({
+        "names": {"a.b": {"v": 1}},
+        "numbers": {"07": {"v": 2}, "8": {"v": 3}},
+        "ids": {"3F2504E0-4F89-11D3-9A0C-0305E82C3301": {"v": 4}},
+        "same": {"07": {"v": 5}, "7": {"v": 6}}
+    })"));
+    const auto names = p.map_field<std::unordered_map<std::string, int>>(
+        "names",
+        parse_v
+    );
+    EXPECT_EQ(names, (std::unordered_map<std::string, int>{{"a.b", 1}}));
+    using Numbers = std::unordered_map<std::uint8_t, int>;
+    EXPECT_EQ(p.map_field<Numbers>("numbers", parse_v), (Numbers{{7, 2}, {8, 3}}));
+    EXPECT_EQ(p.map_field<Numbers>("same", parse_v), (Numbers{{7, 6}}));
+    const auto ids = p.map_field<std::optional<std::unordered_map<uuid::UUID, int>>>(
+        "ids",
+        parse_v
+    );
+    const auto id = ASSERT_NIL_P(
+        uuid::UUID::parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301")
+    );
+    EXPECT_EQ(ids, (std::unordered_map<uuid::UUID, int>{{id, 4}}));
+    EXPECT_NIL(p.error());
+}
+
+/// @brief it should return nullopt for an optional map that is missing or null.
+TEST(testConfig, testMapFieldOptional) {
+    using Numbers = std::optional<std::unordered_map<std::uint8_t, int>>;
+    Parser p(json::parse(R"({"null": null})"));
+    EXPECT_FALSE(p.map_field<Numbers>("null", parse_v).has_value());
+    EXPECT_FALSE(p.map_field<Numbers>("missing", parse_v).has_value());
+    EXPECT_NIL(p.error());
+}
+
+/// @brief it should return the fallback only for a map that is missing or null.
+TEST(testConfig, testMapFieldDefault) {
+    using Numbers = std::unordered_map<std::uint8_t, int>;
+    const Numbers fallback{{1, 2}};
+    Parser p(json::parse(R"({"null": null, "empty": {}})"));
+    EXPECT_EQ(p.map_field<Numbers>("null", parse_v, fallback), fallback);
+    EXPECT_EQ(p.map_field<Numbers>("missing", parse_v, fallback), fallback);
+    EXPECT_TRUE(p.map_field<Numbers>("empty", parse_v, fallback).empty());
+    EXPECT_NIL(p.error());
+}
+
+/// @brief it should bind an error to the map, the key, or the value that is not valid.
+TEST(testConfig, testMapFieldErrors) {
+    using Numbers = std::unordered_map<std::uint8_t, int>;
+    const auto path_of = [](const char *text, const std::string &path) {
+        Parser p(json::parse(text));
+        EXPECT_TRUE((p.map_field<Numbers>(path, parse_v)).empty() || p.error());
+        EXPECT_EQ(p.errors->size(), 1);
+        return p.errors->at(0)["path"].get<std::string>();
+    };
+    EXPECT_EQ(path_of("{}", "m"), "m");
+    EXPECT_EQ(path_of(R"({"m": [1]})", "m"), "m");
+    EXPECT_EQ(path_of(R"({"m": {"x": {"v": 1}}})", "m"), "m.x");
+    EXPECT_EQ(path_of(R"({"m": {"300": {"v": 1}}})", "m"), "m.300");
+    EXPECT_EQ(path_of(R"({"m": {"1": 5}})", "m"), "m.1");
+    EXPECT_EQ(path_of(R"({"m": {"1": {"v": "x"}}})", "m"), "m.1.v");
 }
 
 /// @brief it should iterate over array fields successfully.

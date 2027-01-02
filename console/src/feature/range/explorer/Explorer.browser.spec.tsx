@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,7 +38,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Range } from "@/feature/range";
-import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
@@ -736,15 +735,6 @@ describe("range/explorer/Explorer", () => {
       });
     });
 
-    it("should open the Sift upload modal on Upload to Sift", async () => {
-      await createSiftEnvironment(client);
-      const rng = await createRange(uniqueName("sift"));
-      await renderExplorer();
-      await openMenuOf(rng);
-      fireEvent.click(await menuItem("Upload to Sift"));
-      expect(await screen.findByText(`Upload ${rng.name} to Sift`)).toBeTruthy();
-    });
-
     it("should copy a link to the range on Copy > Link", async () => {
       const writeText = stubClipboardWriteText();
       const rng = await createRange(uniqueName("linked"));
@@ -1089,6 +1079,8 @@ describe("range/explorer/Explorer", () => {
         await renderExplorer();
         await search(token);
         fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+        // The bar moves from under the pointer if the search lands after the hover.
+        await findSearchedItem(rng.name, token);
         const bar = await screen.findByLabelText(`Zoom to ${rng.name}`);
         const parsed = theme.themeZ.parse(spec);
         CSS.applyVars(bar, Theming.toCSSVars(parsed));

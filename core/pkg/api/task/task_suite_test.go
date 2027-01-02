@@ -94,8 +94,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	tare = bind.Write(binder, apiSvc.Tare)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	imexSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
-		ImEx:    svc.ImEx,
-		Channel: svc.Channel,
+		ImEx:     svc.ImEx,
+		Channel:  svc.Channel,
+		Resource: svc.Resource,
 	}))
 	importFile = bind.WriteRights(binder, imexSvc.Import)
 	projectSvc := MustSucceed(apiproject.NewService(apiproject.ServiceConfig{

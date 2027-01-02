@@ -10,20 +10,23 @@
 package provision
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -33,7 +36,7 @@ type change uint8
 const (
 	changeNone change = iota
 	changeCreate
-	changeType
+	changeEdit
 )
 
 // step is a slot and its channel as the deploy leaves it.
@@ -42,63 +45,83 @@ type step struct {
 	// channel is the channel that the slot holds. When it holds none, it is the channel
 	// that a deploy makes, with no name while none is known.
 	channel channel.Channel
-	// prev is the channel before a changeType of the step.
+	// prev is the channel that the slot holds, as it is stored before the deploy.
 	prev   channel.Channel
 	change change
+	// edits are what a changeEdit applies to the channel.
+	edits []channel.Action
+	// folder is where a new channel goes.
+	folder folder
 	// err refuses the deploy.
 	err error
 }
 
-// PlannedSlot is a slot of a task and the channel it holds.
-type PlannedSlot struct {
-	Slot task.ChannelSlot
-	// Channel is the key of the channel in the slot, or zero when it holds none.
-	Channel channel.Key
+// folder is a place for new channels: a channel folder, or the top level.
+type folder struct {
+	// prefix is the path of the folder and a '.', as the name of the slot gives it. It
+	// is empty when the name gives no folder.
+	prefix string
+	// group is the deepest folder that exists, or nil for the top level.
+	group *group.Key
+	// project is the project of the new channels, or nil for the Core-wide part.
+	project *project.Key
+	// missing holds the names of the folders below group that the deploy creates.
+	missing []string
+	// taken holds the names that earlier slots take there.
+	taken set.Set[string]
 }
 
-// Plan returns the slots of the stored config of t as the next Apply leaves them. A
-// slot that Apply refuses is there too, with what is known of it.
-func (s *Service) Plan(
+// Slots returns the slots of the stored config of t as the next Apply leaves them. A
+// slot that Apply refuses is there too, with what is known of it. A task that cannot
+// deploy yet has none.
+func (s *Service) Slots(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
-) ([]PlannedSlot, error) {
-	steps, err := s.plan(ctx, snap, t)
+) ([]task.ChannelSlot, error) {
+	steps, err := s.plan(ctx, snap, t, false)
 	if err != nil {
-		return nil, err
+		return nil, errors.Skip(err, validate.ErrValidation)
 	}
 	// A later slot can change the type of a channel that an earlier one holds.
 	types := make(map[channel.Key]telem.DataType, len(steps))
 	for _, st := range steps {
 		types[st.channel.Key()] = st.channel.DataType
 	}
-	return lo.Map(steps, func(st step, _ int) PlannedSlot {
-		out := PlannedSlot{
-			Slot: task.ChannelSlot{
-				Path:    slices.Concat([]string{"config"}, st.slot.Path),
-				Accepts: st.slot.Accepts,
-			},
-			Channel: st.channel.Key(),
+	return lo.Map(steps, func(st step, _ int) task.ChannelSlot {
+		out := task.ChannelSlot{
+			Path:    slices.Concat([]string{"config"}, st.slot.Path),
+			Accepts: st.slot.Accepts,
+			Unit:    st.slot.Unit,
 		}
-		if out.Channel != 0 {
-			out.Slot.DataType = new(types[out.Channel])
+		if key := st.channel.Key(); key != 0 {
+			out.Channel, out.DataType = new(key), new(types[key])
+			if st.slot.Unit == "" && st.prev.UnitText() != "" {
+				out.UnitKey = new(st.prev.Unit)
+			} else if k, ok := st.prev.Distribution().FindUnit(st.slot.Unit); ok {
+				out.UnitKey = new(channel.UnitKey(k))
+			}
 			return out
 		}
-		out.Slot.Name = st.channel.Name
+		if out.Name = st.channel.Name; out.Name != "" {
+			out.Name = st.folder.prefix + out.Name
+		}
 		if st.change == changeCreate && st.err == nil {
-			out.Slot.DataType = new(st.channel.DataType)
+			out.DataType = new(st.channel.DataType)
 		}
 		return out
 	}), nil
 }
 
 // Changes returns what the next Apply of each task of keys, in that order, changes in
-// the channels that snap holds. A task with a slot that refuses the deploy changes
-// none. Changes returns an error wrapping query.ErrNotFound when a task does not exist.
+// the channels that snap holds. correctUnits is as in Writer.CorrectUnits. A task with
+// a slot that refuses the deploy changes none. Changes returns an error wrapping
+// query.ErrNotFound when a task does not exist.
 func (s *Service) Changes(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []task.Key,
+	correctUnits bool,
 ) (channel.Changes, error) {
 	var changes channel.Changes
 	for _, key := range keys {
@@ -106,7 +129,7 @@ func (s *Service) Changes(
 		if err != nil {
 			return nil, err
 		}
-		steps, err := s.checkedPlan(ctx, snap, t)
+		steps, err := s.checkedPlan(ctx, snap, t, correctUnits)
 		if errors.Is(err, validate.ErrValidation) {
 			continue
 		}
@@ -114,7 +137,7 @@ func (s *Service) Changes(
 			return nil, err
 		}
 		for _, st := range steps {
-			if st.change == changeType {
+			if st.change == changeEdit {
 				changes = changes.With(st.prev, st.channel)
 			}
 		}
@@ -128,8 +151,9 @@ func (s *Service) checkedPlan(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
+	correctUnits bool,
 ) ([]step, error) {
-	steps, err := s.plan(ctx, snap, t)
+	steps, err := s.plan(ctx, snap, t, correctUnits)
 	if err != nil {
 		return nil, err
 	}
@@ -151,15 +175,9 @@ func (s *Service) plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
+	correctUnits bool,
 ) ([]step, error) {
-	store, ok := s.cfg.Configs.Store(t.Type)
-	if !ok {
-		return nil, errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
-	}
-	slots, err := store.Slots(ctx, snap, t.Key)
-	if _, ok := errors.AsType[validate.PathError](err); ok {
-		err = validate.PathedError(err, "config")
-	}
+	slots, err := s.slots(ctx, snap, t)
 	if err != nil {
 		return nil, err
 	}
@@ -168,18 +186,17 @@ func (s *Service) plan(
 		return nil, err
 	}
 	p := planner{
-		svc:  s,
-		task: t,
-		folderProject: sync.OnceValues(func() (*project.Key, error) {
-			return task.ChannelProject(ctx, snap, t)
-		}),
-		stored:   stored,
-		promised: make(set.Set[string]),
+		svc:          s,
+		task:         t,
+		stored:       stored,
+		folders:      make(map[string]folder),
+		taken:        make(map[place]set.Set[string]),
+		correctUnits: correctUnits,
 	}
 	steps := make([]step, 0, len(slots))
 	for i, slot := range slots {
 		if !slot.RawOf || p.hasRaw(slots[i-1]) {
-			steps = append(steps, step{slot: slot})
+			steps = append(steps, step{slot: slot, prev: stored[slot.Channel]})
 		}
 	}
 	// The names of disabled slots come last, so they move no name that a deploy uses.
@@ -202,6 +219,26 @@ func (s *Service) plan(
 		}
 	}
 	return steps, nil
+}
+
+// slots returns the slots of the stored config of t, each with the unit that t states.
+func (s *Service) slots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+) ([]config.Slot, error) {
+	store, ok := s.cfg.Configs.Store(t.Type)
+	if !ok {
+		return nil, errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	slots, err := store.Slots(ctx, snap, t.Key)
+	if _, ok := errors.AsType[validate.PathError](err); ok {
+		err = validate.PathedError(err, "config")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return slots, s.stateUnits(ctx, snap, slots)
 }
 
 // channels returns the stored channels that slots hold, by key.
@@ -274,7 +311,7 @@ func checkKeys(steps []step) error {
 func entryName(st step) string {
 	name := st.channel.Name
 	if name == "" {
-		name = st.slot.Name
+		name = cmp.Or(st.slot.Name, st.slot.Default)
 	}
 	if name == "" {
 		return st.slot.Entry
@@ -322,7 +359,7 @@ func fits(st step) bool {
 
 // bothNumbers reports whether the slot of st and its channel both hold numbers.
 func bothNumbers(st step) bool {
-	return config.IsNumber(st.channel.DataType) && config.IsNumber(st.slot.DataType)
+	return unit.Measures(st.channel.DataType) && unit.Measures(st.slot.DataType)
 }
 
 // checkTypes returns a path error on each enabled slot of steps that keeps a channel
@@ -349,13 +386,22 @@ func checkTypes(steps []step) error {
 type planner struct {
 	svc  *Service
 	task task.Task
-	// folderProject returns the project of the channel folder of task, or an error when
-	// a new channel cannot go into the folder.
-	folderProject func() (*project.Key, error)
 	// stored holds the channels that the slots hold.
 	stored map[channel.Key]channel.Channel
-	// promised holds the names that earlier slots take.
-	promised set.Set[string]
+	// folders holds the folders that earlier slots name, by prefix.
+	folders map[string]folder
+	// taken holds the names that earlier slots take in each place.
+	taken map[place]set.Set[string]
+	// correctUnits is as in Writer.CorrectUnits.
+	correctUnits bool
+}
+
+// place tells the folder of new channels apart from others. Two prefixes can name one.
+type place struct {
+	group group.Key
+	// missing holds the names of the folders below group that do not exist, joined by
+	// '.'.
+	missing string
 }
 
 // hasRaw reports whether the input slot can have a slot for its raw readings, which a
@@ -366,7 +412,7 @@ func (p planner) hasRaw(input config.Slot) bool {
 		dataType = ch.DataType
 	}
 	// The type is empty while the entry does not say what it reads.
-	return dataType == "" || config.IsNumber(dataType)
+	return dataType == "" || unit.Measures(dataType)
 }
 
 // settle sets the channel, the change, and the error of st. input is the step whose raw
@@ -390,80 +436,145 @@ func (p planner) settle(
 }
 
 // keep gives st the channel ch, which its slot holds, with the data type of the slot
-// when the slot can change it.
+// when the slot can change it, and with the unit that the slot states.
 func (p planner) keep(st *step, ch channel.Channel) {
 	st.channel = ch
-	changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
-	if changes && !fits(*st) && bothNumbers(*st) {
-		st.prev, st.change = ch, changeType
+	if st.slot.Disabled {
+		return
+	}
+	if st.slot.Misfit == config.MisfitChange && !fits(*st) && bothNumbers(*st) {
 		st.channel.DataType = st.slot.DataType
-		// A later slot of the same channel starts from the new type.
+		st.edits = append(st.edits, channel.NewSetAction(channel.SetPayload{
+			Path: []string{"data_type"}, Value: st.slot.DataType,
+		}))
+	}
+	p.takeUnit(st)
+	if len(st.edits) > 0 {
+		st.change = changeEdit
+		// A later slot of the same channel starts from the new one.
 		p.stored[st.slot.Channel] = st.channel
 	}
 }
 
 // create gives st a new channel with a free name, beside the channel of input or, for a
-// nil input, in the channel folder of the task. The channel has no name when its slot
-// has none, or when it cannot go into the folder.
+// nil input, in the folder that the name of the slot gives. The channel has no name
+// when its slot has none, or when it cannot go into the folder.
 func (p planner) create(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	st, input *step,
 ) error {
 	st.change = changeCreate
-	st.channel = channel.Channel{
-		Name:     st.slot.Name,
-		DataType: st.slot.DataType,
-		Virtual:  st.slot.Virtual,
-	}
+	st.channel = channel.Channel{DataType: st.slot.DataType, Virtual: st.slot.Virtual}
+	at := strings.LastIndex(st.slot.Name, string(channel.PathSeparator)) + 1
+	prefix, name := st.slot.Name[:at], cmp.Or(st.slot.Name[at:], st.slot.Default)
 	if input != nil {
-		st.channel.Group, st.channel.Project = input.channel.Group, input.channel.Project
 		st.err = input.err
-	} else if st.err == nil && st.slot.Unnamed != nil {
+	} else if name == "" && st.err == nil && st.slot.Unnamed != nil {
 		st.err = validate.PathedError(st.slot.Unnamed, "config")
 	}
-	if st.channel.Name == "" {
+	p.takeUnit(st)
+	if name == "" {
 		return nil
 	}
-	if input == nil {
-		folderProject, err := p.folderProject()
-		if errors.Is(err, validate.ErrValidation) {
-			st.channel.Name = ""
-			if st.err == nil {
-				st.err = err
-			}
-			return nil
+	f, err := p.folderFor(ctx, snap, prefix, input)
+	if errors.Is(err, validate.ErrValidation) {
+		if st.err == nil {
+			st.err = nameError(err, st.slot)
 		}
-		if err != nil {
-			return err
-		}
-		st.channel.Group, st.channel.Project = p.task.ChannelGroup, folderProject
+		return nil
 	}
-	name, err := p.svc.cfg.Channel.FreeName(
-		ctx,
-		snap,
-		st.channel.Project,
-		channel.Place{
-			Group: st.channel.Group,
-			Name:  st.channel.Name,
-		},
-		p.promised,
-	)
 	if err != nil {
 		return err
 	}
-	st.channel.Name = name
-	if !st.slot.Disabled {
-		p.promised.Add(name)
+	st.folder, st.channel.Group, st.channel.Project = f, f.group, f.project
+	st.channel.Name, err = p.svc.cfg.Channel.FreeName(
+		ctx,
+		snap,
+		f.project,
+		channel.Place{Group: f.group, Missing: f.missing, Name: name},
+		f.taken,
+	)
+	if err == nil && !st.slot.Disabled {
+		f.taken.Add(st.channel.Name)
 	}
-	return nil
+	return err
+}
+
+// folderFor returns the folder of a new channel: the one that holds the channel of
+// input, or for a nil input, the one at prefix.
+func (p planner) folderFor(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	prefix string,
+	input *step,
+) (folder, error) {
+	switch {
+	case input == nil:
+		return p.folderAt(ctx, snap, prefix)
+	case input.channel.Key() == 0:
+		return input.folder, nil
+	default:
+		return p.sharing(folder{
+			group: input.channel.Group, project: input.channel.Project,
+		}), nil
+	}
+}
+
+// folderAt returns the folder that prefix names, or for an empty prefix, the Core-wide
+// top level.
+func (p planner) folderAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	prefix string,
+) (folder, error) {
+	if f, ok := p.folders[prefix]; ok {
+		return f, nil
+	}
+	f := folder{prefix: prefix}
+	if prefix != "" {
+		at, err := p.svc.cfg.Channel.PlaceAt(
+			ctx, snap, lo.FromPtr(p.task.Project), prefix,
+		)
+		if err != nil {
+			return folder{}, err
+		}
+		f.group, f.missing, f.project = at.Group, at.Missing, p.task.Project
+		if f.group != nil {
+			f.project, err = project.GroupProject(
+				ctx,
+				snap,
+				f.group,
+				resource.TypeChannel,
+			)
+			if err != nil {
+				return folder{}, err
+			}
+		}
+	}
+	f = p.sharing(f)
+	p.folders[prefix] = f
+	return f, nil
+}
+
+// sharing returns f with the names that earlier slots take in its place.
+func (p planner) sharing(f folder) folder {
+	at := place{
+		group:   lo.FromPtr(f.group),
+		missing: strings.Join(f.missing, string(channel.PathSeparator)),
+	}
+	if _, ok := p.taken[at]; !ok {
+		p.taken[at] = make(set.Set[string])
+	}
+	f.taken = p.taken[at]
+	return f
 }
 
 // followInput fills raw, the slot of the raw readings of input, from input. It gives
 // raw no name while input has none.
 func followInput(raw *config.Slot, input channel.Channel) {
 	if input.Name != "" {
-		raw.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
+		raw.Default = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
 	}
 	raw.Virtual = input.Virtual
 	raw.Accepts = config.FloatTypes()

@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import glob
 import json
 import os
 import random
@@ -18,6 +19,9 @@ from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError,
 
 from console.base import ResourceClient
 from console.layout import LayoutClient
+
+# The file of the project in the directory of an export.
+_PROJECT_FILE = os.path.join("projects", "*", "project.json")
 
 
 class ProjectClient(ResourceClient):
@@ -105,16 +109,15 @@ class ProjectClient(ResourceClient):
 
         The command opens the import modal; its "Select folder" button opens a
         directory chooser fulfilled with ``directory_path`` (Playwright walks it
-        and uploads each file with its webkitRelativePath set). The Core owns the
-        bundle: a ``manifest.json`` ``name`` names the project; a legacy bundle
-        names it after the folder. Waits for the project selector to display the
-        imported project's name.
+        and uploads each file with its webkitRelativePath set). The file of the
+        project names it; a directory of an older Console has none, and names it after
+        the folder. Waits for the project selector to display the imported project's
+        name.
         """
         expected_name = os.path.basename(directory_path.rstrip(os.sep))
-        manifest_path = os.path.join(directory_path, "manifest.json")
-        if os.path.isfile(manifest_path):
-            with open(manifest_path, encoding="utf-8") as f:
-                expected_name = json.load(f).get("name") or expected_name
+        for path in glob.glob(os.path.join(directory_path, _PROJECT_FILE)):
+            with open(path, encoding="utf-8") as f:
+                expected_name = json.load(f)["name"]
         self.layout.command_palette("Import project")
         with self.layout.page.expect_file_chooser() as fc_info:
             self.layout.page.get_by_role("button", name="Select folder").click(
@@ -154,6 +157,23 @@ class ProjectClient(ResourceClient):
         self._close_switcher()
         self.notifications.close_all()
         return export_dir
+
+    def rename_export(self, export_dir: str, name: str) -> str:
+        """Rename the project of an extracted export and its directory.
+
+        :returns: the new path of the directory.
+        """
+        [path] = glob.glob(os.path.join(export_dir, _PROJECT_FILE))
+        with open(path, encoding="utf-8") as f:
+            content = json.load(f)
+        content["name"] = name
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(content, f)
+        renamed = os.path.join(os.path.dirname(export_dir), name)
+        if os.path.isdir(renamed):
+            shutil.rmtree(renamed)
+        os.rename(export_dir, renamed)
+        return renamed
 
     def create(self, name: str) -> bool:
         """Create a project via command palette.

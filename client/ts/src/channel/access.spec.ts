@@ -65,12 +65,12 @@ describe("channel", () => {
       expect(retrieved.dataType.equals(randomChannel.dataType)).toBe(true);
     });
 
-    it("should make a calculation readable only to a caller who can retrieve it", async () => {
+    it("should name the calculation only to a caller who can retrieve it", async () => {
       const calculated = await newCalculatedChannel(client, "return 1");
       const userClient = await createClientWith(["retrieve"]);
       const hidden = await userClient.channels.retrieve(calculated.key);
       expect(hidden.calculated).toBe(true);
-      expect(channel.isCalculationReadable(hidden.payload)).toBe(false);
+      expect(hidden.payload.calculation).toBeUndefined();
       expect(
         await userClient.calculations.retrieve({
           output: calculated.key,
@@ -78,7 +78,7 @@ describe("channel", () => {
         }),
       ).toEqual([]);
       const shown = await client.channels.retrieve(calculated.key);
-      expect(channel.isCalculationReadable(shown.payload)).toBe(true);
+      expect(shown.payload.calculation).toBeDefined();
     });
 
     it("should allow the caller to create channels with the correct policy", async () => {

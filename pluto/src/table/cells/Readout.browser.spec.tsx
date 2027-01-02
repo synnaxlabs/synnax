@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,11 +34,9 @@ import { TestCell } from "@/table/cells/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { staleness } from "@/vis/staleness/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 // Stands in for the strip worker component, so the spec reads where the fill draws.
 class CapturingBandStrip extends aether.Leaf<typeof bandStrip.stateZ> {
@@ -72,7 +70,7 @@ describe("Cell.Readout redline", () => {
     const Wrapper = createSynnaxWrapper({
       client: null,
       additionalRegistry: {
-        ...value.REGISTRY,
+        ...readout.REGISTRY,
         [CapturingBandStrip.TYPE]: CapturingBandStrip,
       },
       telemFactories: [],
@@ -176,7 +174,7 @@ describe("Cell.Readout kinds", () => {
       copied = text;
       return () => (copied = undefined);
     };
-    class NumberProbe extends value.Value {
+    class NumberProbe extends readout.Numeric {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         number = () => this.layout(LAYOUT)?.text;
@@ -188,7 +186,7 @@ describe("Cell.Readout kinds", () => {
         number = () => undefined;
       }
     }
-    class TextProbe extends stringValue.StringValue {
+    class TextProbe extends readout.Text {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         text = () => this.layout(LAYOUT)?.text.text;
@@ -203,8 +201,8 @@ describe("Cell.Readout kinds", () => {
       additionalRegistry: {
         ...bandStrip.REGISTRY,
         ...stateIndicator.REGISTRY,
-        [value.Value.TYPE]: NumberProbe,
-        [stringValue.StringValue.TYPE]: TextProbe,
+        [readout.Numeric.TYPE]: NumberProbe,
+        [readout.Text.TYPE]: TextProbe,
       },
       telemFactories: [factory],
       renderContext: canvasTest.record(),
@@ -531,7 +529,7 @@ describe("Cell.Readout kinds", () => {
       expect(() => s.find(".pluto-table__bar")).toThrow();
     });
 
-    it("should fade the bar once samples stop", async () => {
+    it("should keep the color of the bar once samples stop", async () => {
       const channel = await createChannel(DataType.UINT8);
       const names = await createNames(createEntry("Open", 1, { color: OPEN }));
       const s = await setup({
@@ -540,7 +538,13 @@ describe("Cell.Readout kinds", () => {
         stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
       });
       await s.send(1);
-      await expect.poll(() => s.state().opacity).toBe(String(staleness.OPACITY));
+      await expect
+        .poll(() => s.has(".pluto-stale-badge"), { timeout: 5000 })
+        .toBe(true);
+      expect(s.state()).toMatchObject({
+        backgroundColor: "rgb(0, 255, 0)",
+        opacity: "1",
+      });
     });
   });
 

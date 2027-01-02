@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,6 +89,9 @@ View union on type Type extends Base {
         }
         grouping ChannelGrouping = folder {
             @doc value "is how the view groups the channels."
+        }
+        sort     ChannelSort = name {
+            @doc value "is the order of the channels, and of the groups that hold them."
         }
 
         @doc value "is a saved view of channels."
@@ -191,4 +194,15 @@ StatusSort enum {
     }
 
     @doc value "is the order of the statuses in a status view."
+}
+
+ChannelSort enum {
+    name    = "name" {
+        @doc value "puts the channels in order of name."
+    }
+    largest = "largest" {
+        @doc value "puts the channel with the most saved data first."
+    }
+
+    @doc value "is the order of the channels in a channel view."
 }

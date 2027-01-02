@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -39,7 +39,6 @@
 .pluto-grid__item {
     border: var(--pluto-border);
     border-color: transparent;
-    border-width: 1px;
     width: max-content;
     height: max-content;
     position: absolute;
@@ -55,7 +54,7 @@
 
     /* The padding and the border of a slot, which an item at the start or the end of a
        side reaches past to line up with the edge of the body. */
-    --frame: calc(0.5rem + 1px);
+    --frame: calc(0.5rem + var(--pluto-border-width));
 
     outline: none;
     padding: 0.5rem;
@@ -134,12 +133,70 @@
         align-self: auto;
     }
 
+    /* An item beside a body with a scale on that side goes past the scale. */
+    &.pluto-grid__item--scaled {
+        --offset: calc(
+            2rem / 3 + var(--pluto-grid-scale-gap) + var(--pluto-grid-scale-width)
+        );
+    }
+
+    /* A stack at the start or the end of that side goes over or under the scale. */
+    &.pluto-grid__item--scaled.lyra--direction-y:is(
+            .pluto-grid__item--start,
+            .pluto-grid__item--end
+        ) {
+        --beside: calc(100% + var(--pluto-grid-scale-gap) - var(--frame));
+
+        min-width: 0;
+        min-height: 0;
+        transform: none;
+
+        &.lyra--location-left {
+            left: auto;
+            right: var(--beside);
+        }
+
+        &.lyra--location-right {
+            left: var(--beside);
+            right: auto;
+        }
+
+        &.pluto-grid__item--start {
+            top: auto;
+            bottom: calc(100% + var(--pluto-grid-scale-end) - var(--frame));
+        }
+
+        &.pluto-grid__item--end {
+            top: calc(
+                100% - var(--pluto-grid-foot, 0px) + var(--pluto-grid-scale-end) -
+                    var(--frame)
+            );
+            bottom: auto;
+        }
+    }
+
     &.lyra--location-center {
         left: var(--pluto-grid-center-x);
         top: var(--pluto-grid-center-y);
         transform: translate(-50%, -50%);
         min-height: 5rem;
         min-width: 5rem;
+    }
+}
+
+/* The room of a scale that the canvas draws beside the body. */
+.pluto-grid__scale {
+    position: absolute;
+    top: 0;
+    bottom: var(--pluto-grid-foot, 0);
+    width: var(--pluto-grid-scale-width);
+
+    &.lyra--location-left {
+        right: calc(100% + var(--pluto-grid-scale-gap));
+    }
+
+    &.lyra--location-right {
+        left: calc(100% + var(--pluto-grid-scale-gap));
     }
 }
 
@@ -179,6 +236,10 @@
     overflow: visible;
     pointer-events: none;
     z-index: 3;
+
+    /* An edge in the color of the page shows a mark on a filled body. */
+    filter: drop-shadow(0 0 1px var(--pluto-gray-l0))
+        drop-shadow(0 0 1px var(--pluto-gray-l0));
 
     & circle {
         fill: var(--pluto-primary-z);

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -37,10 +38,9 @@ func wall(outline symbol.Ref) *schematic.Wall {
 
 // container returns a group box node that w makes a container.
 func container(key string, w *schematic.Wall) schematic.Node {
-	return configured(
-		node(key),
-		schematic.NodeConfig{Variant: schematic.GroupBoxNodeConfig{Wall: w}},
-	)
+	cfg := defaults.Fill(schematic.GroupBoxNodeConfig{})
+	cfg.Wall = w
+	return configured(node(key), schematic.NodeConfig{Variant: cfg})
 }
 
 var _ = Describe("Containers", func() {
@@ -118,6 +118,32 @@ var _ = Describe("Containers", func() {
 			s := diagram(container("c", nil))
 			Expect(create(ctx, &s)).To(Succeed())
 			Expect(wallOf(retrieve(ctx, s.Key))).To(BeNil())
+		})
+
+		It("Should store the look and the layout of a group", func(ctx SpecContext) {
+			box := container("g", nil)
+			cfg := as[schematic.GroupBoxNodeConfig](box.Config.Variant)
+			cfg.FillColor = fixedColor("#ff0000")
+			cfg.BorderRadius = new(uint16(4))
+			cfg.Padding = &schematic.Padding{Top: 8, Left: 24}
+			cfg.Layout = &schematic.GroupLayout{
+				Variant: defaults.Fill(schematic.GridGroupLayout{Columns: 3}),
+			}
+			box.Config.Variant = cfg
+			s := diagram(box)
+			Expect(create(ctx, &s)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Nodes[0].Config.Variant).To(Equal(cfg))
+		})
+
+		It("Should refuse a grid with no columns", func(ctx SpecContext) {
+			box := container("g", nil)
+			cfg := as[schematic.GroupBoxNodeConfig](box.Config.Variant)
+			cfg.Layout = &schematic.GroupLayout{Variant: schematic.GridGroupLayout{
+				BaseGroupLayout: defaults.Fill(schematic.BaseGroupLayout{}),
+			}}
+			box.Config.Variant = cfg
+			s := diagram(box)
+			Expect(create(ctx, &s)).To(refused("nodes.0.config.layout.columns"))
 		})
 
 		It("Should refuse a built-in that draws no outline", func(ctx SpecContext) {

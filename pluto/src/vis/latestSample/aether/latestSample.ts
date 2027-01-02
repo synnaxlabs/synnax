@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,8 +19,12 @@ const valueZ = z.custom<number>((v) => typeof v === "number");
 const sampleZ = z.object({
   time: TimeStamp.z,
   value: valueZ,
+  /** The unit that the value is in, which can differ from that of its channel. */
+  unit: z.string().optional(),
   /** The value of the second source at the same time, if it has one. */
   paired: valueZ.optional(),
+  /** The unit that the paired value is in. */
+  pairedUnit: z.string().optional(),
 });
 
 /** The newest sample of a source. */
@@ -65,7 +69,7 @@ export class LatestSample extends aether.Leaf<typeof stateZ, InternalState> {
 
   private report(): void {
     const { source, paired: other } = this.internal;
-    const { end, data: value } = source.value();
+    const { end, data: value, unit } = source.value();
     // Reads both sources before a return, since the first read opens a stream.
     const pair = other?.value();
     if (end == null) return;
@@ -76,7 +80,8 @@ export class LatestSample extends aether.Leaf<typeof stateZ, InternalState> {
         paired != null && sample.paired == null && end.equals(sample.time);
       if (!completes) return;
     }
-    this.setState((p) => ({ ...p, sample: { time: end, value, paired } }));
+    const next = { time: end, value, unit, paired, pairedUnit: pair?.unit };
+    this.setState((p) => ({ ...p, sample: next }));
   }
 
   override afterDelete(): void {

@@ -30,4 +30,6 @@ Label struct extends v1.Label {
             or a fixed color.
         """
     }
+
+    @go imex
 }

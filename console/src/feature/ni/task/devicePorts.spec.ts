@@ -48,12 +48,12 @@ const portsOf = (...args: Parameters<typeof Task.devicePorts>): Device.Ports => 
 
 describe("devicePorts", () => {
   it("should list every port of a device that no task uses", () => {
-    expect(Device.freePorts(portsOf(DEVICE, [])).map(Device.formatBank)).toEqual([
-      "ai0–1, 4–5",
-      "ao0–1",
-      "ctr0",
-      "port0/line0–7",
-      "port1/line0–1",
+    expect(Device.freePorts(portsOf(DEVICE, []))).toEqual([
+      { prefix: "ai", numbers: [0, 1, 4, 5] },
+      { prefix: "ao", numbers: [0, 1] },
+      { prefix: "ctr", numbers: [0] },
+      { prefix: "port0/line", numbers: [0, 1, 2, 3, 4, 5, 6, 7] },
+      { prefix: "port1/line", numbers: [0, 1] },
     ]);
   });
 

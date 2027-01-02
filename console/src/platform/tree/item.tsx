@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -156,13 +156,20 @@ export interface OnRenameProps {
 
 export interface Items extends Partial<Record<resource.Type, Item>> {}
 
-const DefaultRow = ({
+export interface DefaultContentProps extends ContentProps {
+  /** What shows at the end, after the name. */
+  children?: ReactNode;
+}
+
+/** The line of a node with no content of its own: its icon and its name. */
+export const DefaultContent = ({
   onDoubleClick,
   resource,
   icon,
   loading,
+  children,
   ...rest
-}: ContentProps): ReactElement => {
+}: DefaultContentProps): ReactElement => {
   const highlight = useHighlight();
   return (
     <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
@@ -176,7 +183,8 @@ const DefaultRow = ({
         overflow="fade"
         highlight={highlight}
       />
-      <MatchGroup id={resource.id} />
+      <MatchGroup itemKey={resource.key} />
+      {children}
     </Tree.Item>
   );
 };
@@ -230,7 +238,7 @@ export const createItem = ({
   linkable = false,
   Content: ContentComp,
 }: CreateItemParams): Item => {
-  const Row = ContentComp ?? DefaultRow;
+  const Row = ContentComp ?? DefaultContent;
   const useSelect = useOnSelect ?? (() => noop);
   const useOnRename = useRename ?? (() => noop);
   const resolveIcon = (resource: Resource): Icon.ReactElement | undefined =>

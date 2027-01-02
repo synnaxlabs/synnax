@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,20 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { SavedData } from "@/platform/saved-data";
+
+describe("compareSizes", () => {
+  it("should put the largest first", () => {
+    expect([1_000, 3_000_000, 20].sort(SavedData.compareSizes)).toEqual([
+      3_000_000, 1_000, 20,
+    ]);
+  });
+
+  it("should keep the order of sizes that read the same", () => {
+    const sizes = [20_100_001, 20_100_002, 20_100_000];
+    expect(new Set(sizes.map(SavedData.nameSize)).size).toBe(1);
+    expect(sizes.toSorted(SavedData.compareSizes)).toEqual(sizes);
+  });
+});
 
 describe("useLoaded", () => {
   const REFRESH = TimeSpan.milliseconds(5);

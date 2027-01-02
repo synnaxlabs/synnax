@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type secret, websocket } from "@synnaxlabs/client";
+import { type rack, type secret, type task, websocket } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -16,12 +16,20 @@ import { afterAll, describe, expect, it } from "vitest";
 import { WebSocket } from "@/feature/websocket";
 import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 import { getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: WebSocket.Server.SCAN_TYPE, rack }),
+  );
 
 describe("WebSocket.Server.useConnectModal", () => {
   const created: websocket.server.Key[] = [];
@@ -92,7 +100,10 @@ describe("WebSocket.Server.useConnectModal", () => {
     fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: " feed.example.com\n" },
     });
-    pressSubmit();
+    const { args } = await submitAndPass(rack.key);
+    expect(args).toMatchObject({
+      device: { name, rack: rack.key, address: { host: "feed.example.com" } },
+    });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
     created.push(key);
@@ -124,7 +135,7 @@ describe("WebSocket.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue("/stream"), {
       target: { value: "/v2/stream" },
     });
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(server.name);
@@ -148,7 +159,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       websocket.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
@@ -222,7 +233,8 @@ describe("WebSocket.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText(/^Name \*/), {
       target: { value: "token" },
     });
-    pressSubmit();
+    const { args } = await submitAndPass(server.rack);
+    expect(args).toEqual({ grant: expect.any(String) });
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.auth).toEqual({
@@ -249,7 +261,7 @@ describe("WebSocket.Server.useConnectModal", () => {
     fireEvent.change(screen.getByDisplayValue("json"), {
       target: { value: "graphql-transport-ws" },
     });
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.query).toEqual([{ parameter: "topic", value: "pressures" }]);
@@ -271,7 +283,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       "512 KiB",
     );
     await screen.findByDisplayValue("524288");
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.maxMessageSize).toBe(512 * 1024);

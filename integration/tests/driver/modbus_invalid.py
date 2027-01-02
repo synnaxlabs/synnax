@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -64,11 +64,9 @@ class ModbusInvalidConfig(SimulatorCase):
             self._uint8_channel("modbus_inv_dev_ch"),
             device=uuid4(),
         )
-        message = assert_create_refused(self.client, task, "a nonexistent server")
-        assert "config.device" in message and "does not exist" in message, (
-            f"Refusal should name the server field, got {message!r}"
+        assert_create_refused(
+            self, task, "a nonexistent server", "config.device", "does not exist"
         )
-        self.log(f"  Correctly refused (a nonexistent server): {message}")
 
     def test_zero_stream_rate(self) -> None:
         """Save a read task with a stream rate of zero. The Core refuses it."""
@@ -78,11 +76,9 @@ class ModbusInvalidConfig(SimulatorCase):
             self._uint8_channel("modbus_inv_rate0_ch"),
             stream_rate=0,
         )
-        message = assert_create_refused(self.client, task, "zero stream rate")
-        assert "stream_rate: must be greater than 0" in message, (
-            f"Refusal should name the stream rate, got {message!r}"
+        assert_create_refused(
+            self, task, "zero stream rate", "stream_rate: must be greater than 0"
         )
-        self.log(f"  Correctly refused (zero stream rate): {message}")
 
     def test_invalid_rates(self) -> None:
         """Save a read task with a stream rate above the sample rate. The save is
@@ -94,20 +90,16 @@ class ModbusInvalidConfig(SimulatorCase):
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
-        message = assert_create_refused(self.client, task, "invalid rates")
-        assert "stream_rate: must be less than or equal to" in message, (
-            f"Refusal should name the stream rate, got {message!r}"
+        assert_create_refused(
+            self, task, "invalid rates", "stream_rate: must be less than or equal to"
         )
-        self.log(f"  Correctly refused (invalid rates): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. Configure
         refuses it while it binds the channel on the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("Modbus Invalid Channel Key Test", 999999999)
-        message = assert_create_refused(self.client, task, "a nonexistent channel key")
-        assert "999999999" in message, f"Refusal should name the channel, got {message}"
-        self.log(f"  Correctly refused (a nonexistent channel key): {message}")
+        assert_create_refused(self, task, "a nonexistent channel key", "999999999")
 
     def test_invalid_address(self) -> None:
         """Start a read task with a register address the simulator doesn't serve."""

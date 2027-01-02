@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,6 +58,16 @@ TEST(UnitReaderTest, ConvertsIntoTheUnitOfTheReader) {
     EXPECT_EQ(series.data_type(), x::telem::FLOAT32_T);
     EXPECT_FLOAT_EQ(series.at<float>(0), 14.503774F);
     EXPECT_FLOAT_EQ(series.at<float>(1), 725.18869F);
+}
+
+/// @brief it should convert between two units that only a text names.
+TEST(UnitReaderTest, ConvertsUnitsWithNoKey) {
+    const auto out = read(
+        frame_of(5, {2}),
+        {{5, {.key = x::unit::NAMED_KEY, .text = "kPa"}}},
+        {{5, {.key = x::unit::NAMED_KEY, .text = "Pa"}}}
+    );
+    EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 2000);
 }
 
 /// @brief it should convert for one reader and leave the samples of another one, since
@@ -214,7 +224,8 @@ TEST(UnitReaderTest, WidensIntegers) {
     EXPECT_DOUBLE_EQ(out.series->at(0).at<double>(0), 4.7);
 }
 
-/// @brief it should leave text as it is, since it measures nothing.
+/// @brief it should leave text as it is, since it measures nothing, with the key of the
+/// reader.
 TEST(UnitReaderTest, LeavesText) {
     const auto out = read(
         {5, x::telem::Series(std::vector<std::string>{"on"})},
@@ -222,6 +233,7 @@ TEST(UnitReaderTest, LeavesText) {
         {{5, {.key = 0, .text = "V"}}}
     );
     EXPECT_EQ(out.series->at(0).strings(), (std::vector<std::string>{"on"}));
+    EXPECT_EQ(out.series->at(0).unit_key, 0);
 }
 
 /// @brief it should give a frame of a writer that names no unit as it is.
