@@ -1347,7 +1347,7 @@ describe("channel explorer", () => {
           handle: ch.handle,
         }),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
 

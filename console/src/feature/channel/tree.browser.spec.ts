@@ -230,7 +230,7 @@ describe("channel/tree", () => {
         expect(stored.name).toBe(renamed);
         expect(stored.handle).toBe(renamed.toLowerCase());
       });
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("asks before a rename moves the handle that a program names", async () => {
@@ -282,7 +282,7 @@ describe("channel/tree", () => {
           handle: ch.handle,
         }),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
 
@@ -342,7 +342,7 @@ describe("channel/tree", () => {
           }),
         ]),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
 
