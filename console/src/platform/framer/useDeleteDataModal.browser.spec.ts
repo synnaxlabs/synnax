@@ -715,6 +715,29 @@ describe("useDeleteDataModal", () => {
         return samples;
       });
 
+    it("should leave out of each bar the timestamps that another channel uses", async () => {
+      const { at } = await createWritten();
+      const names = [uniqueName("one"), uniqueName("other")];
+      const [one, other] = await client.channels.create(
+        names.map((name) => ({ name, dataType: DataType.FLOAT64 })),
+      );
+      const time = [at(1), at(5), at(10)];
+      await client.write(time[0], {
+        time,
+        [one.key]: [1, 2, 3],
+        [other.key]: [1, 2, 3],
+      });
+      await open({ channels: [one.key] });
+      const { surface, at: pointAt } = await findSurface();
+      const shown = new Set<string>();
+      for (let part = 0; part < 1; part += 0.005) {
+        fireEvent.pointerMove(surface, pointAt(part));
+        for (const { textContent } of screen.queryAllByText(/^\d+ B saved$/))
+          shown.add(textContent);
+      }
+      expect([...shown]).toEqual(["8 B saved"]);
+    });
+
     it("should choose the time that the user drags over", async () => {
       const { ch } = await createWritten();
       await open({ channels: [ch.key] });

@@ -78,6 +78,15 @@ export interface WriteOptions extends channel.ProjectOptions {
 /** Options for a read of the latest samples. */
 export interface ReadLatestOptions extends channel.ProjectOptions, ReadUnitOptions {}
 
+/** Options for a measure of the disk space that samples use. */
+export interface DiskUsageOptions extends channel.ProjectOptions {
+  /**
+   * Counts in each time range only what a delete of all the samples of the channels
+   * would take, so not the timestamps that other channels also use. Defaults to false.
+   */
+  deletable?: boolean;
+}
+
 /** Options for a write of one channel. */
 export interface WriteChannelOptions extends WriteOptions {
   /** The time of each sample. A write of several channels holds "time" in its data. */
@@ -492,12 +501,12 @@ export class Client {
    * @param channels - The channels to measure. Defaults to every channel that the user
    * can read. An empty list asks the Core nothing, so the answer holds no disk.
    * @param timeRanges - The time ranges to measure. Defaults to all time.
-   * @param opts - see {@link channel.ProjectOptions}.
+   * @param opts - see {@link DiskUsageOptions}.
    */
   async diskUsage(
     channels?: channel.Params,
     timeRanges: CrudeTimeRange[] = [],
-    { project }: channel.ProjectOptions = {},
+    { project, deletable = false }: DiskUsageOptions = {},
   ): Promise<DiskUsage> {
     const requested = await this.channelsOf(channels ?? [], project);
     if (channels != null && requested.keys.length === 0 && requested.names.length === 0)
@@ -510,7 +519,11 @@ export class Client {
       };
     return await this.cfg.unary.send(
       "/frame/disk-usage",
-      { ...requested, timeRanges: timeRanges.map((tr) => new TimeRange(tr)) },
+      {
+        ...requested,
+        timeRanges: timeRanges.map((tr) => new TimeRange(tr)),
+        deletable,
+      },
       diskUsageRequestZ,
       diskUsageZ,
     );

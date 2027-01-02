@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -182,6 +182,7 @@ export const Timeline = ({
     stored: all,
     ranges,
     pieces,
+    deletable: true,
   });
   const { layout, bars, most, pointer, overRange, overBar, grab, release } = timeline;
   const { view, left } = layout;

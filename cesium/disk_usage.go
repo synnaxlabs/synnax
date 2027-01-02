@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/remove"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/set"
@@ -101,6 +102,34 @@ func (db *DB) DiskUsage(
 		return DiskUsage{}, err
 	}
 	return c.usage(keys, timeRanges), nil
+}
+
+// DeletableUsage returns the DiskUsage of keys with other sizes in TimeRanges: what a
+// DeleteTimeRange of all the samples of keys and clocks takes in each of timeRanges. So
+// these leave out the stamps that a key outside keys uses. Clocks returns the clocks to
+// pass.
+//
+// Like DiskUsage, it puts each of keys that the sizes can miss in Unread. When it
+// cannot
+// read a part that can hold samples of another key on the stamps, the sizes hold no
+// stamps of clocks. It returns the errors of DiskUsage.
+func (db *DB) DeletableUsage(
+	ctx context.Context,
+	keys, clocks []ChannelKey,
+	timeRanges ...telem.TimeRange,
+) (DiskUsage, error) {
+	u, err := db.DiskUsage(ctx, keys, timeRanges...)
+	if err != nil || len(timeRanges) == 0 {
+		return u, err
+	}
+	sizes, missed, err := remove.Deletable(ctx, db.reads, keys, clocks, timeRanges)
+	if err != nil {
+		return DiskUsage{}, err
+	}
+	u.TimeRanges = sizes
+	u.Unread = lo.Uniq(append(u.Unread, missed...))
+	slices.Sort(u.Unread)
+	return u, nil
 }
 
 // addFiles counts in c the files of each of keys, whose samples no record tells of.

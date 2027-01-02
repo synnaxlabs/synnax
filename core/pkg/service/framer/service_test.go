@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -949,6 +949,25 @@ var _ = Describe("Service", func() {
 			Expect(usage.TimeRanges).To(Equal(
 				[]telem.Size{all.Size + usage.Clocks.Size, 0},
 			))
+		})
+	})
+
+	Describe("DeletableUsage", func() {
+		It("Should return what a delete takes in each time range", func(
+			ctx SpecContext,
+		) {
+			ch := createStored(ctx)
+			write(ctx, ch, 1)
+			keys := channel.Keys{ch.Key()}
+			trs := []telem.TimeRange{
+				telem.NewRangeSeconds(0, 9), telem.NewRangeSeconds(8, 9),
+			}
+			preview := MustSucceed(framerSvc.PreviewDelete(
+				ctx, keys, telem.TimeRangeMax, nil, trs,
+			))
+			Expect(preview.Size).To(BeNumerically(">", 0))
+			Expect(MustSucceed(framerSvc.DeletableUsage(ctx, keys, trs...)).TimeRanges).
+				To(Equal(preview.Inside))
 		})
 	})
 

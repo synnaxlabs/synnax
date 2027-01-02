@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -409,6 +409,20 @@ var _ = Describe("PreviewDelete", func() {
 			To(MatchError(cesium.ErrPartReadFailed))
 		Expect(p.db.PreviewDelete(ctx, []cesium.ChannelKey{4}, nil, whole, nil)).
 			To(Equal(cesium.DeletePreview{Inside: []telem.Size{}}))
+	})
+
+	It("Should fail for a channel whose folder Open skipped", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		bad := MustSucceed(fs.Sub("999999"))
+		Expect(xfs.WriteFile(bad, "meta.json", nil)).To(Succeed())
+		r = createUsageRoot(ctx, fs)
+		Expect(r.db.PreviewDelete(
+			ctx,
+			[]cesium.ChannelKey{999999},
+			nil,
+			[]telem.TimeRange{telem.TimeRangeMax},
+			nil,
+		)).Error().To(MatchError(cesium.ErrMetaInvalid))
 	})
 
 	It("Should return the errors of a delete", func(ctx SpecContext) {

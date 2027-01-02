@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -477,6 +477,17 @@ func (s *Service) DiskUsage(
 	timeRanges ...telem.TimeRange,
 ) (framer.DiskUsage, error) {
 	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
+}
+
+// DeletableUsage returns the DiskUsage of keys, but the size in each of timeRanges is
+// what a DeleteTimeRange of all the samples of keys takes there. So it leaves out the
+// timestamps that other channels also use.
+func (s *Service) DeletableUsage(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) (framer.DiskUsage, error) {
+	return s.cfg.Framer.DeletableUsage(ctx, keys, timeRanges...)
 }
 
 // DiskSpace returns the space of the disk that holds the samples, or false when it is

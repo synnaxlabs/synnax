@@ -80,6 +80,10 @@ type DiskUsageRequest struct {
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// TimeRanges are the time ranges to measure. With none, it measures all time.
 	TimeRanges []telem.TimeRange `json:"time_ranges" msgpack:"time_ranges"`
+	// Deletable is true to count in each time range only what a delete of all the
+	// samples of the channels would take. Timestamps that other channels also use do
+	// not count.
+	Deletable bool `json:"deletable" msgpack:"deletable"`
 }
 
 // Usage is the disk space of samples.

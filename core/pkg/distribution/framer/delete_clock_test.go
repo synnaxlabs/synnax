@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -192,6 +192,27 @@ var _ = Describe("The end of a clock", func() {
 		Expect(ends.Inside[1]).To(BeZero())
 		Expect(node.Framer.PreviewDelete(ctx, channel.Keys{a}, nil, all)).
 			To(Equal(cesium.DeletePreview{Inside: []telem.Size{0}}))
+	})
+
+	It("Should measure the stamps that a delete takes with its samples", func(
+		ctx SpecContext,
+	) {
+		measure := func(keys ...channel.Key) telem.Size {
+			GinkgoHelper()
+			return MustSucceed(node.Framer.DeletableUsage(
+				ctx, keys, telem.TimeRangeMax,
+			)).TimeRanges[0]
+		}
+		one := measure(a)
+		Expect(one).To(BeNumerically(">=", 3*telem.Float64T.Density()))
+		Expect(measure(a, b)).To(Equal(3 * one))
+		node.Framer.SetClocks(clocks{})
+		Expect(measure(a, b)).To(Equal(2 * one))
+		errLookup := errors.New("lookup failed")
+		node.Framer.SetClocks(clocks{err: errLookup})
+		Expect(node.Framer.DeletableUsage(
+			ctx, channel.Keys{a}, telem.TimeRangeMax,
+		)).Error().To(MatchError(errLookup))
 	})
 
 	It("Should not preview a delete that cannot find its clocks or channels", func(

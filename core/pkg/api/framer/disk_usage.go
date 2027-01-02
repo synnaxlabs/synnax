@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,7 +38,11 @@ func (s *Service) DiskUsage(
 		return DiskUsage{}, err
 	}
 	slices.Sort(keys)
-	usage, err := s.cfg.Framer.DiskUsage(ctx, keys, req.TimeRanges...)
+	measure := s.cfg.Framer.DiskUsage
+	if req.Deletable {
+		measure = s.cfg.Framer.DeletableUsage
+	}
+	usage, err := measure(ctx, keys, req.TimeRanges...)
 	if err != nil {
 		return DiskUsage{}, err
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -130,6 +131,172 @@ var _ = Describe("DiskUsage", func() {
 			[]telem.Size{usage.Channels[0].Size + usage.Clocks.Size, 0},
 		))
 		Expect(usage.Channels[0].Size).To(BeNumerically(">", 0))
+	})
+
+	Describe("Deletable", func() {
+		// writeTogether writes a sample to each of channels at each second from 1 to 4.
+		writeTogether := func(
+			ctx SpecContext,
+			channels []channel.Channel,
+			series ...telem.Series,
+		) {
+			GinkgoHelper()
+			keys := channel.KeysFromChannels(channels)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start: telem.SecondTS, Keys: keys, ControlSubject: testSubject,
+			}))
+			clock := w.Clocks()[keys[0]]
+			Expect(w.Clocks()).To(HaveKeyWithValue(keys[len(keys)-1], clock))
+			Expect(w.Write(frame.NewMulti(
+				append(channel.Keys{clock}, keys...),
+				append(
+					[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3, 4)}, series...,
+				),
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		measure := func(
+			ctx SpecContext,
+			deletable bool,
+			channels ...channel.Channel,
+		) []telem.Size {
+			GinkgoHelper()
+			return MustSucceed(apiSvc.DiskUsage(
+				rootCtx(ctx),
+				apiframer.DiskUsageRequest{
+					Keys: channel.KeysFromChannels(channels),
+					TimeRanges: []telem.TimeRange{
+						telem.NewRangeSeconds(1, 5),
+						telem.NewRangeSeconds(1, 3),
+						telem.NewRangeSeconds(3, 5),
+						telem.NewRangeSeconds(8, 9),
+					},
+					Deletable: deletable,
+				},
+			)).TimeRanges
+		}
+		// takes returns how much less channels use after a delete from 1 s to 3 s.
+		takes := func(ctx SpecContext, channels ...channel.Channel) telem.Size {
+			GinkgoHelper()
+			req := apiframer.DiskUsageRequest{}
+			used := func() (size telem.Size) {
+				GinkgoHelper()
+				usage := MustSucceed(apiSvc.DiskUsage(rootCtx(ctx), req))
+				for _, ch := range usage.Channels {
+					size += ch.Size
+				}
+				return size + usage.Clocks.Size
+			}
+			before := used()
+			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
+				Keys:   channel.KeysFromChannels(channels),
+				Bounds: telem.NewRangeSeconds(1, 3),
+			})).Error().ToNot(HaveOccurred())
+			return before - used()
+		}
+		ints := telem.NewSeriesV[int64](1, 2, 3, 4)
+
+		It("Should leave out the timestamps that another channel uses", func(
+			ctx SpecContext,
+		) {
+			one, other := createStored(
+				ctx,
+				telem.Int64T,
+			), createStored(
+				ctx,
+				telem.Int64T,
+			)
+			writeTogether(ctx, []channel.Channel{one, other}, ints, ints)
+			full, sizes := measure(ctx, false, one), measure(ctx, true, one)
+			Expect(sizes).To(HaveLen(4))
+			Expect(sizes[0]).To(Equal(full[0] / 2))
+			Expect(sizes[1] + sizes[2]).To(Equal(sizes[0]))
+			Expect(sizes[3]).To(BeZero())
+			Expect(takes(ctx, one)).To(BeNumerically("~", sizes[1], 2))
+		})
+
+		It("Should count shared timestamps once for all the channels that use them",
+			func(ctx SpecContext) {
+				one := createStored(ctx, telem.Int64T)
+				other := createStored(ctx, telem.Int64T)
+				writeTogether(ctx, []channel.Channel{one, other}, ints, ints)
+				sizes := measure(ctx, true, one, other)
+				Expect(sizes).To(Equal(measure(ctx, false, one, other)))
+				Expect(sizes[0]).To(Equal(3 * measure(ctx, true, one)[0]))
+				Expect(takes(ctx, one, other)).To(BeNumerically("~", sizes[1], 3))
+			})
+
+		It("Should count the timestamps that no other channel uses any more", func(
+			ctx SpecContext,
+		) {
+			one, other := createStored(
+				ctx,
+				telem.Int64T,
+			), createStored(
+				ctx,
+				telem.Int64T,
+			)
+			writeTogether(ctx, []channel.Channel{one, other}, ints, ints)
+			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
+				Keys: channel.Keys{other.Key()}, Bounds: telem.NewRangeSeconds(1, 3),
+			})).Error().ToNot(HaveOccurred())
+			full, sizes := measure(ctx, false, one), measure(ctx, true, one)
+			Expect(sizes[1]).To(BeNumerically("~", full[1], 2))
+			Expect(sizes[2]).To(BeNumerically("~", full[2]/2, 2))
+			Expect(takes(ctx, one)).To(BeNumerically("~", sizes[1], 2))
+		})
+
+		It("Should measure a channel of a variable length", func(ctx SpecContext) {
+			text, other := createStored(
+				ctx,
+				telem.StringT,
+			), createStored(
+				ctx,
+				telem.Int64T,
+			)
+			writeTogether(
+				ctx,
+				[]channel.Channel{text, other},
+				telem.NewSeriesV("one", "two", "six", "ten"),
+				ints,
+			)
+			usage := MustSucceed(apiSvc.DiskUsage(
+				rootCtx(ctx),
+				apiframer.DiskUsageRequest{Keys: channel.Keys{text.Key()}},
+			))
+			sizes := measure(ctx, true, text)
+			Expect(sizes[0]).To(Equal(usage.Channels[0].Size))
+			Expect(usage.Clocks.Size).To(BeNumerically(">", 0))
+			Expect(takes(ctx, text)).To(BeNumerically("~", sizes[1], 2))
+		})
+
+		It("Should return no size with no time range", func(ctx SpecContext) {
+			Expect(MustSucceed(apiSvc.DiskUsage(
+				rootCtx(ctx), apiframer.DiskUsageRequest{Deletable: true},
+			)).TimeRanges).To(BeEmpty())
+		})
+
+		It("Should measure for a caller who can only retrieve the samples", func(
+			ctx SpecContext,
+		) {
+			ch := written(ctx)
+			u := MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			MustSucceed(rbactestutil.Grant(
+				ctx, db, rbacSvc, userSvc, u.Key,
+				[]access.Action{access.ActionRetrieve},
+				svcframer.ResourceIDs(channel.Keys{ch.Key()})...,
+			))
+			Expect(MustSucceed(apiSvc.DiskUsage(
+				subjectCtx(ctx, u.ResourceID()),
+				apiframer.DiskUsageRequest{
+					Keys:       channel.Keys{ch.Key()},
+					TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+					Deletable:  true,
+				},
+			)).TimeRanges).To(Equal(measure(ctx, false, ch)[:1]))
+		})
 	})
 
 	It("Should return each channel that the caller can retrieve with no channel given",

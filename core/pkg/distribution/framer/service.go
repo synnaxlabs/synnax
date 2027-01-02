@@ -315,6 +315,21 @@ func (s *Service) DiskUsage(
 	return s.cfg.TS.DiskUsage(ctx, keys.Uint32(), timeRanges...)
 }
 
+// DeletableUsage returns the DiskUsage of keys, with what a DeleteTimeRange of all the
+// samples of keys takes in each of timeRanges, by the estimate of
+// cesium.DB.DeletableUsage.
+func (s *Service) DeletableUsage(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) (DiskUsage, error) {
+	clocks, err := s.unheldClocks(ctx, keys, timeRanges)
+	if err != nil {
+		return DiskUsage{}, err
+	}
+	return s.cfg.TS.DeletableUsage(ctx, keys.Uint32(), clocks, timeRanges...)
+}
+
 // DiskSpace returns the space of the disk that holds the samples, or false when it is
 // not known, as for samples in memory.
 func (s *Service) DiskSpace() (DiskSpace, bool) { return s.cfg.DiskSpace() }

@@ -915,6 +915,7 @@ class Client:
         time_ranges: Sequence[CrudeTimeRange] = (),
         *,
         project: project_.Lookup | None = None,
+        deletable: bool = False,
     ) -> DiskUsage:
         """
         Returns the disk space that the data of channels uses.
@@ -922,6 +923,9 @@ class Client:
             can read. An empty list asks the Core nothing, so the answer holds no disk.
         :param time_ranges: time ranges to measure. By default, all time.
         :param project: The project to read each channel name in, as in delete.
+        :param deletable: True to count in each time range only what a delete of all the
+            samples of the channels would take, so not the timestamps that other
+            channels also use.
         :returns: the usage of each channel, and the size in each time range.
         """
         refs = [] if channels is None else channel.lookups(channels)
@@ -945,6 +949,7 @@ class Client:
                     else project_.look_up_key(self._unary_client, project)
                 ),
                 time_ranges=[TimeRange(tr) for tr in time_ranges],
+                deletable=deletable,
             ),
             DiskUsage,
         )

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -188,6 +188,25 @@ describe("diskUsage", () => {
       0,
     ]);
     expect(usage.unread).toHaveLength(0);
+  });
+  test("Client - only what a delete would take in time ranges", async () => {
+    const one = await newStoredChannel(client);
+    const other = await newStoredChannel(client);
+    await client.write(TimeStamp.seconds(1), {
+      time: secondsLinspace(1, 10),
+      [one.key]: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      [other.key]: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    });
+    const [full, deletable] = await Promise.all(
+      [false, true].map(
+        async (deletable) =>
+          await client.diskUsage(one, [TimeRange.MAX], { deletable }),
+      ),
+    );
+    const [{ size }] = full.channels;
+    expect(full.timeRanges).toEqual([size.add(full.clocks.size)]);
+    expect(full.clocks.size.valueOf()).toBeGreaterThan(0);
+    expect(deletable).toEqual({ ...full, timeRanges: [size] });
   });
   test("Client - every channel by default, and none for an empty list", async () => {
     const dataCh = await newStoredChannel(client);
