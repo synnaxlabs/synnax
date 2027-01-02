@@ -18,6 +18,8 @@ import {
   type Reading,
 } from "@/feature/cluster/members";
 
+const ENGINE = uuid.create();
+
 const createLink = (
   name: string,
   cluster: string,
@@ -41,7 +43,7 @@ const createLink = (
 };
 
 const reports = (...links: link.Link[]): Reading => ({
-  report: { links, failed: [], delays: {} },
+  report: { links, failed: [], delays: {}, backups: {} },
   error: null,
 });
 
@@ -56,10 +58,11 @@ const create = (
   delays: Delays = {},
 ): Cluster =>
   createCluster({
-    here: { name: "Engine", failed: [] },
+    here: { name: "Engine", failed: [], cluster: ENGINE },
     isConnected,
     links,
     delays,
+    backups: {},
     readings,
   });
 
@@ -129,7 +132,12 @@ describe("createCluster", () => {
     const [toCentral, toPumps] = [createLink("B", central), createLink("A", pumps)];
     const quiet = reports(toCentral);
     const telling: Reading = {
-      report: { links: [toPumps], failed: [], delays: delayed(toPumps, 12) },
+      report: {
+        links: [toPumps],
+        failed: [],
+        delays: delayed(toPumps, 12),
+        backups: {},
+      },
       error: null,
     };
     const cluster = create([a, b], { [a.key]: quiet, [b.key]: telling });
@@ -147,11 +155,30 @@ describe("createCluster", () => {
     const load = { cpu: 1, memory: 2, recording: Size.bytes(3) };
     const { members } = create([a], {
       [a.key]: {
-        report: { links: [], failed: [], delays: {}, load },
+        report: { links: [], failed: [], delays: {}, backups: {}, load },
         error: new Error("No answer"),
       },
     });
     expect(members[1].load).toBeUndefined();
+  });
+
+  it("should say of two Cores that back up each other who keeps what", () => {
+    const backups: link.Backups = { interval: TimeSpan.days(1), keep: 7 };
+    const a = { ...createLink("Pumps", pumps), backups };
+    const { members } = create([a], {
+      [a.key]: reports({ ...createLink("Engine", ENGINE), backups }),
+    });
+    expect(members.map(({ kept }) => kept.map(({ on }) => on.name))).toEqual([
+      ["Pumps"],
+      ["Engine"],
+    ]);
+  });
+
+  it("should show backups on a Core that this one has not reached yet", () => {
+    const backups: link.Backups = { interval: TimeSpan.days(1), keep: 7 };
+    const a = { ...createLink("Pumps", pumps), backups, status: undefined };
+    const { members } = create([a]);
+    expect(members[1].kept.map(({ on }) => on.name)).toEqual(["Engine"]);
   });
 
   it("should know no state while this Core is out of reach", () => {

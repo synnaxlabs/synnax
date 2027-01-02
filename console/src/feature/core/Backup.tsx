@@ -16,6 +16,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Core } from "@/platform/core";
+import { CoreLink } from "@/platform/core-link";
 import { Runtime } from "@/platform/runtime";
 import { Settings } from "@/platform/settings";
 
@@ -48,3 +49,23 @@ export const Backup = (): ReactElement | null => {
     </Settings.Entry>
   );
 };
+
+const OpenLinkedBackups = (): ReactElement | null => {
+  const { data = [] } = CoreLink.useBackups();
+  const open = CoreLink.useBackupsModal();
+  if (data.length === 0) return null;
+  return (
+    <Settings.Entry
+      label="Backups of other Cores"
+      description="This Core keeps them over its links. They stay when a link is deleted."
+    >
+      <Button.Button variant="outlined" onClick={() => open()}>
+        Show all {data.length}
+      </Button.Button>
+    </Settings.Entry>
+  );
+};
+
+/** Leads to the backups of linked Cores. Shows nothing while this Core has none. */
+export const LinkedBackups = (): ReactElement | null =>
+  Access.useRetrieveGranted(core.BACKUP_RESOURCE_ID) ? <OpenLinkedBackups /> : null;

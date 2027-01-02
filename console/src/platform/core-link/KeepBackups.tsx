@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DisconnectedError, link, type status } from "@synnaxlabs/client";
+import { DisconnectedError, type link, type status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -247,7 +247,7 @@ const KeepBackups = ({
 };
 
 /**
- * Opens the dialog that sets how this Core keeps backups of a linked one, or stops them.
- * It asks for a login there only while this Core may not make them.
+ * Opens the dialog that sets how this Core keeps backups of a linked one, or stops
+ * them. It asks for a login there only while this Core may not make them.
  */
 export const useKeepBackupsModal = Modals.create(KeepBackups);

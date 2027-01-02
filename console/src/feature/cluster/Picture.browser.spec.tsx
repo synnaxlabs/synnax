@@ -22,6 +22,7 @@ const createCluster = (): Cluster => ({
     state: "connected",
     message: "Connected",
     failed: [],
+    kept: [],
     load: {
       cpu: 10,
       memory: 20,

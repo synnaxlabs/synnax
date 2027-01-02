@@ -71,8 +71,8 @@ export interface KeepBackupsParams {
 }
 
 /**
- * Sets how this Core keeps backups of a linked one. The backups that it has stay when it
- * is to keep no more.
+ * Sets how this Core keeps backups of a linked one. The backups that it has stay when
+ * it is to keep no more.
  */
 export const keepBackups = async ({
   here,

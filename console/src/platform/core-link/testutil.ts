@@ -63,6 +63,18 @@ export const createLinkToItself = async (
   });
 };
 
+/** Waits until the link is up, and returns it with its status. */
+export const awaitConnected = async (
+  client: Synnax,
+  key: link.Key,
+): Promise<link.Link> =>
+  await waitFor(async () => {
+    const held = await client.links.retrieve({ key, includeStatus: true });
+    if (held.status?.details.state !== "connected")
+      throw new Error(`link ${held.name} is not connected`);
+    return held;
+  });
+
 /**
  * Creates a link that waits for the other Core to connect, once it has its status. The
  * Core writes that status only once, so a spec can write its own over it.

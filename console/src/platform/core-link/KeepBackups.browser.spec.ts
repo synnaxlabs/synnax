@@ -1,0 +1,146 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { link, type user } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  testClientParams,
+  testCoreAddress,
+} from "@synnaxlabs/client/testutil";
+import { TimeSpan } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { assert, describe, expect, it, onTestFinished } from "vitest";
+
+import { CoreLink } from "@/platform/core-link";
+import {
+  awaitConnected,
+  createIdleLink,
+  createLinkToItself,
+  deleteMade,
+} from "@/platform/core-link/testutil";
+import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
+
+const client = createTestClient();
+
+const type = (name: string | RegExp, value: string): void => {
+  const input = screen.getByRole("textbox", { name });
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
+};
+
+const typeLogin = (): void => {
+  const { username, password } = testClientParams();
+  assert(username != null && password != null);
+  type(/Username/, username);
+  fireEvent.change(screen.getByLabelText(/Password/), { target: { value: password } });
+};
+
+/** Links the Core to itself, with a user of the given role. */
+const createLive = async (role: string) => {
+  const name = uniqueName("Hall");
+  onTestFinished(async () => await deleteMade(client, [name]));
+  const { key } = await createLinkToItself(client, name, role);
+  const live = await awaitConnected(client, key);
+  const linked = await client.links.open(key);
+  const holder = await linked.users.current.retrieve();
+  return { live, holder };
+};
+
+const roleOf = async ({ key }: user.User): Promise<string> => {
+  const { role } = await client.users.retrieve({ key });
+  return (await client.access.roles.retrieve({ key: role })).name;
+};
+
+const backupsOf = async ({ key }: link.Link): Promise<link.Backups | undefined> =>
+  (await client.links.retrieve({ key })).backups ?? undefined;
+
+const open = async (of: link.Link, stored = 0, knows = false) => {
+  const { host, port } = testCoreAddress();
+  const { result } = await renderModalOpener(
+    CoreLink.useKeepBackupsModal,
+    [{ link: of, stored }],
+    {
+      client,
+      preloadedState: knows
+        ? createCoreState([createCore("Hall", { host, port })])
+        : undefined,
+    },
+  );
+  await screen.findByRole("dialog");
+  return result;
+};
+
+const DAILY = { interval: TimeSpan.days(1), keep: 7 };
+
+describe("CoreLink.useKeepBackupsModal", () => {
+  it("should give the right with the login of a person and keep backups", async () => {
+    const { live, holder } = await createLive("Viewer");
+    await open(live);
+    await screen.findByText(/may not make backups of .* yet. An Owner of/);
+    typeLogin();
+    type(/Keep the last/, "3");
+    fireEvent.click(findButton("Keep backups"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await roleOf(holder)).toBe("Viewer with backups");
+    expect(await backupsOf(live)).toEqual({ ...DAILY, keep: 3 });
+  });
+
+  it("should give the user its old role back when the link is gone", async () => {
+    const { live, holder } = await createLive("Viewer");
+    await open(live);
+    await screen.findByText(/may not make backups of .* yet. An Owner of/);
+    await client.links.delete(live.key);
+    typeLogin();
+    fireEvent.click(findButton("Keep backups"));
+    await screen.findByText(/not found/);
+    expect(await roleOf(holder)).toBe("Viewer");
+  });
+
+  it("should ask for no login when this Core may make backups", async () => {
+    const { live } = await createLive("Viewer with backups");
+    await open(live);
+    await screen.findByText(/makes the first one at once/);
+    fireEvent.click(findButton("Keep backups"));
+    await waitFor(async () => expect(await backupsOf(live)).toEqual(DAILY));
+    expect(screen.queryByText(/may not make backups/)).toBeNull();
+  });
+
+  it("should say how many backups a smaller number deletes", async () => {
+    const name = uniqueName("Hall");
+    onTestFinished(async () => await deleteMade(client, [name]));
+    const idle = await createIdleLink(client, name);
+    await open({ ...idle, backups: DAILY }, 7);
+    expect(screen.queryByText(/^Save deletes/)).toBeNull();
+    type(/Keep the last/, "5");
+    await screen.findByText("Save deletes the 2 oldest backups.");
+    type(/Keep the last/, "6");
+    await screen.findByText("Save deletes the oldest backup.");
+  });
+
+  it("should stop the backups and say what stays", async () => {
+    const { live, holder } = await createLive("Viewer with backups");
+    await client.links.dispatch(
+      live.key,
+      link.set({ path: ["backups"], value: DAILY }),
+    );
+    const kept = await client.links.retrieve({ key: live.key, includeStatus: true });
+    assert(kept.backups != null);
+    await open(kept, 2);
+    await waitFor(() => {
+      fireEvent.click(findButton("Stop backups"));
+      screen.getByText(new RegExp(`The user ${holder.name} on ${live.name} can still`));
+    });
+    screen.getByText(/The 2 backups that it has stay\./);
+    const [, sure] = screen.getAllByRole("button", { name: /Stop backups/ });
+    fireEvent.click(sure);
+    await waitFor(async () => expect(await backupsOf(live)).toBeUndefined());
+  });
+});

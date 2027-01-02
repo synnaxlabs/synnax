@@ -23,6 +23,7 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   cleanup,
@@ -36,7 +37,12 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
 import { Task } from "@/feature/task";
-import { createIdleLink, deleteMade } from "@/platform/core-link/testutil";
+import {
+  awaitConnected,
+  createIdleLink,
+  createLinkToItself,
+  deleteMade,
+} from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
@@ -405,6 +411,32 @@ describe("CoreLink.Cores", () => {
           secret: false,
         }),
       );
+    });
+
+    it("should keep the backups of the other Core unless the box is ticked", async () => {
+      const name = uniqueName("Central");
+      names.push(name);
+      const { key } = await createLinkToItself(client, name, "Viewer with backups");
+      await awaitConnected(client, key);
+      const backups = { interval: TimeSpan.days(1), keep: 100 };
+      await client.links.dispatch(key, link.set({ path: ["backups"], value: backups }));
+      await waitFor(async () =>
+        expect(await client.links.backups.retrieve()).not.toHaveLength(0),
+      );
+      const { dialog } = await openDelete(name);
+      within(dialog).getByText(
+        new RegExp(`Engine makes no more backups of ${name}\\.`),
+      );
+      const box = within(dialog).getByRole<HTMLInputElement>("checkbox", {
+        name: /^Also delete its \d+ backups?$/,
+      });
+      expect(box.checked).toBe(false);
+      fireEvent.click(box);
+      fireEvent.click(findButton("Delete"));
+      await waitFor(async () =>
+        expect(await client.links.backups.retrieve()).toHaveLength(0),
+      );
+      expect(await stored(client.links, [key])).toEqual([]);
     });
 
     it("should read what the delete touches once while it is open", async () => {

@@ -24,7 +24,7 @@ export interface Note {
 
 /** The worst problem of a Core that is up, or since when one is away. */
 export const noteOf = (
-  { state, since, version, failed, load }: Member,
+  { state, since, version, failed, load, kept }: Member,
   now: TimeStamp,
 ): Note => {
   if (failed.length > 0)
@@ -35,6 +35,8 @@ export const noteOf = (
     };
   const disk = load == null ? null : diskNoteOf(load);
   if (disk != null) return disk;
+  if (kept.some(({ status }) => status?.variant === "error"))
+    return { text: "Backup failed", variant: "error" };
   if (since != null) return { text: `Since ${CoreLink.formatSince(since, now)}` };
   if (state === "other_release" && version != null)
     return { text: Version.format(version) };
