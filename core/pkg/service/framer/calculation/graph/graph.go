@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -268,7 +268,7 @@ func (g *Graph) resolveBase(n *node) {
 	base := set.New(n.module.Dependencies.Reads.Slice()...)
 	base.Remove(n.calcDeps...)
 	for _, dep := range n.calcDeps {
-		base.Add(g.nodes[dep].baseDeps.Slice()...)
+		maps.Copy(base, g.nodes[dep].baseDeps)
 	}
 	n.baseDeps = base
 }
@@ -425,7 +425,7 @@ func (g *Graph) resolveGroupBase(id int) {
 	}
 	gr.baseDeps = make(set.Set[channel.Key])
 	for member := range gr.members {
-		gr.baseDeps.Add(g.nodes[member].baseDeps.Slice()...)
+		maps.Copy(gr.baseDeps, g.nodes[member].baseDeps)
 	}
 }
 
@@ -543,7 +543,7 @@ func (g *Graph) Contains(key channel.Key) bool {
 func (g *Graph) ConcreteBaseKeys() set.Set[channel.Key] {
 	base := make(set.Set[channel.Key])
 	for _, n := range g.nodes {
-		base.Add(n.baseDeps.Slice()...)
+		maps.Copy(base, n.baseDeps)
 	}
 	return base
 }
