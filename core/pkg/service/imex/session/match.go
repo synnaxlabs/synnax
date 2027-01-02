@@ -189,6 +189,12 @@ func (r *unitRecord) same(other *unitRecord) bool {
 		slices.Equal(r.folders, other.folders) && r.content.same(other.content)
 }
 
+// equal reports whether r and other are the same and have the same retention rule.
+func (r *unitRecord) equal(other *unitRecord) bool {
+	return r.same(other) &&
+		(r.rule == nil && other.rule == nil || r.rule.same(other.rule))
+}
+
 // same reports whether c and other hold the same. A channel that only one of them names
 // a unit for does not differ: an apply keeps the unit that it has.
 func (c fileContent) same(other fileContent) bool {

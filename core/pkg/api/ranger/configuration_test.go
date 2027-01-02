@@ -20,15 +20,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -97,6 +104,37 @@ var _ = Describe("AttachConfiguration", func() {
 				return svc.GitRemote.NewWriter(tx).Delete(ctx, followed.Key)
 			})).To(Succeed())
 		})
+	}
+	// runOldConfig stores a task of the project stand3 that runs an older config.
+	runOldConfig := func(ctx SpecContext) task.Task {
+		GinkgoHelper()
+		on := rack.Rack{Name: uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Rack.NewWriter(tx).Create(ctx, &on)
+		})).To(Succeed())
+		stored := task.Task{
+			Name:    uuid.New().String(),
+			Type:    pagerduty.AlertTaskType,
+			Config:  msgpack.EncodedJSON{},
+			Rack:    &on.Key,
+			Project: &stand3,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, &stored)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Status.NewWriter(tx).Set(ctx, &task.Status{
+				Owner:   new(stored.ResourceID()),
+				Name:    stored.Name,
+				Time:    telem.Now(),
+				Variant: status.VariantSuccess,
+				Message: "Task running",
+				Details: task.StatusDetails{
+					Running: true, ConfigHash: "old", Rack: &on.Key,
+				},
+			})
+		})).To(Succeed())
+		return stored
 	}
 	request := func() apiranger.AttachConfigurationRequest {
 		return apiranger.AttachConfigurationRequest{Key: r.Key}
@@ -239,6 +277,63 @@ var _ = Describe("AttachConfiguration", func() {
 				// Only a fetch gives the address of the host.
 				HaveField("Reason", ContainSubstring(unreachable)),
 			))))
+	})
+
+	DescribeTable(
+		"Should warn of the compare of a unit only with retrieve on its project",
+		func(ctx SpecContext, folder string, expected ranger.AttachWarningVariant) {
+			followRepository(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				held, err := svc.Git.NewWriter(tx).Commit(ctx, "main", git.Change{
+					Author:  git.Author{Name: "Ana Ruiz"},
+					Message: "Change the stand",
+					Files:   map[string]string{"projects/stand_3/README.md": "Stand 3"},
+				})
+				if err != nil {
+					return err
+				}
+				return svc.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
+					Project: &stand3, Hash: held, Path: folder,
+				})
+			})).To(Succeed())
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			Expect(MustSucceed(attach(AuthedCtx(ctx, u), request())).Warnings).
+				To(ConsistOf(noCommit(nil)))
+			grant(
+				ctx, access.ActionRetrieve, u.ResourceID(), project.ResourceID(stand3),
+			)
+			Expect(MustSucceed(attach(AuthedCtx(ctx, u), request())).Warnings).
+				To(ConsistOf(noCommit(nil), HaveField("Variant", SatisfyAll(
+					BeAssignableToTypeOf(expected),
+					HaveField("Project", HaveValue(Equal(stand3))),
+				))))
+		},
+		Entry("other records", "projects/stand_3", ranger.ModifiedAttachWarning{}),
+		Entry("no folder", "projects/old", ranger.NotComparedAttachWarning{}),
+	)
+
+	It("Should name only the changed tasks that the subject can retrieve", func(
+		ctx SpecContext,
+	) {
+		setCommit(ctx)
+		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), project.ResourceID(stand3))
+		first, second := runOldConfig(ctx), runOldConfig(ctx)
+		Expect(MustSucceed(attach(AuthedCtx(ctx, u), request())).Warnings).
+			To(ConsistOf(noCommit(nil)))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), first.ResourceID())
+		changed := func(keys ...task.Key) OmegaMatcher {
+			return HaveField("Variant", SatisfyAll(
+				BeAssignableToTypeOf(ranger.ChangedSinceDeployAttachWarning{}),
+				HaveField("Project", HaveValue(Equal(stand3))),
+				HaveField("Tasks", ConsistOf(keys)),
+			))
+		}
+		Expect(MustSucceed(attach(AuthedCtx(ctx, u), request())).Warnings).
+			To(ConsistOf(noCommit(nil), changed(first.Key)))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), second.ResourceID())
+		Expect(MustSucceed(attach(AuthedCtx(ctx, u), request())).Warnings).
+			To(ConsistOf(noCommit(nil), changed(first.Key, second.Key)))
 	})
 
 	It("Should prepare nothing without update on the range", func(ctx SpecContext) {
