@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package jsonschema
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"maps"
 	"slices"
@@ -346,8 +347,8 @@ func (b *builder) constrain(
 	}
 	if kind, ok := resolution.CollectionKind(ref, b.table); ok {
 		if kind == "Array" {
-			s.MinItems = first(least, s.MinItems)
-			s.MaxItems = first(most, s.MaxItems)
+			s.MinItems = cmp.Or(least, s.MinItems)
+			s.MaxItems = cmp.Or(most, s.MaxItems)
 		}
 		return
 	}
@@ -356,10 +357,10 @@ func (b *builder) constrain(
 		if rules.GT != nil {
 			s.Minimum = nil
 		}
-		s.Minimum = first(number(rules.Min), s.Minimum)
-		s.ExclusiveMinimum = first(number(rules.GT), s.ExclusiveMinimum)
-		s.Maximum = first(number(rules.Max), s.Maximum)
-		s.MultipleOf = first(number(rules.MultipleOf), s.MultipleOf)
+		s.Minimum = cmp.Or(number(rules.Min), s.Minimum)
+		s.ExclusiveMinimum = cmp.Or(number(rules.GT), s.ExclusiveMinimum)
+		s.Maximum = cmp.Or(number(rules.Max), s.Maximum)
+		s.MultipleOf = cmp.Or(number(rules.MultipleOf), s.MultipleOf)
 		return
 	}
 	if !resolution.IsStringPrimitive(base) {
@@ -369,21 +370,11 @@ func (b *builder) constrain(
 	if rules.MaxBytes != nil && (most == nil || *rules.MaxBytes < *most) {
 		most = rules.MaxBytes
 	}
-	s.MinLength = first(least, s.MinLength)
-	s.MaxLength = first(most, s.MaxLength)
+	s.MinLength = cmp.Or(least, s.MinLength)
+	s.MaxLength = cmp.Or(most, s.MaxLength)
 	if rules.Pattern != nil {
 		s.Pattern = *rules.Pattern
 	}
-}
-
-// first returns the first of values that is not nil, or nil.
-func first[T any](values ...*T) *T {
-	for _, v := range values {
-		if v != nil {
-			return v
-		}
-	}
-	return nil
 }
 
 func number(n *validation.Number) *float64 {

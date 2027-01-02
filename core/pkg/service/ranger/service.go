@@ -15,6 +15,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -206,10 +207,7 @@ func (s *Service) Derive(
 	ranges []Range,
 	visible func(Key) bool,
 ) error {
-	keys := make([]Key, len(ranges))
-	for i, r := range ranges {
-		keys[i] = r.Key
-	}
+	keys := lo.Map(ranges, func(r Range, _ int) Key { return r.Key })
 	parents, err := s.indexes.parent.Referenced(ctx, snap, visible, keys...)
 	if err != nil {
 		return err

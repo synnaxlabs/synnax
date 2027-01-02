@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -325,6 +326,7 @@ var _ = Describe("Service", func() {
 		) {
 			cfg := provision.ServiceConfig{
 				Task: tasks, Channel: channels, Scale: scales, Configs: configs,
+				Status: statuses,
 			}
 			unset(&cfg)
 			Expect(provision.NewService(cfg)).Error().
@@ -338,6 +340,9 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("scale service", "scale", func(c *provision.ServiceConfig) {
 				c.Scale = nil
+			}),
+			Entry("status service", "status", func(c *provision.ServiceConfig) {
+				c.Status = nil
 			}),
 		)
 	})
@@ -755,6 +760,27 @@ var _ = Describe("Service", func() {
 				setUnit(ctx, ch.Key(), "bar")
 				Expect(hashOf(ctx, t.Key)).ToNot(Equal(t.ConfigHash))
 				setUnit(ctx, ch.Key(), "psi")
+				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
+			})
+
+			It("Should keep the config hash for a label of older samples", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				t := readTask(
+					createDevice(ctx, newIdentifier()),
+					digital("a", "DIO4", entry{"channel": ch.Key()}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				setUnit(ctx, ch.Key(), "psi")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channels.NewWriter(tx).Apply(
+						ctx, ch.Key(), channel.NewLabelUnitAction(
+							channel.LabelUnitPayload{Unit: "psi"},
+						),
+					)
+					return err
+				})).To(Succeed())
 				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
 			})
 
@@ -1320,14 +1346,14 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			return createChannel(ctx, inUnit(channel.Channel{}, unit))
 		}
-		stated := func(
-			ctx SpecContext, key task.Key, ch channel.Key,
-		) (unit string, err error) {
-			err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-				unit, err = svc.StatedUnit(ctx, snap, key, ch)
-				return err
-			})
-			return unit, err
+		// stated returns the unit that t gives the samples of the channel with key.
+		stated := func(ctx SpecContext, t task.Task, key channel.Key) string {
+			GinkgoHelper()
+			return MustBeOK(
+				lo.Find(MustSucceed(plan(ctx, t)), func(s task.ChannelSlot) bool {
+					return lo.FromPtr(s.Channel) == key
+				}),
+			).Unit
 		}
 
 		It("Should make the channels in the units of the port and the scale", func(
@@ -1436,7 +1462,7 @@ var _ = Describe("Service", func() {
 			t := build(ctx, held.Key())
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
-			Expect(stated(ctx, t.Key, held.Key())).To(BeEmpty())
+			Expect(stated(ctx, t, held.Key())).To(BeEmpty())
 		},
 			Entry("of an input with no unit", func(
 				ctx SpecContext, held channel.Key,
@@ -1488,7 +1514,7 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
 			Expect(retrieveChannel(ctx, state.Key()).UnitText()).To(Equal("bar"))
-			Expect(stated(ctx, t.Key, command.Key())).To(Equal("bar"))
+			Expect(stated(ctx, t, command.Key())).To(Equal("bar"))
 		})
 
 		It("Should give a command channel its first unit", func(ctx SpecContext) {
@@ -1553,7 +1579,7 @@ var _ = Describe("Service", func() {
 				"channel": ch.Key(), "scale": pressure(ctx, "bar\nabsolute"),
 			}))
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(stated(ctx, t.Key, ch.Key())).To(BeEmpty())
+			Expect(stated(ctx, t, ch.Key())).To(BeEmpty())
 			Expect(unitAt(ctx, t, "channel")).To(Equal("psi"))
 		})
 
@@ -1580,15 +1606,21 @@ var _ = Describe("Service", func() {
 				store(ctx, &t)
 				return t
 			}
-			affected := func(
-				ctx SpecContext, changes ...channel.Change,
+			by := func(
+				ctx SpecContext, deploy bool, changes ...channel.Change,
 			) (programs []channel.AffectedProgram) {
 				GinkgoHelper()
 				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-					programs, err = svc.AffectedBy(ctx, snap, changes)
+					programs, err = svc.AffectedBy(ctx, snap, changes, deploy)
 					return err
 				})).To(Succeed())
 				return programs
+			}
+			affected := func(
+				ctx SpecContext, changes ...channel.Change,
+			) []channel.AffectedProgram {
+				GinkgoHelper()
+				return by(ctx, false, changes...)
 			}
 			correct := func(ch channel.Channel, unit string) channel.Channel {
 				GinkgoHelper()
@@ -1687,7 +1719,8 @@ var _ = Describe("Service", func() {
 					"psi",
 					func(ch channel.Channel) channel.Channel { return inUnit(ch, "bar") },
 					false,
-					"sends the numbers as they are, so its channel must stay in psi",
+					"sends the numbers as they are, so the unit of its channel must not "+
+						"change",
 				),
 			)
 
@@ -1743,70 +1776,174 @@ var _ = Describe("Service", func() {
 					To(BeEmpty())
 			})
 
-			It("Should not return a task that writes the channel", func(
+			It("Should return an input that states another unit, but not for a deploy",
+				func(ctx SpecContext) {
+					ch := in(ctx, "psi")
+					t := readTask(dev, analog("a", "AIN0", entry{
+						"channel": ch.Key(), "scale": pressure(ctx, "bar"),
+					}))
+					store(ctx, &t)
+					c := channel.Change{Prev: ch, Next: inUnit(ch, "kPa")}
+					Expect(by(ctx, false, c)).To(Equal([]channel.AffectedProgram{{
+						Record: task.ResourceID(t.Key), Name: t.Name,
+						Changes: []channel.ProgramChange{{
+							Message: "sets the unit of its channel to bar, in its " +
+								"scale or input",
+							Blocking: true,
+						}},
+					}}))
+					Expect(by(ctx, true, c)).To(BeEmpty())
+					typed := ch
+					typed.DataType = telem.Float64T
+					Expect(
+						affected(ctx, channel.Change{Prev: ch, Next: typed}),
+					).To(BeEmpty())
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						Expect(svc.CheckUnit(ctx, tx, c, true)).To(Succeed())
+						return svc.CheckUnit(ctx, tx, c, false)
+					})).To(MatchError(provision.UnitTasksError{
+						Sources: []resource.ID{task.ResourceID(t.Key)},
+					}))
+				},
+			)
+
+			It("Should return a task that writes the channel only while it runs", func(
 				ctx SpecContext,
 			) {
 				ch := in(ctx, "psi")
-				t := readTask(dev, analog("a", "AIN0", entry{
-					"channel": ch.Key(), "scale": pressure(ctx, "bar"),
+				t := readTask(dev, digital("a", "DIO4", entry{"channel": ch.Key()}))
+				store(ctx, &t)
+				stopped := readTask(
+					dev,
+					digital("a", "DIO5", entry{"channel": ch.Key()}),
+				)
+				store(ctx, &stopped)
+				c := channel.Change{Prev: ch, Next: inUnit(ch, "bar")}
+				Expect(affected(ctx, c)).To(BeEmpty())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return statuses.NewWriter(tx).Set(ctx, &task.Status{
+						Owner:   new(task.ResourceID(t.Key)),
+						Variant: status.VariantSuccess,
+						Message: "Started task",
+						Time:    telem.Now(),
+						Details: task.StatusDetails{Running: true},
+					})
+				})).To(Succeed())
+				Expect(affected(ctx, c)).To(Equal([]channel.AffectedProgram{{
+					Record: task.ResourceID(t.Key), Name: t.Name,
+					Changes: []channel.ProgramChange{{
+						Message: "writes its channel now, so it must stop before the " +
+							"unit changes",
+						Blocking: true,
+					}},
+				}}))
+			})
+
+			It("Should not return an input that is off or cannot deploy yet", func(
+				ctx SpecContext,
+			) {
+				ch, scale := in(ctx, "psi"), pressure(ctx, "bar")
+				off := readTask(dev, analog("a", "AIN0", entry{
+					"channel": ch.Key(), "scale": scale, "disabled": true,
 				}))
-				store(ctx, &t)
+				store(ctx, &off)
+				unfinished := readTask(dev, analog("a", "AIN0", entry{
+					"channel": ch.Key(), "scale": scale,
+				}))
+				delete(unfinished.Config, "device")
+				store(ctx, &unfinished)
 				Expect(
-					affected(ctx, channel.Change{Prev: ch, Next: correct(ch, "kPa")}),
-				).
-					To(BeEmpty())
-			})
-		})
-
-		Describe("StatedUnit", func() {
-			It("Should return no unit for a channel that the task does not have", func(
-				ctx SpecContext,
-			) {
-				t := readTask(dev, analog("a", "AIN0"))
-				Expect(create(ctx, &t)).To(Succeed())
-				Expect(stated(ctx, t.Key, in(ctx, "psi").Key())).To(BeEmpty())
+					affected(ctx, channel.Change{Prev: ch, Next: inUnit(ch, "kPa")}),
+				).To(BeEmpty())
 			})
 
-			It("Should return the unit of an input only while it is enabled", func(
+			DescribeTable("Should treat an output that is off as one that is on", func(
 				ctx SpecContext,
+				entries func(ctx SpecContext, ch channel.Key) []entry,
+				blocks bool,
 			) {
-				ch := in(ctx, "psi").Key()
-				t := readTask(dev, analog("a", "AIN0", entry{"channel": ch}))
-				Expect(create(ctx, &t)).To(Succeed())
-				Expect(stated(ctx, t.Key, ch)).To(Equal("V"))
-				Expect(apply(ctx, t.Key, setAt(true, "channels", "a", "disabled"))).
-					Error().ToNot(HaveOccurred())
-				Expect(stated(ctx, t.Key, ch)).To(BeEmpty())
-			})
-
-			It("Should return no unit for a task that cannot deploy yet", func(
-				ctx SpecContext,
-			) {
-				t := readTask(dev, analog("a", "AIN0"))
-				delete(t.Config, "device")
+				ch := in(ctx, "psi")
+				t := writeTask(dev, entries(ctx, ch.Key())...)
 				store(ctx, &t)
-				Expect(stated(ctx, t.Key, 0)).To(BeEmpty())
-			})
-
-			It("Should fail for a task that does not exist", func(ctx SpecContext) {
-				Expect(stated(ctx, uuid.New(), 0)).Error().
-					To(MatchError(query.ErrNotFound))
-			})
+				programs := affected(
+					ctx,
+					channel.Change{Prev: ch, Next: inUnit(ch, "kPa")},
+				)
+				Expect(programs).To(HaveLen(lo.Ternary(blocks, 1, 0)))
+			},
+				Entry("that states a unit", func(
+					ctx SpecContext, ch channel.Key,
+				) []entry {
+					return []entry{analog("a", "DAC0", entry{
+						"cmd_channel": ch, "scale": pressure(ctx, "bar"),
+						"disabled": true,
+					})}
+				}, false),
+				Entry("beside one that is on, in another unit", func(
+					ctx SpecContext, ch channel.Key,
+				) []entry {
+					return []entry{
+						analog("a", "DAC0", entry{"cmd_channel": ch, "disabled": true}),
+						analog("b", "DAC1", entry{
+							"cmd_channel": ch, "scale": pressure(ctx, "bar"),
+						}),
+					}
+				}, false),
+				Entry("that states no unit", func(
+					_ SpecContext, ch channel.Key,
+				) []entry {
+					return []entry{
+						digital(
+							"a",
+							"DIO4",
+							entry{"cmd_channel": ch, "disabled": true},
+						),
+					}
+				}, true),
+			)
 		})
 	})
 
-	DescribeTable("TakesUnit",
-		func(stated, text string, moved, takes bool) {
-			Expect(provision.TakesUnit(stated, text, moved)).To(Equal(takes))
-		},
-		Entry("Should take a unit that converts", "bar", "psi", true, true),
-		Entry("Should take a first unit that converts", "bar", "psi", false, true),
-		Entry("Should refuse a unit that does not convert", "bar", "°C", true, false),
-		Entry("Should refuse a label that does not convert", "bar", "°C", false, false),
-		Entry("Should take commands with no unit", "bar", "", false, true),
-		Entry("Should refuse a later unit when it states none", "", "psi", true, false),
-		Entry("Should take a label when it states none", "", "psi", false, true),
-	)
+	Describe("UnitTasksError", func() {
+		a, b := task.ResourceID(uuid.New()), task.ResourceID(uuid.New())
+		names := map[resource.ID]string{a: "PT Read", b: "Valve Write"}
+		name := func(id resource.ID) string { return names[id] }
+
+		DescribeTable("Describe",
+			func(err provision.UnitTasksError, expected string) {
+				Expect(err.Describe(name)).To(Equal(expected))
+			},
+			Entry("Should tell a person to stop the tasks that write the channel",
+				provision.UnitTasksError{Running: []resource.ID{a, b}},
+				"Stop each running task that writes the channel, change the unit, and "+
+					"start it again: PT Read, Valve Write."),
+			Entry("Should tell a person to take the channel out of output tasks",
+				provision.UnitTasksError{Outputs: []resource.ID{b}},
+				"Remove the channel from each task that sends it out, since the task "+
+					"cannot use the new unit: Valve Write."),
+			Entry(
+				"Should tell a person where a task takes the unit from",
+				provision.UnitTasksError{Sources: []resource.ID{a}},
+				"Change the unit in the scale or the input of each task that sets it, then "+
+					"deploy the task: PT Read.",
+			),
+			Entry("Should tell both",
+				provision.UnitTasksError{
+					Running: []resource.ID{a}, Outputs: []resource.ID{b},
+				},
+				"Stop each running task that writes the channel, change the unit, and "+
+					"start it again: PT Read. Remove the channel from each task that sends "+
+					"it out, since the task cannot use the new unit: "+
+					"Valve Write."),
+		)
+
+		It("Should be a validation error that names the key of each task", func() {
+			Expect(provision.UnitTasksError{Running: []resource.ID{a}}).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(a.String())),
+			))
+		})
+	})
 
 	Describe("Raw readings", func() {
 		var (
