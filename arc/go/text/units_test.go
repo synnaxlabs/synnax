@@ -371,6 +371,8 @@ var _ = Describe("Units of channels", func() {
 			"",
 			"",
 		),
+		Entry("a function with the name of a unit", "arm * s(arm) -> out",
+			"undefined symbol: s", "", ""),
 		Entry("a sum that starts with a number with no unit",
 			"plain + force + arm -> out",
 			"incompatible dimensions: N vs m", "", ""),

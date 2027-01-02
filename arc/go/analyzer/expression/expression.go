@@ -912,7 +912,8 @@ func analyzeNamedPrimary(
 	resolved, err := ctx.ResolveName(n)
 	if err != nil {
 		d := diagnostics.Error(err, ctx.AST)
-		if _, ok := units.Resolve(n.String()); ok && isLaterFactor(ctx.AST) {
+		if _, ok := units.Resolve(n.String()); ok && !n.Callee &&
+			isLaterFactor(ctx.AST) {
 			d = d.WithFix(ctx.AST, "1"+n.String())
 		}
 		ctx.Diagnostics.Add(d)
