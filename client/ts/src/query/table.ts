@@ -971,7 +971,7 @@ export class Table<
 
   // Returns whether a rewrite may delete the key. A set that the stream delivered with
   // no delete before it, such as the late echo of a create, is older than the delete.
-  private redeletes(key: Key): boolean {
+  private mayDelete(key: Key): boolean {
     if (this.rewriting == null) return true;
     const { since, written } = this.rewriting;
     if (this.resetSeq > since || (this.streamDeletes.get(key) ?? 0) > since)
@@ -1342,7 +1342,7 @@ export class Table<
     else
       array.toArray(key).forEach((k) => toDelete.push({ key: k, value: this.base(k) }));
     if (removal === "local")
-      toDelete = toDelete.filter(({ key: k }) => this.redeletes(k));
+      toDelete = toDelete.filter(({ key: k }) => this.mayDelete(k));
 
     this.batch(() =>
       toDelete.forEach(({ key: k, value }) => {
