@@ -53,8 +53,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// AnyUnit holds the task types that take a channel in any unit, so they refuse no
-	// new one.
+	// AnyUnit holds the task types that take a channel in any unit.
 	//
 	// [OPTIONAL] - Defaults to none.
 	AnyUnit []string

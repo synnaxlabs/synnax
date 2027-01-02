@@ -197,8 +197,7 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakPasswordHashes *bool
-	// ArcSyncDelay is how long the Arc service waits after an edit of an Arc before it
-	// updates the tasks of the Arc.
+	// ArcSyncDelay is the delay between an edit of an Arc and the update of its tasks.
 	//
 	// [OPTIONAL] - Defaults to that of arc.ServiceConfig.TaskSyncDebounce.
 	ArcSyncDelay telem.TimeSpan

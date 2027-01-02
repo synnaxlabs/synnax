@@ -152,27 +152,21 @@ type unitUse struct {
 	// it writes them.
 	reads bool
 	// stated is the unit that the task states for the channel, or an empty string.
-	stated string
-	// running is whether the task runs.
+	stated  string
 	running bool
 }
 
 // effect returns what the change does to the task of u, or an empty string for nothing.
 // When the task refuses the change, effect also returns the list of refused that the
 // task goes on, else nil. deploy is whether a deploy makes the change.
-func (u unitUse) effect(
-	deploy bool, refused *UnitTasksError,
-) (string, *[]resource.ID) {
+func (u unitUse) effect(deploy bool, refused *UnitTasksError) (string, *[]resource.ID) {
 	prev, next := u.change.Prev, u.change.Next
 	had, has := prev.UnitText(), next.UnitText()
 	switch {
-	case u.reads && u.stated == "":
-		if !u.change.Moves() {
-			return "", nil
-		}
+	case u.reads && u.stated == "" && u.change.Moves():
 		return "sends the numbers as they are, so its channel must stay in " +
 			cmp.Or(had, "no unit"), &refused.Outputs
-	case u.reads && has != "" && !unit.Converts(has, u.stated):
+	case u.reads && u.stated != "" && has != "" && !unit.Converts(has, u.stated):
 		return fmt.Sprintf(
 			"takes commands in %s, so its channel needs a unit that converts to %s",
 			u.stated, u.stated,
@@ -265,15 +259,14 @@ func (s *Service) checkUnits(
 			if by != nil {
 				*by = append(*by, t.ResourceID())
 			}
-			if message != "" {
-				found = append(found, channel.ProgramChange{
-					Message: message, Blocking: by != nil,
-				})
+			c := channel.ProgramChange{Message: message, Blocking: by != nil}
+			if message != "" && !slices.Contains(found, c) {
+				found = append(found, c)
 			}
 		}
 		if len(found) > 0 {
 			affected = append(affected, channel.AffectedProgram{
-				Record: t.ResourceID(), Name: t.Name, Changes: lo.Uniq(found),
+				Record: t.ResourceID(), Name: t.Name, Changes: found,
 			})
 		}
 	}
