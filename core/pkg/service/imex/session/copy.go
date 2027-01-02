@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,7 +42,7 @@ import (
 // treeTypes are the types of the records that a tree holds, in the order that they are
 // written. A file of a type names no record of a type after it. A schematic can name
 // another one.
-var treeTypes = []resource.Type{
+var treeTypes = slices.Concat([]resource.Type{
 	resource.TypeChannel,
 	resource.TypeColor,
 	resource.TypeLabel,
@@ -57,15 +57,16 @@ var treeTypes = []resource.Type{
 	resource.TypeTable,
 	resource.TypeVideo,
 	resource.TypeSchematic,
+}, resource.DeviceTypes(), []resource.Type{
 	resource.TypeTask,
 	resource.TypeArc,
 	resource.TypePanel,
 	resource.TypeRole,
 	resource.TypePolicy,
-}
+})
 
-// copyTypes are those of treeTypes that can be in a project.
-var copyTypes = lo.Without(
+// projectTypes are those of treeTypes that can be in a project.
+var projectTypes = lo.Without(
 	treeTypes,
 	resource.TypeLabel,
 	resource.TypeSecret,
@@ -73,6 +74,10 @@ var copyTypes = lo.Without(
 	resource.TypeRole,
 	resource.TypePolicy,
 )
+
+// copyTypes are those of projectTypes that a copy of a project holds. A copy holds no
+// device, since it names no rack for a new one.
+var copyTypes = lo.Without(projectTypes, resource.DeviceTypes()...)
 
 // carriedTypes are the types of the global records that a copy of a project holds when
 // a file of the copy names them, in the order of copyTypes. No file names a panel. A
@@ -345,13 +350,15 @@ func (c *Copier) ReadProject(
 
 // checkTypes returns an error for each record of u whose type is not one of types.
 func checkTypes(u unitFiles, types []resource.Type) error {
-	message := "a copy holds no %s outside the project"
-	if u.folder != "" {
-		message = "a project holds no %s"
-	}
 	var wrong []error
 	for _, rec := range u.records {
 		if !slices.Contains(types, rec.typ) {
+			message := "a copy holds no %s outside the project"
+			if resource.IsDevice(rec.typ) {
+				message = "a copy holds no device, and this file is a %s"
+			} else if u.folder != "" {
+				message = "a project holds no %s"
+			}
 			wrong = append(wrong, rec.at(errors.Wrapf(
 				validate.ErrValidation, message, rec.typ,
 			)))
@@ -524,16 +531,16 @@ func (w *copyWriter) leave(
 	t resource.Type,
 	at []string,
 	name imex.Name,
-) bool {
+) (bool, error) {
 	// A new record of the project names no project, so it cannot keep a link that a
 	// global record has to a record of a project.
 	if name.Project == "" && slices.Contains(carriedTypes, t) {
-		return false
+		return false, nil
 	}
 	w.out.Unmatched = append(w.out.Unmatched, Unmatched{
 		File: rec.file, Path: slices.Concat(rec.entry, at), Type: t, Name: name.Text,
 	})
-	return true
+	return true, nil
 }
 
 // missing returns the records of carried that this Core does not have. A link of a file

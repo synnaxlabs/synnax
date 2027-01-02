@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -222,6 +222,14 @@ class AccountLinked(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
 
 
+class PullFirst(ValidationError):
+    """Raised by a commit of a file that both the Core and Git changed after the last
+    commit of its unit. A pull shows both changes.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.pull_first"
+
+
 class CrossedLinkError(ValidationError):
     """Raised by a write that leaves a link from one project to another, or from a
     global record to a record of a project. Its message names each link.
@@ -260,13 +268,29 @@ class PathError(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.path"
     path: list[str]
     error: Exception
+    prefix: str
+    """The text before the path, such as the name of a file, or an empty string."""
+    others: list[Exception]
+    """The other errors that the Core sent with this one. Each has a line in the
+    message."""
 
-    def __init__(self, path: str | list[str], error: Exception):
+    def __init__(
+        self,
+        path: str | list[str],
+        error: Exception,
+        prefix: str = "",
+        others: list[Exception] | None = None,
+    ):
         if isinstance(path, str):
             path = path.split(".")
         self.path = path
         self.error = error
-        super().__init__(f"{'.'.join(path)}: {error}")
+        self.prefix = prefix
+        self.others = others or []
+        message = f"{'.'.join(path)}: {error}"
+        if prefix:
+            message = f"{prefix}: {message}"
+        super().__init__("\n".join([message, *map(str, self.others)]))
 
 
 def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
@@ -309,9 +333,15 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 decoded_err = registry.decode(ExceptionPayload(**data["error"]))
                 if decoded_err is None:
                     return UnexpectedError(encoded.data)
+                others = [
+                    registry.decode(ExceptionPayload(**o))
+                    for o in data.get("others", [])
+                ]
                 return PathError(
                     data["path"],
                     decoded_err,
+                    prefix=data.get("prefix", ""),
+                    others=[o for o in others if o is not None],
                 )
             except Exception as e:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
@@ -321,6 +351,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return ProviderLinked(encoded.data)
         if encoded.type.startswith(AccountLinked.TYPE):
             return AccountLinked(encoded.data)
+        if encoded.type.startswith(PullFirst.TYPE):
+            return PullFirst(encoded.data)
         if encoded.type.startswith(GlobalLinkError.TYPE):
             return GlobalLinkError(encoded.data)
         if encoded.type.startswith(CrossedLinkError.TYPE):

@@ -1605,36 +1605,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.GitRemote) {
 		return nil, err
 	}
-	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		Ranger:  l.Ranger,
-		Project: l.Project,
-		Commit:  l.Commit,
-		Git:     l.Git,
-		Remote:  l.GitRemote,
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
-		Instrumentation: cfg.Child("git.unit"),
-		DB:              cfg.Distribution.DB,
-		Git:             l.Git,
-		Remote:          l.GitRemote,
-		Commit:          l.Commit,
-		Project:         l.Project,
-		User:            l.User,
-	}); !ok(err, l.GitUnit) {
-		return nil, err
-	}
-	if closer, err := l.Signals.PublishJSON(
-		ctx,
-		signals.JSONPublisherConfig[string]{
-			Observable: l.GitUnit.Observe(),
-			SetName:    unit.SetChannelName,
-		},
-	); !ok(err, closer) {
-		return nil, err
-	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
@@ -2442,6 +2412,42 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+		Project:         l.Project,
+		Resource:        l.Resource,
+		Applier:         l.Applier,
+		User:            l.User,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		Instrumentation: cfg.Child("ranger.configuration"),
+		DB:              cfg.Distribution.DB,
+		Ranger:          l.Ranger,
+		Project:         l.Project,
+		Commit:          l.Commit,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Unit:            l.GitUnit,
+		Task:            l.Task,
+		Status:          l.Status,
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	// Every table that links to channels is open now.
 	if err = policies.Check(cfg.Distribution.DB); err != nil {
 		return nil, err
@@ -2767,6 +2773,24 @@ func certificateDeleter(svc *certificate.Service, db *gorp.DB) impact.Deleter {
 // links of the store say.
 func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
 	return lo.MapValues(map[resource.Type]deleteRecords{
+		resource.TypeCANBus:          deleteThrough(l.CAN.Buses.NewWriter),
+		resource.TypeEtherCATMaster:  deleteThrough(l.EtherCAT.Masters.NewWriter),
+		resource.TypeEtherCATSlave:   deleteThrough(l.EtherCAT.Slaves.NewWriter),
+		resource.TypeHTTPServer:      deleteThrough(l.HTTP.Servers.NewWriter),
+		resource.TypeKafkaCluster:    deleteThrough(l.Kafka.Clusters.NewWriter),
+		resource.TypeLabjackDevice:   deleteThrough(l.LabJack.Devices.NewWriter),
+		resource.TypeLogixController: deleteThrough(l.Logix.Controllers.NewWriter),
+		resource.TypeModbusServer:    deleteThrough(l.Modbus.Servers.NewWriter),
+		resource.TypeMqttBroker:      deleteThrough(l.MQTT.Brokers.NewWriter),
+		resource.TypeNIChassis:       deleteThrough(l.NI.Chassis.NewWriter),
+		resource.TypeNIDevice:        deleteThrough(l.NI.Devices.NewWriter),
+		resource.TypeOPCUAServer:     deleteThrough(l.OPCUA.Servers.NewWriter),
+		resource.TypeRTSPCamera:      deleteThrough(l.RTSP.Cameras.NewWriter),
+		resource.TypeSerialPort:      deleteThrough(l.Serial.Ports.NewWriter),
+		resource.TypeSiftEnvironment: deleteThrough(l.Sift.Environments.NewWriter),
+		resource.TypeTCPServer:       deleteThrough(l.TCP.Servers.NewWriter),
+		resource.TypeUDPSocket:       deleteThrough(l.UDP.Sockets.NewWriter),
+		resource.TypeWebsocketServer: deleteThrough(l.WebSocket.Servers.NewWriter),
 		resource.TypeColor:           deleteThrough(l.Color.NewWriter),
 		resource.TypeEnumeration:     deleteThrough(l.Enumeration.NewWriter),
 		resource.TypeICD:             deleteThrough(l.ICD.NewWriter),

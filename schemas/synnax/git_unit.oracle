@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 
 @go output "core/pkg/service/git/unit"
 @py output "client/py/synnax/git/unit"
@@ -60,4 +61,54 @@ Unit struct {
         is one project, or the Global tier, that has applied a commit, and how far it is
         behind Git.
     """
+}
+
+ChangeKind enum {
+    added   = "added" {
+        @doc value "means that Git does not have the file."
+    }
+    changed = "changed" {
+        @doc value "means that the file in Git holds other values of the records."
+    }
+    removed = "removed" {
+        @doc value "means that the Core has none of the records that the file holds."
+    }
+
+    @doc value "is how a file of the Core differs from Git."
+}
+
+FileChange struct {
+    path     string        {
+        @doc value """
+            is the path of the file in the configuration, such as
+            "projects/rig/logs/events.json".
+        """
+    }
+    kind     ChangeKind    {
+        @doc value "is how the file differs."
+    }
+    records  resource.ID[] {
+        @doc value """
+            are the records that the Core has in the file. A removed file has none.
+        """
+    }
+    conflict bool = false {
+        @doc value """
+            is whether Git also has another change of the file since the last commit of
+            the unit. A commit of the file fails until a pull.
+        """
+    }
+
+    @doc value "is a file that differs from Git because the Core changed its records."
+}
+
+Changes struct {
+    project project.Key? {
+        @doc value "is the project that is the unit. Absent for the Global tier."
+    }
+    files   FileChange[] {
+        @doc value "are the changed files, by path."
+    }
+
+    @doc value "is what the Core changed in one unit and Git does not have."
 }

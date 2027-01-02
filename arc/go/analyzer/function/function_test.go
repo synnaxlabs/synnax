@@ -1778,6 +1778,12 @@ struct tank {
 			[]string{"pt", "limit"},
 		),
 		Entry(
+			"the fields of the function that a format string passes the struct to",
+			"func g(t tank) f32 {\n    return t.limit\n}\n"+
+				"func f(t tank) str {\n    return f\"{g(t)}\"\n}",
+			[]string{"limit"},
+		),
+		Entry(
 			"the fields of a function two calls away",
 			"func h(t tank) f32 {\n    return t.limit\n}\n"+
 				"func g(t tank) f32 {\n    return h(t)\n}\n"+
