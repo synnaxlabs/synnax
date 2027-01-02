@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type rack, type task } from "@synnaxlabs/client";
+import { channel, type rack, resource, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import type { Tree } from "@/platform/tree";
@@ -60,15 +60,20 @@ export interface RackMenuItemsProps {
   rackKey: rack.Key;
 }
 
+/** The devices that an item of a device menu acts on, in a tree or in a select. */
+export interface SelectionProps {
+  selection: Pick<Tree.ContextMenuProps["selection"], "ids">;
+}
+
 /** Props of an integration's device context menu items. */
-export interface ContextMenuItemsProps extends Tree.ContextMenuProps {
+export interface ContextMenuItemsProps extends SelectionProps {
   /** Opens the configure or connect form of a device. */
   onConfigure: (deviceKey: string) => void;
 }
 
 const IDENTIFIER_MESSAGE = "Identifier must be between 2-12 characters";
 
-export const nameZ = z.string().min(1, "Name is required");
+export const nameZ = resource.nameZ.min(1, "Name is required");
 
 export const identifierZ = z
   .string()
@@ -89,14 +94,6 @@ export const channelPrefix = ({
   if (typeof identifier !== "string" || identifier === "") return null;
   return channel.escapeInvalidName(identifier);
 };
-
-export const commandStatePairZ = z.object({
-  command: channel.keyZ,
-  state: channel.keyZ,
-});
-
-export type CommandStatePair = z.infer<typeof commandStatePairZ>;
-export const ZERO_COMMAND_STATE_PAIR: CommandStatePair = { command: 0, state: 0 };
 
 /**
  * @returns the first idea that gives no taken channel name prefix. A taken idea takes

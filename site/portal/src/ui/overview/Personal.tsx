@@ -72,11 +72,11 @@ interface StepProps {
 
 const Step = ({ step, title, description, action }: StepProps): ReactElement => (
   <Flex.Box x align="center" gap="large" wrap className="portal-step">
-    <Text.Text level="h5" color={10} className="portal-step__number">
+    <Text.Text level="h5" el="p" color={10} className="portal-step__number">
       {step}
     </Text.Text>
     <Flex.Box y gap="tiny" className="portal-step__text">
-      <Text.Text level="h5" weight={500} color={11}>
+      <Text.Text level="h5" el="h3" weight={500} color={11}>
         {title}
       </Text.Text>
       <Text.Text level="p" color={9}>
@@ -139,7 +139,7 @@ const Recent = ({ machines, devices, now }: RecentProps): ReactElement => {
             <Text.Text level="p" color={9}>
               {clock.date(a.lastSeen)}
             </Text.Text>
-            <Flex.Box justify="end">
+            <Flex.Box justify="end" className="portal-list__actions">
               <Devices.LogoutDialog activation={a} />
             </Flex.Box>
           </Row>

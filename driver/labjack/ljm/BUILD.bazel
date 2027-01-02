@@ -25,15 +25,12 @@ cc_library(
     ],
 )
 
+# LabJack wrote LabJackM.h. It is an exact copy from LJM 1.2304, under the MIT license in
+# LICENSE.
 cc_library(
     name = "ljm_official",
     srcs = [],
-    hdrs = [
-        "LJM_StreamUtilities.h",
-        "LJM_Utilities.h",
-        "LabJackM.h",
-        "LabJackMModbusMap.h",
-    ],
+    hdrs = ["LabJackM.h"],
     # Vendor SDK headers follow the vendor's conventions.
     tags = ["no-clang-tidy"],
 )

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
@@ -35,7 +36,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
@@ -119,7 +119,15 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			sch := schematic.Schematic{
 				Name:    "Schematic",
 				Project: &proj.Key,
-				Nodes:   []schematic.Node{readoutNode(key)},
+				Nodes: []schematic.Node{readoutNode(key), {
+					Key: "button",
+					Config: defaults.Fill(schematic.NodeConfig{
+						Variant: schematic.ButtonNodeConfig{
+							CommandChannel: key,
+							StateChannel:   key,
+						},
+					}),
+				}},
 			}
 			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
@@ -127,13 +135,21 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			tbl := defaults.Fill(table.Table{
 				Name:    "Table",
 				Project: &proj.Key,
-				Columns: []table.Column{{Key: "c0", Size: 80}},
+				Columns: []table.Column{{Key: "c0", Size: 80}, {Key: "c1", Size: 80}},
 				Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 					Key: "cell",
 					Config: defaults.Fill(table.CellConfig{
 						Variant: table.ReadoutCellConfig{
 							Channel:   key,
 							Sparkline: table.Sparkline{Channels: []channel.Key{key}},
+						},
+					}),
+				}, {
+					Key: "button",
+					Config: defaults.Fill(table.CellConfig{
+						Variant: table.ButtonCellConfig{
+							CommandChannel: key,
+							StateChannel:   key,
 						},
 					}),
 				}}}},
@@ -246,9 +262,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 	})
 
 	It("Should name the channel by its path in every member", func(ctx SpecContext) {
-		files := MustSucceed(
-			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
+		files := Contents(MustSucceed(l.Bundle.Export(ctx, db, proj.Key, readAll)))
 		linked := 0
 		for p, data := range files {
 			var body map[string]any
@@ -268,9 +282,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 	It("Should bind the channel of every member again on import", func(
 		ctx SpecContext,
 	) {
-		files := MustSucceed(
-			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
+		files := Contents(MustSucceed(l.Bundle.Export(ctx, db, proj.Key, readAll)))
 		b := MustSucceed(l.Bundle.Decode(ctx, files, "Paths.zip", readAll, nil))
 		b.RenameIfTaken = true
 		tx := DeferClose(db.OpenTx())
@@ -285,6 +297,10 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		value, ok := sch.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.Channel).To(Equal(key))
+		button, ok := sch.Nodes[1].Config.Variant.(schematic.ButtonNodeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(button.CommandChannel).To(Equal(key))
+		Expect(button.StateChannel).To(Equal(key))
 
 		var tbls []table.Table
 		Expect(l.Table.NewRetrieve().Entries(&tbls).Exec(ctx, tx)).To(Succeed())
@@ -295,6 +311,10 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		Expect(ok).To(BeTrue())
 		Expect(cell.Channel).To(Equal(key))
 		Expect(cell.Sparkline.Channels).To(Equal([]channel.Key{key}))
+		press, ok := tbl.Rows[0].Cells[1].Config.Variant.(table.ButtonCellConfig)
+		Expect(ok).To(BeTrue())
+		Expect(press.CommandChannel).To(Equal(key))
+		Expect(press.StateChannel).To(Equal(key))
 
 		var lps []lineplot.LinePlot
 		Expect(l.LinePlot.NewRetrieve().Entries(&lps).Exec(ctx, tx)).To(Succeed())

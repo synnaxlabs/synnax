@@ -10,6 +10,7 @@
 package gorp_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
@@ -58,6 +60,14 @@ type refDeviceName struct{ Key string }
 
 func (d refDeviceName) GorpKey() string      { return d.Key }
 func (refDeviceName) CustomTypeName() string { return types.Name[*refDevice]() }
+
+// refDeviceNote is an entry of another table that shares its keys with refDevice.
+type refDeviceNote struct {
+	Key  string
+	Note string
+}
+
+func (d refDeviceNote) GorpKey() string { return d.Key }
 
 type refOwner struct {
 	Table string
@@ -362,6 +372,51 @@ var _ = Describe("Reference", func() {
 				MatchError(ContainSubstring("rack: rack 1 does not exist")),
 			))
 		})
+
+		It("Should look up a target that an entry holds many times once",
+			func(ctx SpecContext) {
+				gets := 0
+				store := memkv.NewHooked(pebblekv.Config{OnGet: func(k []byte) error {
+					if bytes.Contains(k, []byte("shared-label")) {
+						gets++
+					}
+					return nil
+				}})
+				db := DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
+				StartRun(db.Run)
+				labels := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[string, *refLabel]{DB: db, Name: "label"},
+				))
+				devices := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[string, *refDevice]{
+						DB:   db,
+						Name: "device",
+						References: []gorp.Reference[string, *refDevice]{
+							gorp.NewKeyReference(
+								gorp.KeyReferenceConfig[string, *refDevice, string]{
+									Name:     "labels",
+									Table:    "label",
+									OnDelete: gorp.Restrict,
+									Kind:     gorp.Use,
+									Targets:  func(d *refDevice) []string { return d.Labels },
+								},
+							),
+						},
+					},
+				))
+				Expect(labels.NewCreate().
+					Entry(&refLabel{Key: "shared-label"}).
+					Exec(ctx, db)).To(Succeed())
+				gets = 0
+				Expect(devices.NewCreate().Entry(&refDevice{
+					Key:    "d1",
+					Labels: slices.Repeat([]string{"shared-label"}, 50),
+				}).Exec(ctx, db)).To(Succeed())
+				Expect(gets).To(Equal(1))
+			},
+		)
 
 		It("Should accept a reference to an existing entry", func(ctx SpecContext) {
 			createRack(ctx, 1)
@@ -1107,6 +1162,59 @@ var _ = Describe("Reference", func() {
 			},
 		)
 
+		It(
+			"Should match no entry that a concurrent write moved off the target",
+			func(ctx SpecContext) {
+				done := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(done)
+					for i := range 2000 {
+						Expect(createDevice(
+							ctx,
+							&refDevice{Key: "a", Rack: uint32(1 + i%2)},
+						)).To(Succeed())
+					}
+				}()
+				matched := set.New[uint32]()
+				for writing := true; writing; {
+					select {
+					case <-done:
+						writing = false
+					default:
+					}
+					var res []*refDeviceRack
+					Expect(gorp.NewRetrieve[string, *refDeviceRack]().
+						Where(deviceRef.rack.FilterAs[*refDeviceRack](2)).
+						Entries(&res).
+						Exec(ctx, db)).To(Succeed())
+					for _, d := range res {
+						matched.Add(d.Rack)
+					}
+				}
+				Expect(matched).To(Equal(set.New[uint32](2)))
+			},
+		)
+
+		It(
+			"Should find the entries of another table whose key holds a target",
+			func(ctx SpecContext) {
+				Expect(gorp.NewCreate[string, *refDeviceNote]().
+					Entries(&[]*refDeviceNote{
+						{Key: "a", Note: "x"},
+						{Key: "b", Note: "y"},
+						{Key: "c", Note: "z"},
+					}).
+					Exec(ctx, db)).To(Succeed())
+				var res []*refDeviceNote
+				Expect(gorp.NewRetrieve[string, *refDeviceNote]().
+					Where(deviceRef.rack.FilterAs[*refDeviceNote](2)).
+					Entries(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res).To(Equal([]*refDeviceNote{{Key: "b", Note: "y"}}))
+			},
+		)
+
 		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			Expect(devices.NewCreate().
@@ -1315,6 +1423,50 @@ var _ = Describe("Reference", func() {
 				Expect(racks.Uses(ctx, db, 1)).To(BeEmpty())
 			},
 		)
+	})
+
+	Describe("DB.Uses", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should list the records that use a target", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			createLabels(ctx, "l1", "l2")
+			Expect(createDevice(ctx, &refDevice{
+				Key:    "a",
+				Rack:   1,
+				Labels: []string{"l1"},
+			})).To(Succeed())
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "label", Key: "l1"})).
+				To(Equal([]gorp.Target{{Table: "device", Key: "a"}}))
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "label", Key: "l2"})).
+				To(BeEmpty())
+		})
+
+		It("Should leave out the records placed in the target", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			Expect(createDevice(ctx, &refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "rack", Key: "1"})).
+				To(BeEmpty())
+		})
+
+		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			createLabels(ctx, "l1")
+			tx := DeferClose(db.OpenTx())
+			Expect(devices.NewCreate().
+				Entry(&refDevice{Key: "a", Rack: 1, Labels: []string{"l1"}}).
+				Exec(ctx, tx)).To(Succeed())
+			label := gorp.Target{Table: "label", Key: "l1"}
+			Expect(db.Uses(ctx, tx, label)).
+				To(Equal([]gorp.Target{{Table: "device", Key: "a"}}))
+			Expect(db.Uses(ctx, db, label)).To(BeEmpty())
+		})
+
+		It("Should return none for a table that no reference points at", func(
+			ctx SpecContext,
+		) {
+			Expect(db.Uses(ctx, db, gorp.Target{Table: "none", Key: "a"})).To(BeEmpty())
+		})
 	})
 
 	Describe("PlacedIn", func() {
@@ -2856,6 +3008,7 @@ var _ = Describe("Reference migrations", func() {
 var _ = Describe("DropDangling", func() {
 	var (
 		db   *gorp.DB
+		gets int
 		refs = func(
 			rack func(d *refDevice) []gorp.Target,
 			rackDetach func(d *refDevice, t gorp.Target),
@@ -2910,7 +3063,11 @@ var _ = Describe("DropDangling", func() {
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		store := memkv.NewHooked(pebblekv.Config{OnGet: func([]byte) error {
+			gets++
+			return nil
+		}})
+		db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
 			DB:   db,
@@ -2944,6 +3101,77 @@ var _ = Describe("DropDangling", func() {
 			Expect(devices.DropDangling(ctx, db, d)).To(BeFalse())
 			Expect(d).To(Equal(&refDevice{Key: "d", Rack: 1, Labels: []string{"a"}}))
 		})
+
+		DescribeTable(
+			"Should look up each different target once",
+			func(ctx SpecContext, d, expected *refDevice, dropped bool, lookups int) {
+				devices := open(ctx, refs(rackTarget, clearRack))
+				tx := DeferClose(db.OpenTx())
+				gets = 0
+				Expect(devices.DropDangling(ctx, tx, d)).To(Equal(dropped))
+				Expect(gets).To(Equal(lookups))
+				Expect(d).To(Equal(expected))
+			},
+			Entry("held many times",
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"a"}, 50)},
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"a"}, 50)},
+				false, 1,
+			),
+			Entry("missing and held many times",
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"b", "a"}, 50)},
+				&refDevice{Key: "d", Labels: slices.Repeat([]string{"a"}, 50)},
+				true, 2,
+			),
+			Entry("with the key of a target in another table",
+				&refDevice{Key: "d", Rack: 1, Labels: []string{"1", "1"}},
+				&refDevice{Key: "d", Rack: 1, Labels: []string{}},
+				true, 2,
+			),
+			Entry("with no target",
+				&refDevice{Key: "d", Labels: []string{}},
+				&refDevice{Key: "d", Labels: []string{}},
+				false, 0,
+			),
+		)
+
+		It(
+			"Should keep a deleted target of a weak reference and drop it from another",
+			func(ctx SpecContext) {
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refIssuer]{
+					DB:     db,
+					Name:   "issuer",
+					Issued: func(k uint32) bool { return k == 1 },
+				}))
+				issuer := func(*refDevice) []gorp.Target {
+					return []gorp.Target{gorp.NewTarget("issuer", uint32(1))}
+				}
+				devices := open(ctx, []gorp.Reference[string, *refDevice]{
+					gorp.NewTargetReference(
+						gorp.TargetReferenceConfig[string, *refDevice]{
+							Name:     "rack",
+							Tables:   []string{"issuer"},
+							OnDelete: gorp.Weak,
+							Kind:     gorp.Use,
+							Targets:  issuer,
+							Detach:   clearRack,
+						},
+					),
+					gorp.NewTargetReference(
+						gorp.TargetReferenceConfig[string, *refDevice]{
+							Name:     "parent",
+							Tables:   []string{"issuer"},
+							OnDelete: gorp.Detach,
+							Kind:     gorp.Use,
+							Targets:  issuer,
+							Detach:   func(d *refDevice, _ gorp.Target) { d.Parent = "" },
+						},
+					),
+				})
+				d := &refDevice{Key: "d", Rack: 1, Parent: "1"}
+				Expect(devices.DropDangling(ctx, db, d)).To(BeTrue())
+				Expect(d).To(Equal(&refDevice{Key: "d", Rack: 1}))
+			},
+		)
 
 		It("Should drop a target whose key is not in text form", func(ctx SpecContext) {
 			nonCanonical := func(*refDevice) []gorp.Target {

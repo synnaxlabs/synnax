@@ -33,6 +33,13 @@ export const plural = (resourceName: string): string => {
   return pluralize.plural(resourceName);
 };
 
+/**
+ * @returns the accessible name of the dialog of a selection. It differs from the name
+ * of the trigger, so each names one element.
+ */
+export const dialogLabel = (triggerLabel: string): string =>
+  `Options for ${triggerLabel}`;
+
 /** @returns what the search field of a selection reads. */
 export const searchPlaceholder = (resourceName: string): string =>
   `Search ${plural(resourceName)}...`;

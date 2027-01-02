@@ -25,7 +25,10 @@ cc_library(
 cc_test(
     name = "lib_test",
     size = "small",
-    srcs = ["lazy_test.cpp"],
+    srcs = [
+        "lazy_test.cpp",
+        "lib_test.cpp",
+    ],
     deps = [
         "//x/cpp/lib",
         "//x/cpp/testutil",

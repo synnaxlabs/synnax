@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,21 +10,24 @@
 import { channel, impact } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
-import { DataType, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Copy } from "@/feature/channel/Copy";
 import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Framer } from "@/platform/framer";
 import { Impact } from "@/platform/impact";
+import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
+import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
-export type MenuItemKey = "open" | "openCalculated" | "plot";
+export type MenuItemKey = "open" | "plot" | "rename";
 
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
@@ -33,20 +36,19 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];
-  /** Edits the name of the channel. Without it, Rename is absent. */
+  /** Edits the name of the channel in place, in a surface with its own edit. */
   onRename?: (record: channel.Channel) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
+  /** Edits the name the menu opened over. Without either, Rename opens a dialog. */
+  editName?: Menu.EditName;
+  /** Downloads channels to a file of the name. Without it, the download form opens. */
+  onDownload?: PChannel.MenuProps["onDownload"];
+  /** Called once a delete of the saved data is done. */
+  onDataDeleted?: () => void;
+  /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
   extraMenuItems?: ReactNode;
 }
-
-/** What the download starts from. The user sets the times in its dialog. */
-const DOWNLOAD_SPAN = TimeSpan.HOUR;
-
-/** @returns whether a file can hold the samples of the channel. */
-const isDownloadable = ({ virtual, calculated, dataType }: channel.Channel): boolean =>
-  (!virtual || calculated) && !dataType.equals(DataType.VIDEO);
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
 
@@ -56,6 +58,9 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
+  editName,
+  onDownload,
+  onDataDeleted,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -70,32 +75,49 @@ export const ContextMenu = ({
   const ids = channel.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
-  const { rename } = Tree.useMenuCommands();
-  const openCalculated = Channel.useCalculatedModal();
+  const { rename: renameCommand } = Tree.useMenuCommands();
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
-  const openDelete = Impact.useDialog();
+  const plan = Impact.useDialog();
+  const rename = Modals.useEditName("Channel", editName);
+  const handleError = Status.useErrorHandler();
+  const handleRename = (ch: channel.Channel) => {
+    if (onRename != null) return onRename(ch);
+    handleError(
+      () =>
+        rename(ch.name, async (name) => {
+          const change = impact.renameChannel(ch.key, name);
+          return (await plan({ change, names: [ch.name] })) != null;
+        }),
+      `Failed to rename ${ch.name}`,
+    );
+  };
   const openDownload = Framer.useDownloadModal();
-  // A click on empty space, or channels that still load, leave nothing to act on.
+  // A click on empty space, or channels that still load or are deleted, leave only the
+  // items of the surface.
   if (channels.length === 0)
     return (
       <Base.Menu>
+        {primaryMenuItems}
+        <Menu.Divider />
         <Base.ReloadConsoleItem />
       </Base.Menu>
     );
   const single = channels.length === 1 ? channels[0] : null;
   // The Core keeps its own channels in place.
   const movable = channels.filter(({ builtin }) => !builtin);
-  const downloadable = channels.filter(isDownloadable);
+  const downloadable = channels.filter(Framer.isDownloadable);
   const stored = channels.filter(({ virtual }) => !virtual);
-  const handleDownload = (): void => {
-    const now = TimeStamp.now();
-    openDownload({
-      timeRanges: [new TimeRange(now.sub(DOWNLOAD_SPAN), now)],
+  const handleDownload = () => {
+    const download = {
       channels: downloadable.map(({ key }) => key),
-      name: single?.name ?? `${downloadable.length} channels`,
-      icon: <Icon.Channel />,
-    });
+      name:
+        downloadable.length === 1
+          ? downloadable[0].name
+          : `${downloadable.length} channels`,
+    };
+    if (onDownload != null) return onDownload(download);
+    openDownload({ ...download, icon: <Icon.Channel /> });
   };
   return (
     <Base.Menu>
@@ -118,21 +140,15 @@ export const ContextMenu = ({
       <Menu.Divider />
       {canUpdate && (
         <>
-          {single != null &&
-            channel.isCalculationReadable(single.payload) &&
-            !replacedItems.includes("openCalculated") && (
-              <Menu.Item
-                itemKey="openCalculated"
-                onClick={() => openCalculated({ channelKey: single.key })}
-              >
-                <Icon.Edit />
-                Edit calculation
-              </Menu.Item>
-            )}
-          {single != null && onRename != null && !single.builtin && (
-            <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          {single != null && !single.builtin && !replacedItems.includes("rename") && (
+            <Base.RenameItem
+              onClick={() => handleRename(single)}
+              shortcut={renameCommand}
+            />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
+          <Impact.MoveToTierItem ids={ids} />
+          <Device.ChangeSourceMenuItem keys={keys} />
           {editMenuItems}
         </>
       )}
@@ -144,15 +160,24 @@ export const ContextMenu = ({
           Download data
         </Menu.Item>
       )}
+      {single != null && stored.length > 0 && (
+        <Retention.RuleMenuItem
+          id={channel.resourceID(single.key)}
+          name={single.name}
+        />
+      )}
       {stored.length > 0 && (
-        <Framer.DeleteDataMenuItem channels={stored.map(({ key }) => key)} />
+        <Framer.DeleteDataMenuItem
+          channels={stored.map(({ key }) => key)}
+          onDeleted={onDataDeleted}
+        />
       )}
       {extraMenuItems}
       <Menu.Divider />
       {canDelete && (
         <Base.DeleteItem
           onClick={() =>
-            void openDelete({
+            void plan({
               change: impact.deleteChannels(keys),
               names: channels.map((ch) => ch.name),
             })

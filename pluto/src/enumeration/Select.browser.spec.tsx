@@ -25,6 +25,7 @@ import { page } from "vitest/browser";
 
 import { Access } from "@/access";
 import { Enumeration } from "@/enumeration";
+import { Project } from "@/project";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -83,6 +84,37 @@ describe("Enumeration select", () => {
     fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
     expect(await c.findByText(b.name)).toBeTruthy();
     expect(c.queryByText(a.name)).toBeNull();
+  });
+
+  it("should leave out the enumerations of other projects in a document", async () => {
+    const [own, other] = await client.projects.create([
+      { name: id.create() },
+      { name: id.create() },
+    ]);
+    const [mine, foreign] = await client.enumerations.create([
+      { name: `${id.create()} mine`, entries: [], project: own.key },
+      { name: `${id.create()} foreign`, entries: [], project: other.key },
+    ]);
+    created.push(mine, foreign);
+    const [b, a] = created;
+    const c = render(
+      <Project.DocumentProvider value={own.key}>
+        <Enumeration.SelectSingle
+          value={undefined}
+          onChange={vi.fn()}
+          query={query()}
+          filter={(e) => e.key !== a.key}
+          virtual={false}
+        />
+      </Project.DocumentProvider>,
+      { wrapper },
+    );
+    fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
+    await waitFor(() =>
+      expect(c.getAllByRole("option").map((o) => o.textContent)).toHaveLength(2),
+    );
+    expect(c.getByText(b.name)).toBeTruthy();
+    expect(c.getByText(mine.name)).toBeTruthy();
   });
 
   it("should show the named entries of an enumeration in its option", async () => {

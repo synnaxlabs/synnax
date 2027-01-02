@@ -18,6 +18,7 @@ import { Command } from "@/platform/command";
 const CreateCommand = Command.create({
   key: "icd_create",
   name: "Create ICD",
+  aliases: ["new", "packet", "protocol"],
   icon: <ICD.CreateIcon />,
   useVisible: () => Access.useCreateGranted(icd.TYPE_RESOURCE_ID),
   useOnSelect: useCreate,
@@ -33,6 +34,7 @@ const useImportVisible = (): boolean => {
 const ImportCommand = Command.create({
   key: "icd_import",
   name: "Import ICD",
+  aliases: ["upload", "packet", "protocol"],
   icon: <Icon.Import />,
   useVisible: useImportVisible,
   useOnSelect: useImportNew,

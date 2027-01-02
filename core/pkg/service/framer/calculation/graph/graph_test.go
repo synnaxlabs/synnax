@@ -160,9 +160,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "circ1",
 				DataType:   telem.Int64T,
@@ -312,9 +310,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calculations := make([]calctestutil.Calculation, 8)
 				for i := range calculations {
 					calculations[i] = calctestutil.Calculation{
@@ -349,9 +345,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
 						Name:       "calc_nested_order_a",
@@ -413,9 +407,7 @@ var _ = Describe("Graph", func() {
 			base = channel.Channel{
 				Name: name + "_base", DataType: telem.Int64T, Virtual: true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{Name: name + "_inner", Expression: "return " + name + "_base + 1"},
 				{Name: name + "_outer", Expression: "return " + name + "_inner * 2"},
@@ -490,9 +482,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{Name: "exam_cycle_1", Expression: "return exam_cycle_base"},
 					{Name: "exam_cycle_2", Expression: "return exam_cycle_1"},
@@ -844,9 +834,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
 					Name:       "contains_calc_a",
@@ -871,9 +859,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "contains_removed_calc",
 				DataType:   telem.Int64T,
@@ -1070,9 +1056,7 @@ var _ = Describe("Graph", func() {
 				base := channel.Channel{
 					Name: "read_base", DataType: telem.Int64T, Virtual: true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
 						Name:       "read_root",
@@ -1414,9 +1398,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &raw)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &raw)
 			low := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "swap_low",
 				Expression: "return swap_raw * 2.0",
@@ -1443,9 +1425,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &raw)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &raw)
 			low := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "via_low",
 				Expression: "return via_raw * 2.0",
@@ -1543,9 +1523,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "cascade_calc1",
@@ -1656,9 +1634,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "chain3_c1",
@@ -1698,9 +1674,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				left := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "diamond_left",
@@ -1763,9 +1737,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 				parent := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "rollback_parent",
 					DataType:   telem.Float64T,
@@ -1807,9 +1779,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "lone_calc",
 					DataType:   telem.Float64T,
@@ -1847,9 +1817,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 				deps := make([]channel.Channel, 2)
 				for i, calc := range []calctestutil.Calculation{
 					{
@@ -1889,9 +1857,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &raw)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 			calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "nocascade_c1",
@@ -1922,9 +1888,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "rb_c1",

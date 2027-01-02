@@ -22,7 +22,7 @@
         min-width: 0;
     }
 
-    & > * + * {
+    & > :where(:not(:first-child)) {
         border-left: var(--pluto-border-width) solid var(--pluto-gray-l6);
     }
 

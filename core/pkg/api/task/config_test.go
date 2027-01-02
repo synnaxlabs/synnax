@@ -17,16 +17,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
+	taskprovision "github.com/synnaxlabs/synnax/pkg/service/task/provision"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apitask.ServiceConfig {
 		return apitask.ServiceConfig{
-			DB:      &gorp.DB{},
-			Task:    &task.Service{},
-			Status:  &status.Service{},
-			RBAC:    &rbac.Service{},
-			Stopper: &task.Stopper{},
+			DB:        &gorp.DB{},
+			Task:      &task.Service{},
+			Status:    &status.Service{},
+			RBAC:      &rbac.Service{},
+			Stopper:   &task.Stopper{},
+			Provision: &taskprovision.Service{},
+			Move:      &move.Service{},
 		}
 	}
 
@@ -67,6 +71,16 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apitask.ServiceConfig) { c.Stopper = nil },
 				"stopper: must be non-nil",
 			),
+			Entry(
+				"provision",
+				func(c *apitask.ServiceConfig) { c.Provision = nil },
+				"provision: must be non-nil",
+			),
+			Entry(
+				"move",
+				func(c *apitask.ServiceConfig) { c.Move = nil },
+				"move: must be non-nil",
+			),
 		)
 	})
 
@@ -79,6 +93,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Stopper).To(BeIdenticalTo(cfg.Stopper))
+			Expect(merged.Move).To(BeIdenticalTo(cfg.Move))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -89,6 +104,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Stopper).To(BeIdenticalTo(cfg.Stopper))
+			Expect(merged.Move).To(BeIdenticalTo(cfg.Move))
 		})
 	})
 })

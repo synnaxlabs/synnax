@@ -14,6 +14,6 @@
 
 set -euo pipefail
 
-VERSION=23.1.4
+VERSION=23.1.8
 
 uv tool install --force "clang-format==$VERSION"

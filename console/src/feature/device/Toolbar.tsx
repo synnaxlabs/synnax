@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, type Synnax } from "@synnaxlabs/client";
+import type { rack, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { useSearch } from "@/feature/device/search";
+import { Channel } from "@/platform/channel";
 import { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
@@ -36,7 +37,7 @@ const listTreeRoot = (client: Synnax): Tree.Source[] => [
 const Content = (): ReactElement => {
   const openConnect = useConnectModal();
   const canCreate = Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
-  const canCreateRack = Access.useCreateGranted(rack.TYPE_RESOURCE_ID);
+  const canCreateRack = Rack.useCreateGranted();
   const openCreateRack = Rack.useCreateModal();
   const search = useSearch(Device.SCOPE_RESOURCE_ID);
   return (
@@ -71,18 +72,21 @@ const Content = (): ReactElement => {
         )}
       </Toolbar.Header>
       <Toolbar.Body>
-        <Tree.Tree
-          root={Device.SCOPE_RESOURCE_ID}
-          listRoot={listTreeRoot}
-          emptyContent={
-            <Empty.Action
-              message="No devices"
-              action={canCreate ? "Connect device" : undefined}
-              onClick={() => openConnect()}
-            />
-          }
-          search={search}
-        />
+        {/* A toolbar that closes unmounts its content. */}
+        <Channel.Values visible>
+          <Tree.Tree
+            root={Device.SCOPE_RESOURCE_ID}
+            listRoot={listTreeRoot}
+            emptyContent={
+              <Empty.Action
+                message="No devices"
+                action={canCreate ? "Connect device" : undefined}
+                onClick={() => openConnect()}
+              />
+            }
+            search={search}
+          />
+        </Channel.Values>
       </Toolbar.Body>
     </Toolbar.Content>
   );
@@ -96,6 +100,6 @@ export const TOOLBAR: Nav.Toolbar = {
   name: "devices",
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
-  keys: ["D"],
+  keys: ["Alt+D"],
   useVisible: () => Access.useRetrieveGranted(Device.SCOPE_RESOURCE_ID),
 };

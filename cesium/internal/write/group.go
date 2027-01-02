@@ -24,6 +24,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/read"
@@ -72,6 +73,9 @@ type groupWriter struct {
 	// frame.
 	stamps *placer
 	plan   stampPlan
+	// position is the position of w in the groups of a Writer that is not adaptive, and
+	// seen the count in Writer.writes of its last Write with a series of w.
+	position, seen int
 	// adapt is the state of an adaptive group, and nil for every other group.
 	adapt *adaptive
 	// wanted holds the keys of the running Write that w does not claim and that its
@@ -190,6 +194,7 @@ type groupRecord struct {
 type groupKey struct {
 	ch   channel.Channel
 	code telem.DataTypeCode
+	unit uint16
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
@@ -213,6 +218,15 @@ type groupKey struct {
 	// can be open. When split is not zero, the ones from it on go to the next segment.
 	ranges []keyRange
 	split  int
+}
+
+// stateKey returns the key, the data type, and the unit of lk for a state writer.
+func (lk *groupKey) stateKey() state.WriterKey {
+	return state.WriterKey{
+		Key:      lk.ch.Key,
+		DataType: uint8(lk.code),
+		Unit:     lk.unit,
+	}
 }
 
 // keyRange is a range of uncommitted samples of one key with consecutive alignments.
@@ -441,9 +455,12 @@ func readChannels(
 			code:   telem.CodeOf(ch.DataType),
 			newDir: !e.State.HasSegments(key),
 		}
+		if !ch.IsIndex {
+			lk.unit = cfg.Units[key]
+		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
-		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
+		keys = append(keys, lk.stateKey())
 	}
 	if _, ok := w.byKey[w.clock]; !ok && !picked {
 		w.placeOnClock(cfg.Start, source)
@@ -588,7 +605,7 @@ func clocksOfOthers(e *store.Engine, groups []Group) (set.Set[channel.Key], erro
 			var err error
 			// A large part gives the clocks of all its keys, so only the records of
 			// this key can confirm one.
-			parted, err = read.PartClocks(e, ch)
+			parted, err = read.PartClocks(e, ch, telem.TimeRange{})
 			if err == nil && slices.ContainsFunc(parted, named) {
 				parted, err = read.PartClocks(e, ch, telem.TimeRangeMax)
 			}
@@ -626,7 +643,7 @@ func (w *groupWriter) openState(ctx context.Context, cfg state.WriterConfig) err
 	}
 	st, err := w.e.State.OpenWriter(ctx, cfg)
 	if err != nil {
-		return err
+		return w.stateError(err)
 	}
 	w.st = st
 	if err = w.takeOver(w.keys, cfg.Start); err != nil {
@@ -835,7 +852,8 @@ func (w *groupWriter) claimRoom(ctx context.Context) error {
 	}
 	room, err := w.st.ClaimFor(ctx, first, last)
 	if taken, ok := errors.AsType[state.TakenError](err); ok {
-		return newLate(w.named(), first, taken.Last, w.timeError(err))
+		err = w.stateError(channel.Wrap(taken.Key, err))
+		return newLate(w.named(), first, taken.Last, err)
 	} else if err != nil {
 		return err
 	}
@@ -918,7 +936,7 @@ func (w *groupWriter) writeKeys(
 			w.putBack()
 			return fr, false, err
 		}
-		s.Alignment, s.TimeRange = alignment, tr
+		s.Alignment, s.TimeRange, s.Unit = alignment, tr, lk.unit
 		fr.SetRawSeriesAt(i, s)
 	}
 	if w.samples == 0 {
@@ -1141,6 +1159,17 @@ func (w *groupWriter) timed() channel.Key {
 // a channel that they time.
 func (w *groupWriter) timeError(err error) error { return channel.Wrap(w.timed(), err) }
 
+// stateError returns err, an error of the state, with the name of a channel that the
+// clock of w times where err names the clock. A refusal by another writer keeps the
+// key, since the caller of w takes that key over.
+func (w *groupWriter) stateError(err error) error {
+	named, ok := errors.AsType[channel.Error](err)
+	if !ok || named.Key != w.clock || errors.Is(err, claim.ErrHeld) {
+		return err
+	}
+	return w.timeError(named.Err)
+}
+
 // subject returns the channel that an error of the series of key names, and the word
 // for what the series holds.
 func (w *groupWriter) subject(key channel.Key) (channel.Key, string) {
@@ -1320,6 +1349,7 @@ func (w *groupWriter) createSegment(lk *groupKey) error {
 		Clock:    w.clock,
 		Version:  cfg.Version,
 		DataType: uint8(lk.code),
+		Unit:     lk.unit,
 	})
 	lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	// The log must not name the file before its directory entry is durable, also
@@ -1566,7 +1596,7 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 	}
 	backfills, err := w.st.Commit(w.withheld, w.commits...)
 	if err != nil {
-		return err
+		return w.stateError(err)
 	}
 	for _, b := range backfills {
 		c := w.commits[b.Commit]
@@ -1582,6 +1612,7 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 		w.history(ctx, store.HistoryChange{
 			Key:       b.Key,
 			TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+			Kind:      store.HistoryAdded,
 		})
 	}
 	for _, c := range w.commits {
@@ -2262,7 +2293,11 @@ func (w *groupWriter) reportTaken(
 	lost bool,
 ) {
 	for _, t := range taken {
-		w.history(ctx, store.HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
+		w.history(ctx, store.HistoryChange{
+			Key:       t.Key,
+			TimeRange: t.TimeRange,
+			Kind:      store.HistoryLost,
+		})
 	}
 	if !lost || len(taken) == 0 {
 		return

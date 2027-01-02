@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -146,6 +147,15 @@ func named(c Change) []resource.ID {
 			ids = append(ids, group.ResourceID(*v.Parent))
 		}
 		return ids
+	case MoveToTierChange:
+		ids := slices.Concat(
+			channel.ResourceIDsFromKeys(v.Channels),
+			group.ResourceIDs(v.Groups),
+		)
+		if v.Project != nil {
+			ids = append(ids, project.ResourceID(*v.Project))
+		}
+		return ids
 	}
 	return nil
 }
@@ -177,6 +187,8 @@ func respond(c Change, plan impact.Plan) Response {
 		return Response{Variant: RenameGroupResponse{Plan: plan}}
 	case MoveGroupsChange:
 		return Response{Variant: MoveGroupsResponse{Plan: plan}}
+	case MoveToTierChange:
+		return Response{Variant: MoveToTierResponse{Plan: plan}}
 	}
 	return Response{Variant: DeleteResponse{Plan: plan}}
 }
@@ -205,7 +217,7 @@ func parsePicks(
 	if len(unparsed) > 0 {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is not a record",
+			"%q is not a record",
 			slices.Min(unparsed),
 		)
 	}
@@ -612,6 +624,8 @@ func (s *Service) editOf(c Change) (tree.Edit, bool) {
 		return s.cfg.Tree.RenameGroup(v.Group, v.Name), true
 	case MoveGroupsChange:
 		return s.cfg.Tree.MoveGroups(v.Groups, v.Parent), true
+	case MoveToTierChange:
+		return s.cfg.Tree.MoveToTier(v.Channels, v.Groups, v.Project), true
 	}
 	return tree.Edit{}, false
 }
@@ -716,7 +730,7 @@ func (s *Service) stopping(
 ) ([]resource.ID, error) {
 	switch req.Change.Variant.(type) {
 	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange,
-		RenameChannelChange, RenameGroupChange, MoveGroupsChange:
+		RenameChannelChange, RenameGroupChange, MoveGroupsChange, MoveToTierChange:
 		return nil, nil
 	}
 	records, err := deleted(req.Change)

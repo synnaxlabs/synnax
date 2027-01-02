@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,10 +18,17 @@ import type { telem } from "@/telem/aether";
 const CONTEXT_KEY = aether.createContextKey<Provider>("pluto-vis-staleness");
 
 /** Nanoseconds without a sample before a source is considered stale. */
-export const DEFAULT_TIMEOUT = TimeSpan.seconds(5).nanoseconds;
+export const DEFAULT_TIMEOUT = TimeSpan.seconds(30).nanoseconds;
 
-/** The opacity of stale data that keeps its own color. */
-export const OPACITY = 0.4;
+// How many usual gaps a channel can stay quiet for before it counts as stopped.
+const GAPS = 3;
+
+/**
+ * @returns how long a channel can stay quiet before it counts as stopped, given the
+ * usual time between its samples. Both are in nanoseconds.
+ */
+export const timeoutOf = (spacing: number): number =>
+  Math.max(DEFAULT_TIMEOUT, GAPS * spacing);
 
 /**
  * stateZ is the staleness config and reported staleness that every source-backed
@@ -51,8 +58,10 @@ export interface EntryProps {
 export interface Registration {
   /**
    * Records a change of the source. A change that grows the source's appended count, or
-   * comes from a source with no count, is an arrival. The sample's time dates it. A
-   * source that reports no time dates it from now.
+   * comes from a source with no count, is an arrival. A change with no time carries no
+   * sample when its count is 0, or when it has no count and a status other than
+   * success, as when a source fails to load or recovers from a failure. The sample's
+   * time dates it. A source that reports no time dates it from now.
    */
   received: () => void;
   /** Releases the registration. */
@@ -108,6 +117,7 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   override schema = Provider.z;
 
   private readonly entries = new Set<Entry>();
+  private readonly handlers = new Set<() => void>();
   private interval?: ReturnType<typeof setInterval>;
   // The interval the running timer was started with. Null until the first sweep starts.
   private sweepInterval: TimeSpan | null = null;
@@ -121,7 +131,18 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
 
   override afterDelete(): void {
     this.entries.clear();
+    this.handlers.clear();
     this.stop();
+  }
+
+  /** Calls handler on each sweep, until a call of the returned function. */
+  onSweep(handler: () => void): destructor.Destructor {
+    this.handlers.add(handler);
+    this.start();
+    return () => {
+      this.handlers.delete(handler);
+      this.stopIdle();
+    };
   }
 
   /** @returns a registration for `source`. Cleanup releases it. */
@@ -135,7 +156,12 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     return {
       source,
       received: () => {
-        const { end, appended } = source.value();
+        const { end, appended, status } = source.value();
+        if (
+          end == null &&
+          (appended === 0 || (appended == null && status.variant !== "success"))
+        )
+          return;
         if (appended != null) {
           if (entry.appended != null && appended <= entry.appended) return;
           entry.appended = appended;
@@ -175,7 +201,11 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
 
   private release(entry: Entry): void {
     this.entries.delete(entry);
-    if (this.entries.size === 0) this.stop();
+    this.stopIdle();
+  }
+
+  private stopIdle(): void {
+    if (this.entries.size === 0 && this.handlers.size === 0) this.stop();
   }
 
   private sweep(): void {
@@ -186,6 +216,7 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
       if (e.lastReceived == null) return;
       setStale(e, now - e.lastReceived >= new TimeSpan(e.props.timeout()).milliseconds);
     });
+    this.handlers.forEach((handler) => handler());
   }
 }
 
@@ -212,6 +243,19 @@ export const useRegistration = (
   prev?.cleanup();
   return next;
 };
+
+/**
+ * Calls handler on each sweep of the nearest {@link Provider}, until a call of the
+ * returned function.
+ * @param prev - The function returned by an earlier call, if any. With one, the handler
+ * of that call stays.
+ * @throws {NotFoundError} if no {@link Provider} is mounted above the caller.
+ */
+export const useSweep = (
+  ctx: aether.Context,
+  prev: destructor.Destructor | undefined,
+  handler: () => void,
+): destructor.Destructor => prev ?? use(ctx).onSweep(handler);
 
 /** The leaf surface {@link useStateRegistration} drives. */
 interface StatefulLeaf<S extends z.infer<typeof stateZ>> {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,13 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
-import { id, runtime, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import {
+  defaultConnector,
+  HTTPClient,
+  REQUEST_SIZE_LIMIT,
+  RequestTooLarge,
+} from "@synnaxlabs/freighter";
+import {
+  binary,
+  id,
+  runtime,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+  url,
+  uuid,
+} from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { NotFoundError, TooLargeError } from "@/index";
+import { NotFoundError, TooLargeError, ValidationError } from "@/index";
 import { log } from "@/log";
+import { panel } from "@/panel";
 import { project } from "@/project";
+import { query } from "@/query";
+import { ranger } from "@/ranger";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
@@ -41,6 +58,23 @@ describe("Project", () => {
       await renamed;
       const res = await client.projects.retrieve(key);
       expect(res.name).toEqual(newName);
+    });
+  });
+  describe("lookUpKey", () => {
+    test("should return the key of a project by its name", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      expect(await client.projects.lookUpKey(proj.name)).toEqual(proj.key);
+    });
+    test("should return the key of the project", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      expect(await client.projects.lookUpKey(proj)).toEqual(proj.key);
+    });
+    test("should refuse a project with no key", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      // @ts-expect-error - a project with no key does not name a project.
+      await expect(client.projects.lookUpKey({ name: proj.name })).rejects.toThrow(
+        ValidationError,
+      );
     });
   });
   describe("rename", () => {
@@ -112,7 +146,7 @@ describe("Project", () => {
     // Zip entry names are stored uncompressed, so the raw archive names the bundle's
     // files without the spec needing a zip reader.
     const download = async (key: string): Promise<string> => {
-      const stream = await client.projects.export(key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(key, { encoding: "JSON" });
       return new TextDecoder().decode(await new Response(stream).arrayBuffer());
     };
 
@@ -162,6 +196,78 @@ describe("Project", () => {
       expect(archive).toContain("/logs/pressure.json");
       expect(archive).toContain("/logs/pressure (1).json");
     });
+
+    describe("with a Core that is not real", () => {
+      /** Exports a project from a Core that sends files after a wait. */
+      const exportFiles = async (
+        files: Record<string, string>,
+        wait: TimeSpan = TimeSpan.ZERO,
+      ): Promise<string> => {
+        const http = new HTTPClient({
+          endpoint: new url.URL({ host: "localhost", port: 1 }),
+          codec: binary.JSON_CODEC,
+          timeout: TimeSpan.milliseconds(1),
+          connector: {
+            ...defaultConnector(),
+            fetch: async (_, { signal }) => {
+              await sleep.sleep(wait);
+              signal?.throwIfAborted();
+              return new Response(JSON.stringify({ files, unnamed: [] }));
+            },
+          },
+        });
+        const cache = new query.Cache({ openStreamer: null });
+        const projects = new project.Client({ unary: http, file: http, cache });
+        const { stream } = await projects.export(uuid.create(), { encoding: "JSON" });
+        return await new Response(stream).text();
+      };
+
+      test("should give equal bytes for equal files", async () => {
+        const first = await exportFiles({ "a.json": "{}", "b.json": "[]" });
+        expect(await exportFiles({ "b.json": "[]", "a.json": "{}" })).toBe(first);
+      });
+
+      test("should wait for a slow export with no time limit", async () => {
+        const archive = await exportFiles(
+          { "a.json": "{}" },
+          TimeSpan.milliseconds(50),
+        );
+        expect(archive).toContain("a.json");
+      });
+    });
+
+    test("should list a link that the files leave out", async () => {
+      const proj = await client.projects.create({ name: `export-${id.create()}` });
+      const range = await client.ranges.create({
+        name: `Fill ${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      const view = await client.panels.create({
+        key: uuid.create(),
+        name: "Controls",
+        project: proj.key,
+        root: {
+          variant: "leaf",
+          tabs: [
+            {
+              key: uuid.create(),
+              variant: "resource",
+              resource: ranger.resourceID(range.key),
+            },
+          ],
+        },
+      });
+      const { unnamed } = await client.projects.export(proj.key, { encoding: "JSON" });
+      expect(unnamed).toEqual([
+        {
+          path: `projects/${proj.name.toLowerCase()}/panels/controls.json`,
+          record: panel.resourceID(view.key),
+          field: "root.tabs.0.resource",
+          target: ranger.resourceID(range.key),
+          name: range.name,
+        },
+      ]);
+    });
   });
   describe("import", () => {
     test("should report both byte counts for an oversized bundle", async () => {
@@ -207,7 +313,7 @@ describe("Project", () => {
           ],
         },
       });
-      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
         filename: `${src.name}.zip`,
@@ -225,7 +331,7 @@ describe("Project", () => {
 
     test("accepts the deprecated fileName option", async () => {
       const src = await client.projects.create({ name: `import-${id.create()}` });
-      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const legacy = { fileName: `${src.name}.zip`, renameIfTaken: true };
       const imported = await client.projects.import(bundle, legacy);
@@ -240,7 +346,7 @@ describe("Project", () => {
       });
       const l = await client.logs.create({ project: src.key, name: "Pressure" });
       await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
-      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
         filename: `${src.name}.zip`,

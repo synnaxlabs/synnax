@@ -45,6 +45,14 @@ describe("how far a fill goes", () => {
     expect([240 + 45, 240 + 60, 240 + 240].map(at)).toEqual([1, 2, 2]);
   });
 
+  it("should keep the cycle of the block in new rows past the rows below it", () => {
+    // The block is the first two rows, so the first new row repeats the second.
+    const sizes = { x: [100], y: [40, 200, 40] };
+    const block = { start: { x: 0, y: 0 }, end: { x: 0, y: 1 } };
+    const at = (y: number) => Fill.extentAt(sizes, block, { x: 50, y }).count;
+    expect([280 + 60, 280 + 190, 280 + 210].map(at)).toEqual([2, 2, 3]);
+  });
+
   it("should go nowhere when the block has no size", () => {
     const sizes = { x: [0], y: [0] };
     const block = { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } };

@@ -21,6 +21,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"io"
+	"regexp"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -107,21 +108,37 @@ func Read(r io.Reader) (*pem.Block, error) {
 	return p, nil
 }
 
-// ReadMany reads r to completion and returns every PEM block in it, in order. Trailing
-// data that is not a PEM block is ignored.
+// boundary matches a line that starts or ends a PEM block, also one that is cut or
+// indented, or that another block follows on the same line.
+var boundary = regexp.MustCompile(
+	`(?m)^[ \t]*-----(BEGIN|END)[A-Z0-9 ./#-]*[ \t\r]*$`,
+)
+
+// DecodeAll returns every PEM block of data that can be read, in order. whole is false
+// when data also holds a BEGIN or END line of a block that cannot be read, such as one
+// cut before its end. Other text is ignored.
+func DecodeAll(data []byte) (blocks []*pem.Block, whole bool) {
+	whole = true
+	for {
+		block, rest := pem.Decode(data)
+		if block == nil {
+			return blocks, whole && !boundary.Match(data)
+		}
+		// Decode skips a broken block, so more than the two lines of block are read.
+		read := data[:len(data)-len(rest)]
+		whole = whole && len(boundary.FindAllIndex(read, 3)) <= 2
+		blocks = append(blocks, block)
+		data = rest
+	}
+}
+
+// ReadMany reads r to completion and returns every PEM block in it that can be read, in
+// order. Other data is ignored.
 func ReadMany(r io.Reader) ([]*pem.Block, error) {
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
 	}
-	var blocks []*pem.Block
-	for {
-		var p *pem.Block
-		p, b = pem.Decode(b)
-		if p == nil {
-			break
-		}
-		blocks = append(blocks, p)
-	}
+	blocks, _ := DecodeAll(b)
 	return blocks, nil
 }

@@ -122,6 +122,29 @@ var logChannels = []symbol.Symbol{
 	{Name: "log_num", Kind: symbol.KindChannel, Type: types.Chan(types.U8())},
 }
 
+// gateSource declares a gate function that routes a u8 value to its yes or no output.
+const gateSource = `
+			func gate() {value u8} (yes u8, no u8) {
+			    if (value > 0) {
+			        yes = 1
+			    } else {
+			        no = 1
+			    }
+			}
+`
+
+func analyzeProgram(
+	bCtx SpecContext,
+	source string,
+	root *symbol.Symbol,
+) context.Context[parser.IProgramContext] {
+	GinkgoHelper()
+	ast := MustSucceed(parser.Parse(source))
+	ctx := context.NewRoot(bCtx, ast, root)
+	analyzer.AnalyzeProgram(ctx)
+	return ctx
+}
+
 var _ = Describe("Flow Statements", func() {
 	Describe("Function Without Input Braces", func() {
 		It(
@@ -472,10 +495,7 @@ sequence main() {
 			source string,
 		) context.Context[parser.IProgramContext] {
 			GinkgoHelper()
-			ast := MustSucceed(parser.Parse(source))
-			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, wasmResolver...))
-			analyzer.AnalyzeProgram(ctx)
-			return ctx
+			return analyzeProgram(bCtx, source, NewRoot(nil, wasmResolver...))
 		}
 		expressionNode := func(
 			ctx context.Context[parser.IProgramContext],
@@ -1916,15 +1936,7 @@ sequence main() {
 		It(
 			"Should accept anonymous stage with multiple parallel flow statements per case body",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
@@ -1940,9 +1952,7 @@ sequence main() {
 			            }
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
@@ -1950,15 +1960,7 @@ sequence main() {
 		It(
 			"Should accept anonymous sequence with multiple sequential steps per case body",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
@@ -1974,9 +1976,7 @@ sequence main() {
 			            }
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
@@ -1984,23 +1984,13 @@ sequence main() {
 		It(
 			"Should register anonymous stage case bodies under the lexically enclosing scope",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			stage main() {
 			    flag -> gate() -> {
 			        yes: stage { "yes_branch" -> log_str },
 			        no: stage { "no_branch" -> log_str }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				mainScope := ctx.Scope.FindChild("main")
@@ -2019,15 +2009,7 @@ sequence main() {
 		It(
 			"Should register anonymous sequence case bodies under the lexically enclosing scope",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			stage main() {
 			    flag -> gate() -> {
 			        yes: sequence {
@@ -2039,9 +2021,7 @@ sequence main() {
 			            "no_b" -> log_str
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				mainScope := ctx.Scope.FindChild("main")
@@ -2066,15 +2046,7 @@ sequence main() {
 					Type: types.Chan(types.String()),
 				},
 			}
-			ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+			ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage owner {
 			        flag -> gate() -> {
@@ -2082,9 +2054,7 @@ sequence main() {
 			            no: stage { "no_branch" -> log_str }
 			        }
 			    }
-			}`))
-			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
-			analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, customResolver...))
 			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 			msgs := make([]string, 0, len(*ctx.Diagnostics))
 			for _, d := range *ctx.Diagnostics {
@@ -2110,15 +2080,7 @@ sequence main() {
 						Type: types.Chan(types.String()),
 					},
 				}
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage owner {
 			        flag -> gate() -> {
@@ -2126,9 +2088,7 @@ sequence main() {
 			            no: sequence { "no_branch" -> log_str }
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, customResolver...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				msgs := make([]string, 0, len(*ctx.Diagnostics))
 				for _, d := range *ctx.Diagnostics {
@@ -2160,15 +2120,7 @@ sequence main() {
 						Type: types.Chan(types.String()),
 					},
 				}
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage owner {
 			        flag -> gate() -> {
@@ -2179,9 +2131,7 @@ sequence main() {
 			    stage peer {
 			        trigger => child
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, customResolver...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse(),
 					"expected peer to be unable to reference anonymous by name; got: %s",
 					ctx.Diagnostics.String())
@@ -2191,15 +2141,7 @@ sequence main() {
 		It(
 			"Should accept a routing table mixing one anonymous case body and one chain case body",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
@@ -2210,9 +2152,7 @@ sequence main() {
 			            no: "no_chain" -> log_str
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
@@ -2220,15 +2160,7 @@ sequence main() {
 		It(
 			"Should reject a type mismatch inside an anonymous stage case body",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
@@ -2237,9 +2169,7 @@ sequence main() {
 			            }
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
 					(*ctx.Diagnostics)[0].Message,
@@ -2250,15 +2180,7 @@ sequence main() {
 		It(
 			"Should reject a type mismatch inside an anonymous sequence case body",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
@@ -2267,9 +2189,7 @@ sequence main() {
 			            }
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
 					(*ctx.Diagnostics)[0].Message,
@@ -2280,15 +2200,7 @@ sequence main() {
 		It(
 			"Should report an undefined symbol referenced inside an anonymous stage case body",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
@@ -2297,9 +2209,7 @@ sequence main() {
 			            }
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
 					(*ctx.Diagnostics)[0].Message,
@@ -2381,15 +2291,7 @@ sequence main() {
 						Type: types.Chan(types.String()),
 					},
 				}
-				ast := MustSucceed(parser.Parse(`
-			func gate() {value u8} (yes u8, no u8) {
-			    if (value > 0) {
-			        yes = 1
-			    } else {
-			        no = 1
-			    }
-			}
-
+				ctx := analyzeProgram(bCtx, gateSource+`
 			sequence main() {
 			    stage hold {
 			        outer_flag -> gate() -> {
@@ -2401,9 +2303,7 @@ sequence main() {
 			            }
 			        }
 			    }
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, customResolver...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
@@ -2411,14 +2311,12 @@ sequence main() {
 		It(
 			"Should accept a top-level anonymous stage with multiple parallel flow statements",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
+				ctx := analyzeProgram(bCtx, `
 			flag != 0 => stage {
 			    "branch_a" -> log_str
 			    "branch_b" -> log_str
 			    1 -> log_num
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
@@ -2426,14 +2324,12 @@ sequence main() {
 		It(
 			"Should accept a top-level anonymous sequence with multiple sequential steps",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
+				ctx := analyzeProgram(bCtx, `
 			flag != 0 => sequence {
 			    "step_1" -> log_str
 			    "step_2" -> log_str
 			    1 -> log_num
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
@@ -2523,10 +2419,10 @@ sequence main() {
 		It(
 			"Should reject a named top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			flag => stage my_step { "branch" -> log_str }`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+				ctx := analyzeProgram(bCtx, `
+			flag => stage my_step { "branch" -> log_str }`,
+					NewRoot(nil, logChannels...),
+				)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				msgs := make([]string, 0, len(*ctx.Diagnostics))
 				for _, d := range *ctx.Diagnostics {
@@ -2541,10 +2437,10 @@ sequence main() {
 		It(
 			"Should reject a named top-level anonymous sequence flow target",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-			flag => sequence my_seq { "branch" -> log_str }`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+				ctx := analyzeProgram(bCtx, `
+			flag => sequence my_seq { "branch" -> log_str }`,
+					NewRoot(nil, logChannels...),
+				)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				msgs := make([]string, 0, len(*ctx.Diagnostics))
 				for _, d := range *ctx.Diagnostics {
@@ -2596,14 +2492,12 @@ sequence main() {
 		It(
 			"Should accept a top-level scope mixing one anonymous flow target and one plain flow chain",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
+				ctx := analyzeProgram(bCtx, `
 			flag != 0 => stage {
 			    "anonymous_branch" -> log_str
 			    1 -> log_num
 			}
-			flag -> log_num`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			flag -> log_num`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
@@ -2611,12 +2505,10 @@ sequence main() {
 		It(
 			"Should reject a type mismatch inside a top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
+				ctx := analyzeProgram(bCtx, `
 			flag => stage {
 			    "wrong_type" -> log_num
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
 					ctx.Diagnostics.Errors()[0].Message,
@@ -2627,12 +2519,10 @@ sequence main() {
 		It(
 			"Should reject a type mismatch inside a top-level anonymous sequence flow target",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
+				ctx := analyzeProgram(bCtx, `
 			flag => sequence {
 			    "wrong_type" -> log_num
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
 					ctx.Diagnostics.Errors()[0].Message,
@@ -2643,12 +2533,10 @@ sequence main() {
 		It(
 			"Should report an undefined symbol referenced inside a top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
+				ctx := analyzeProgram(bCtx, `
 			flag => stage {
 			    "hello" -> mystery_chan
-			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
-				analyzer.AnalyzeProgram(ctx)
+			}`, NewRoot(nil, logChannels...))
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
 					ctx.Diagnostics.Errors()[0].Message,
@@ -3223,13 +3111,15 @@ sequence main() {
 			},
 		)
 
-		It("Should allow standalone expression in stage", func(bCtx SpecContext) {
+		It("Should allow a standalone expression in a stage of a v0.62 text", func(
+			bCtx SpecContext,
+		) {
 			ast := MustSucceed(parser.Parse(`
 			sequence main() {
 			    stage start {
 			        1 + 1
 			    }
-			}`))
+			}`, parser.Config{FreeLines: true}))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
@@ -4483,5 +4373,82 @@ x => press(target=1) -> {
 {
 	x: y
 } => press(target=1)`, protocol.Position{Line: 3, Character: 0}),
+	)
+})
+
+var _ = Describe("Series triggers", func() {
+	DescribeTable("Should refuse a trigger that does not take the value of the edge",
+		func(bCtx SpecContext, chain, message string) {
+			ctx := analyzeProgram(bCtx, `
+func pair() {v f64} series f64 { return [v, v] }
+func scale() {v f64} f64 { return v * 2.0 }
+func peak() {s series f64} f64 { return s[0] }
+func ints() {s series i32} i32 { return s[0] }
+func ms() {v f64} series f64 ms { return [1ms] }
+func secs() {s series f64 s} i64 { return len(s) }
+x -> `+chain, NewRoot(nil, symbol.Symbol{
+				Name: "x",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   1,
+			}))
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("a function that takes one item", "pair() -> scale()",
+			"upstream value type series f64 does not match func 'scale' trigger "+
+				"parameter 'v' type f64\n  note: the function gets the whole series"),
+		Entry("a scalar for a function that takes a series", "peak()",
+			"upstream value type f64 does not match func 'peak' trigger parameter "+
+				"'s' type series f64\n  note: the edge gives one value at a time"),
+		Entry("another element type", "pair() -> ints()",
+			"upstream value type series f64 does not match func 'ints'"),
+		Entry("another unit", "ms() -> secs()",
+			"upstream value type series f64 ms does not match func 'secs'"),
+	)
+})
+
+var _ = Describe("Series sinks", func() {
+	const functions = `
+func pair() {v f64} series f64 { return [v, v] }
+func small() {v f64} series f32 { return [f32(v)] }
+func names() {v f64} series str { return ["a"] }
+`
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		return analyzeProgram(bCtx, functions+source, NewRoot(nil,
+			symbol.Symbol{
+				Name: "x",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   1,
+			},
+			symbol.Symbol{
+				Name: "out",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   2,
+			},
+		))
+	}
+
+	It("Should write a series to a channel of its elements", func(bCtx SpecContext) {
+		ctx := analyze(bCtx, "x -> pair() -> out")
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+	})
+
+	DescribeTable("Should refuse a channel of another type",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("text", "x -> names() -> out",
+			"func names output type series str does not match channel out value type "+
+				"f64"),
+		Entry("another number type", "x -> small() -> out",
+			"func small output type series f32 does not match channel out value type "+
+				"f64"),
 	)
 })

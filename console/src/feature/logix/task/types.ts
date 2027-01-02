@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { logix, rack, type task } from "@synnaxlabs/client";
+import { logix, rack, task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
@@ -24,9 +24,9 @@ export type Channel = ReadChannel | WriteChannel;
 /** @returns a key that two names of one tag share. A controller ignores their case. */
 export const tagKey = (tag: string): string => tag.toLowerCase();
 
-const validateTags = ({ value: channels, issues }: z.core.ParsePayload<Channel[]>) =>
-  channels.forEach(({ disabled, tag }, i) => {
-    if (disabled || tag !== "") return;
+const validateTags = ({ value: channels, issues }: z.core.ParsePayload<Channel[]>) => {
+  for (const [i, { disabled, tag }] of channels.entries()) {
+    if (disabled || tag !== "") continue;
     issues.push({
       continue: true,
       code: "custom",
@@ -34,19 +34,20 @@ const validateTags = ({ value: channels, issues }: z.core.ParsePayload<Channel[]
       path: [i, "tag"],
       input: channels,
     });
-  });
+  }
+};
 
 const validateUniqueTags = ({
   value: channels,
   issues,
 }: z.core.ParsePayload<WriteChannel[]>) => {
   const written = new Set<string>();
-  channels.forEach(({ disabled, tag }, i) => {
-    if (disabled || tag === "") return;
+  for (const [i, { disabled, tag }] of channels.entries()) {
+    if (disabled || tag === "") continue;
     const key = tagKey(tag);
     if (!written.has(key)) {
       written.add(key);
-      return;
+      continue;
     }
     issues.push({
       continue: true,
@@ -55,7 +56,7 @@ const validateUniqueTags = ({
       path: [i, "tag"],
       input: channels,
     });
-  });
+  }
 };
 
 export const READ_TYPE = `${PREFIX}_read`;
@@ -67,13 +68,13 @@ export const deployReadConfigZ = logix.readConfigZ
     device: Task.deviceKeyZ,
     channels: logix.readChannelZ
       .array()
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ tag }) => tag))
       .check(Task.validateEnabledChannel)
       .check(validateTags),
     sampleRate: z.number().positive().max(10000),
     streamRate: z.number().positive().max(10000),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

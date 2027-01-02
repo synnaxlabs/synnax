@@ -37,6 +37,37 @@ var _ = Describe("Encryption key", func() {
 		})
 	})
 
+	Describe("Derive", func() {
+		It("Should give the same key for the same purpose", func() {
+			k := secret.NewEncryptionKey()
+			derived := k.Derive("purpose")
+			Expect(k.Derive("purpose")).To(Equal(derived))
+			Expect(derived).ToNot(Equal(k))
+		})
+		It("Should give another key for another purpose or another key", func() {
+			k := secret.NewEncryptionKey()
+			derived := k.Derive("purpose")
+			Expect(k.Derive("another purpose")).ToNot(Equal(derived))
+			Expect(secret.NewEncryptionKey().Derive("purpose")).ToNot(Equal(derived))
+		})
+	})
+
+	Describe("Cipher", func() {
+		It("Should open what a cipher of the same key sealed", func() {
+			k := secret.NewEncryptionKey()
+			sealed := k.Cipher().Seal(nil, nil, []byte("hunter2"), []byte("data"))
+			Expect(k.Cipher().Open(nil, nil, sealed, []byte("data"))).
+				To(Equal([]byte("hunter2")))
+		})
+		It("Should not open what a cipher of another key sealed", func() {
+			sealed := secret.NewEncryptionKey().Cipher().
+				Seal(nil, nil, []byte("hunter2"), nil)
+			other := secret.NewEncryptionKey().Cipher()
+			Expect(other.Open(nil, nil, sealed, nil)).Error().
+				To(MatchError(ContainSubstring("message authentication failed")))
+		})
+	})
+
 	Describe("ParseEncryptionKey", func() {
 		It("Should decode a base64 key and ignore surrounding space", func() {
 			k := secret.NewEncryptionKey()
@@ -157,9 +188,7 @@ var _ = Describe("OpenCipher", func() {
 		MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
 		Expect(secret.OpenCipher(ctx, db, secret.NewEncryptionKey(), "sy_a_data_key")).
 			Error().
-			To(MatchError(ContainSubstring(
-				"the secrets key does not match the key that encrypted",
-			)))
+			To(MatchError(secret.ErrKeyMismatch))
 	})
 })
 
@@ -182,9 +211,7 @@ var _ = Describe("CheckEncryptionKey", func() {
 	) {
 		secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
 		Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
-			To(MatchError(ContainSubstring(
-				"the secrets key does not match the key that encrypted",
-			)))
+			To(MatchError(secret.ErrKeyMismatch))
 		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
 })

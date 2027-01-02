@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package compiler_test
 
 import (
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -67,12 +68,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}
 })
 
+// inputValue returns the configured value of the input of n with the given name.
+func inputValue(n ir.Node, name string) any {
+	GinkgoHelper()
+	return MustBeOK(n.Inputs.Get(name)).Value
+}
+
 var _ = Describe("Compile", func() {
 	It("Should compile simple expression", func(ctx SpecContext) {
 		base := channel.Channel{Name: "base", DataType: telem.Int64T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       "calc",
 			DataType:   telem.Int64T,
@@ -95,9 +100,7 @@ var _ = Describe("Compile", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       name,
 				DataType:   telem.Int64T,
@@ -116,6 +119,88 @@ var _ = Describe("Compile", func() {
 		Entry("a return in a loop", "partial_loop", "for %s > 0 { return %[1]s }"),
 	)
 
+	DescribeTable("Should give the result in the unit of the output channel",
+		func(
+			ctx SpecContext,
+			expression, unit string,
+			ignored bool,
+			expected string,
+			dt telem.DataType,
+			ops ...calculation.Operation,
+		) {
+			base := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Units:    map[channel.UnitKey]string{0: "psi"},
+			}
+			Create(ctx, db, channelSvc, &base)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: strings.ReplaceAll(expression, "%s", base.Name),
+				Operations: ops,
+			}))
+			calc.DataType = dt
+			if unit != "" {
+				calc.Units = map[channel.UnitKey]string{0: unit}
+			}
+			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+			if ignored {
+				record.Units = []channel.UnitUse{
+					{Channel: calc.Key(), Unit: channel.UnitKey(telem.UnknownUnit)},
+				}
+			}
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    record,
+			}))
+			result := mod.Functions[0].Outputs[0].Type
+			if expected == "" {
+				Expect(result.Unit).To(BeNil())
+			} else {
+				Expect(result.Unit).To(HaveValue(HaveField("Name", expected)))
+			}
+		},
+		Entry("a unit that converts", "return %s", "bar", false, "bar", telem.Float32T),
+		Entry("a unit that the calculation ignores",
+			"return %s", "bar", true, "psi", telem.Float32T),
+		Entry("an output with no unit",
+			"return %s", "", false, "psi", telem.Float32T),
+		Entry("an expression with no unit",
+			"return %s / %s", "bar", false, "", telem.Float32T),
+		Entry("a derivative, whose unit is not the one of the expression",
+			"return %s", "psi/s", false, "psi", telem.Float64T,
+			calculation.Operation{Variant: calculation.DerivativeOperation{}}),
+	)
+
+	It("Should read a relabeled channel in its new unit", func(ctx SpecContext) {
+		base := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Units:    map[channel.UnitKey]string{0: "psi"},
+		}
+		Create(ctx, db, channelSvc, &base)
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			Expression: "return " + base.Name + " + 50psi",
+		}))
+		cfg := compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        calc,
+			Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+		}
+		before := MustSucceed(compiler.CompileIn(ctx, db, cfg))
+		cfg.Changes = channel.Changes{
+			{Prev: base, Next: MustSucceed(channel.LabelUnit(base, 0, "bar"))},
+		}
+		after := MustSucceed(compiler.CompileIn(ctx, db, cfg))
+		Expect(after.SameCode(before)).To(BeFalse())
+		Expect(after.Functions[0].Inputs[0].Type.Unit).
+			To(HaveValue(HaveField("Name", "bar")))
+	})
+
 	It("Should compile an expression whose last line ends in a comment", func(
 		ctx SpecContext,
 	) {
@@ -124,9 +209,7 @@ var _ = Describe("Compile", func() {
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       "comment_calc",
 			DataType:   telem.Int64T,
@@ -142,9 +225,7 @@ var _ = Describe("Compile", func() {
 
 	It("Should compile expression with operations", func(ctx SpecContext) {
 		base := channel.Channel{Name: "base2", DataType: telem.Int64T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       "calc2",
 			DataType:   telem.Int64T,
@@ -226,9 +307,7 @@ var _ = Describe("Compile", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float64T,
@@ -284,9 +363,7 @@ var _ = Describe("Compile", func() {
 		ctx SpecContext,
 	) {
 		base := channel.Channel{Name: "op_0", DataType: telem.Int64T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Int64T,
@@ -316,16 +393,14 @@ var _ = Describe("Compile", func() {
 			ChannelService: channelSvc,
 			Channel:        calc,
 			Calculation:    c,
-		})).Error().To(ContainSubstring("extraneous input '{'"))
+		})).Error().To(ContainSubstring("space before '{'"))
 	})
 })
 
 var _ = Describe("Join", func() {
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
 	// timed creates a stored channel.
@@ -396,9 +471,9 @@ var _ = Describe("Join", func() {
 		)
 		Expect(keys(mod.JoinInputs)).To(Equal([]channel.Key{b.Key(), a.Key()}))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(arcjoin.Automatic))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "primary")).To(BeEquivalentTo(arcjoin.Automatic))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 	})
 
 	It("Should time the join by the primary input", func(ctx SpecContext) {
@@ -411,7 +486,7 @@ var _ = Describe("Join", func() {
 			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
 		))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(1))
+		Expect(inputValue(n, "primary")).To(BeEquivalentTo(1))
 	})
 
 	It("Should pair an input with no index by arrival", func(ctx SpecContext) {
@@ -424,8 +499,8 @@ var _ = Describe("Join", func() {
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(v.Key()))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(1))
 	})
 
 	It("Should pair a stored input with no index by its stamps", func(ctx SpecContext) {
@@ -437,8 +512,8 @@ var _ = Describe("Join", func() {
 			"return join_no_index_a + join_no_index_s",
 		))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 	})
 
 	It("Should pair a calculation of a stored input with no index by its stamps", func(
@@ -457,8 +532,8 @@ var _ = Describe("Join", func() {
 			func(c *calculation.Calculation) { c.Primary = new(scaled.Key()) },
 		))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 		Expect(mod.Primary).To(Equal(scaled.Key()))
 		Expect(mod.Clock).To(BeZero())
 	})
@@ -473,8 +548,8 @@ var _ = Describe("Join", func() {
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(u.Key()))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(1))
 	})
 
 	It("Should pair a calculation by the clock of its primary chain", func(
@@ -493,8 +568,8 @@ var _ = Describe("Join", func() {
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(chained.Key()))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 	})
 
 	DescribeTable("Should compile with no join node", func(
@@ -649,6 +724,7 @@ var _ = Describe("Check", func() {
 			out,
 			c.Expression,
 			compiler.HasDerivative(c.Operations),
+			nil,
 		))
 		out.DataType = result.ChanDataType
 		c.Output = out.Key()
@@ -665,9 +741,7 @@ var _ = Describe("Check", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &base)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &base)
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float64T,
@@ -706,9 +780,7 @@ var _ = Describe("Check", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &target)
-		})).To(Succeed())
+		Create(ctx, db, channelSvc, &target)
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float64T,
@@ -720,7 +792,7 @@ var _ = Describe("Check", func() {
 		}
 		result := MustSucceed(
 			compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
-				AnalyzeExpression(ctx, out, c.Expression, false),
+				AnalyzeExpression(ctx, out, c.Expression, false, nil),
 		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
@@ -759,6 +831,68 @@ var _ = Describe("HasDerivative", func() {
 	)
 })
 
+var _ = Describe("CompileIn", func() {
+	// compile compiles expression over in and other, which name their units with uses,
+	// and gives its result to a channel with no unit.
+	var in, other, out channel.Channel
+	BeforeEach(func(ctx SpecContext) {
+		in, other = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+			Units:    map[channel.UnitKey]string{0: "bar"},
+		}, channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Create(ctx, db, channelSvc, &in)
+		Create(ctx, db, channelSvc, &other)
+		out = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Expression: "return 1.0",
+		}))
+	})
+	compile := func(
+		ctx SpecContext,
+		expression string,
+		uses ...channel.UnitUse,
+	) (compiler.Module, error) {
+		return compiler.CompileIn(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation: calculation.Calculation{
+				Output:     out.Key(),
+				Expression: expression,
+				Units:      uses,
+			},
+		})
+	}
+
+	It("Should refuse an expression that does not compile", func(ctx SpecContext) {
+		Expect(compile(ctx, "return "+in.Name+" + 5K")).Error().
+			To(MatchError(ContainSubstring("incompatible dimensions")))
+	})
+
+	DescribeTable("Should tell whether a unit changes the code of",
+		func(ctx SpecContext, format string, same bool) {
+			expression := strings.NewReplacer("in", in.Name, "other", other.Name).
+				Replace(format)
+			before := MustSucceed(compile(ctx, expression, channel.UnitUse{
+				Channel: in.Key(),
+				Unit:    channel.UnitKey(telem.UnknownUnit),
+			}))
+			after := MustSucceed(compile(ctx, expression))
+			Expect(before.SameCode(after)).To(Equal(same))
+			Expect(after.SameCode(after)).To(BeTrue())
+		},
+		Entry("a product with a plain number", "return in * 2.0", true),
+		Entry("a sum with a channel with no unit", "return in + other", true),
+		Entry("a sum with a number with a unit", "return in + 50psi", false),
+	)
+})
+
 var _ = Describe("Compile with a comment", func() {
 	It("Should read the channels of an expression whose last line ends in a comment",
 		func(ctx SpecContext) {
@@ -767,9 +901,7 @@ var _ = Describe("Compile with a comment", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,

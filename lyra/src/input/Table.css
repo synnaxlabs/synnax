@@ -134,8 +134,8 @@
         border-left: var(--pluto-border-width) solid var(--pluto-table-edge);
     }
 
-    & thead th:nth-last-child(2),
-    & tbody td:nth-last-child(2) {
+    & thead th.lyra-input__table-last,
+    & tbody td.lyra-input__table-last {
         border-right-color: var(--pluto-table-edge);
     }
 
@@ -165,7 +165,7 @@
     }
 
     /* The box corners. A cell input in a corner curves with it. */
-    & tbody tr:last-child > td:nth-last-child(2) {
+    & tbody tr:last-child > td.lyra-input__table-last {
         border-bottom-right-radius: var(--pluto-border-radius-tiny);
 
         & > *,
@@ -174,8 +174,8 @@
         }
     }
 
-    & thead tr > th:nth-last-child(2),
-    &:not(:has(thead)) tbody tr:first-child > td:nth-last-child(2) {
+    & thead tr > th.lyra-input__table-last,
+    &:not(:has(thead)) tbody tr:first-child > td.lyra-input__table-last {
         border-top-right-radius: var(--pluto-border-radius-tiny);
 
         & > *,
@@ -256,6 +256,15 @@
     & tbody :is(.lyra-input, .lyra-btn--shadow).lyra--status-warning {
         --pluto-border-color: var(--pluto-warning-z);
         --pluto-hover-border-color: var(--pluto-warning-p1);
+    }
+
+    /* The frame shows the status, so the value keeps the normal text color. */
+    &
+        tbody
+        .lyra-input:is(.lyra--status-error, .lyra--status-warning):not(
+            .lyra--disabled
+        ) {
+        color: var(--pluto-text-color);
     }
 
     & .lyra-input__table-gutter > .lyra-input__table-handle {

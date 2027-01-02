@@ -155,7 +155,9 @@ var _ = Describe("Replace of a version 0 segment", func() {
 		"OnDead with its file and its checks", func() {
 		open(nil, checked)
 		id := MustSucceed(s.NewID())
-		records, done := replacing(func() error { return s.Replace(6, replaceOld(id)) })
+		records, done := replacing(
+			func() error { return s.Replace(6, 1, replaceOld(id)) },
+		)
 		Expect(records).To(Equal([]log.Record{
 			&log.Create{Segment: id, Key: 6, Clock: 5, Version: 1, DataType: 4},
 			replaceOld(id),
@@ -175,7 +177,9 @@ var _ = Describe("Replace of a version 0 segment", func() {
 		Expect(a.durable([]log.Record{&log.Check{Segment: 2, Key: 5, At: 30}})).
 			To(Succeed())
 		id := MustSucceed(s.NewID())
-		records, done := replacing(func() error { return s.Encode(5, encodeTwo(id)) })
+		records, done := replacing(
+			func() error { return s.Replace(5, 2, encodeTwo(id)) },
+		)
 		Expect(records).To(HaveExactElements(
 			Equal(&log.Create{Segment: id, Key: 5, Clock: 5, Version: 2, DataType: 7}),
 			Equal(encodeTwo(id)),
@@ -193,7 +197,7 @@ var _ = Describe("Replace of a version 0 segment", func() {
 		func(edit func(*state.Config), edits ...func(*state.Segment)) {
 			open(edit, edits...)
 			id := MustSucceed(s.NewID())
-			Expect(s.Replace(6, replaceOld(id))).To(MatchError(ContainSubstring(
+			Expect(s.Replace(6, 1, replaceOld(id))).To(MatchError(ContainSubstring(
 				"replace of segment 3, which is no candidate of a rewrite",
 			)))
 			Expect(a.replaceEntries()).To(BeEmpty())
@@ -206,7 +210,7 @@ var _ = Describe("Replace of a version 0 segment", func() {
 	It("Should refuse the progressions of a data segment, and log nothing", func() {
 		open(nil, checked)
 		id := MustSucceed(s.NewID())
-		Expect(s.Encode(6, replaceOld(id))).To(MatchError(ContainSubstring(
+		Expect(s.Replace(6, 2, replaceOld(id))).To(MatchError(ContainSubstring(
 			"which is no candidate of encoding",
 		)))
 		Expect(a.replaceEntries()).To(BeEmpty())
@@ -222,7 +226,7 @@ var _ = Describe("Replace of a version 0 segment", func() {
 		It("Should put back its record, and end the record in the part", func() {
 			id := MustSucceed(s.NewID())
 			records, done := replacing(func() error {
-				return s.Replace(6, replaceOld(id))
+				return s.Replace(6, 1, replaceOld(id))
 			})
 			Expect(a.durable(records)).To(Succeed())
 			Eventually(done).Should(Receive(Succeed()))
@@ -242,7 +246,7 @@ var _ = Describe("Replace of a version 0 segment", func() {
 			"copy", func() {
 			id := MustSucceed(s.NewID())
 			record.Pointers = state.NewPointers(pointer(1, 0, 10, 20, 0, 8, 2))
-			Expect(s.Replace(6, replaceOld(id))).To(SatisfyAll(
+			Expect(s.Replace(6, 1, replaceOld(id))).To(SatisfyAll(
 				MatchError(state.ErrStale),
 				MatchError(ContainSubstring("segment 3 changed after its copy")),
 			))
@@ -259,7 +263,7 @@ var _ = Describe("Replace of a version 0 segment", func() {
 		}, checked)
 		partSix(s, &record, 5, 0, state.Part{ID: 7})
 		id := MustSucceed(s.NewID())
-		Expect(s.Replace(6, replaceOld(id))).To(MatchError(errRead))
+		Expect(s.Replace(6, 1, replaceOld(id))).To(MatchError(errRead))
 		Expect(a.replaceEntries()).To(BeEmpty())
 	})
 
@@ -267,7 +271,9 @@ var _ = Describe("Replace of a version 0 segment", func() {
 		"until the Replace applies", func() {
 		open(nil, checked)
 		id := MustSucceed(s.NewID())
-		records, done := replacing(func() error { return s.Replace(6, replaceOld(id)) })
+		records, done := replacing(
+			func() error { return s.Replace(6, 1, replaceOld(id)) },
+		)
 		partSix(s, &record, 5, 0, state.Part{ID: 7})
 		Expect(held()).To(ConsistOf(HaveField("ID", uint64(3))))
 		Expect(a.durable(records)).To(Succeed())
@@ -319,6 +325,7 @@ var _ = Describe("Replace of a version 0 segment", func() {
 			Expect(next.Replay(10, entry)).To(Succeed())
 			segs, kills := live()
 			Expect(segs).To(copied(9))
+			Expect(next.Channel(6).Size()).To(Equal(telem.Size(12)))
 			Expect(kills).To(ContainElement(HaveField("Segment", uint64(3))))
 			Expect(after.takeDead(next)).To(HaveExactElements(SatisfyAll(
 				HaveField("Segment", uint64(3)),

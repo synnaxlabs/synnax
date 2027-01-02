@@ -36,9 +36,10 @@ void apply_channel(Config &cfg, const srv::SecuredChannel &channel) {
         cfg.client_certificate_item = *channel.client_certificate;
     std::visit(
         [&cfg]<typename T>(const T &trust) {
-            if constexpr (std::is_same_v<T, srv::PinnedTrust>)
+            if constexpr (std::is_same_v<T, srv::PinnedTrust>) {
                 cfg.server_certificate_item = trust.certificate;
-            else if constexpr (std::is_same_v<T, srv::ValidationDisabledTrust>)
+                cfg.server_certificate_unconfirmed = trust.unconfirmed;
+            } else if constexpr (std::is_same_v<T, srv::ValidationDisabledTrust>)
                 cfg.certificate_validation_disabled = true;
         },
         channel.server_trust
@@ -52,8 +53,7 @@ Config from_server(const srv::Connection &conn) {
     cfg.client_timeout_ms = to_ms(conn.client_timeout);
     cfg.secure_channel_lifetime_ms = to_ms(conn.secure_channel_lifetime);
     cfg.session_timeout_ms = to_ms(conn.session_timeout);
-    if (conn.read_node_timeout.has_value())
-        cfg.read_node_timeout = *conn.read_node_timeout;
+    cfg.read_node_timeout = conn.read_node_timeout;
     if (const auto *auth = std::get_if<srv::UsernameAuth>(&conn.auth)) {
         cfg.username = auth->username;
         if (auth->password.has_value()) cfg.password_secret = *auth->password;

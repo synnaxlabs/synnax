@@ -19,6 +19,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -117,6 +118,8 @@ class Slave {
     std::size_t accepted_connections = 0;
     /// @brief set to ask the server loop to close every client connection.
     std::atomic<bool> drop_requested{false};
+    /// @brief whether server_loop runs. It ends before stop when select fails.
+    std::atomic<bool> serving{false};
     /// @brief the line of a serial slave. Held open so that it outlives each client.
     PseudoTerminal terminal;
 
@@ -394,7 +397,8 @@ class Slave {
             const int ready = select(fd_max + 1, &rd_set, nullptr, nullptr, &timeout);
             if (ready == -1) {
                 if (errno == EINTR) continue;
-                LOG(ERROR) << "Select error: " << strerror(errno);
+                LOG(ERROR) << "Select error: "
+                           << std::generic_category().message(errno);
                 break;
             }
 
@@ -416,7 +420,8 @@ class Slave {
                     );
 
                     if (new_fd == -1) {
-                        LOG(ERROR) << "Accept error: " << strerror(errno);
+                        LOG(ERROR) << "Accept error: "
+                                   << std::generic_category().message(errno);
                         continue;
                     }
 
@@ -450,13 +455,14 @@ class Slave {
             }
         }
 
+        serving = false;
         LOG(INFO) << "Server loop exiting";
     }
 
 public:
     /// @brief Create a new Modbus TCP or RTU slave with the given configuration
     /// @param config The slave configuration
-    explicit Slave(const SlaveConfig &config):
+    explicit Slave(const SlaveConfig &config = {}):
         running(false), host(config.host), port_number(config.port), config(config) {
         // A serial slave reads and writes the pseudo-terminal it opens at start, so the
         // device name and line settings of its context go unused.
@@ -513,6 +519,7 @@ public:
             this->released = false;
         }
         running = true;
+        serving = !this->config.serial;
 
         server_thread = std::thread([this] {
             if (this->config.serial)
@@ -663,7 +670,7 @@ public:
     void drop_connections() {
         if (this->config.serial) return;
         drop_requested = true;
-        while (drop_requested && running)
+        while (drop_requested && serving)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 };

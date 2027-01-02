@@ -1,0 +1,266 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package ethercat
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// entryName returns the default name of a channel for the entry of s at index and
+// subIndex. The name of the entry tells it apart when no other entry of entries has it.
+// Else the name of the PDO does, or the address when the entry has no PDO name.
+func entryName(
+	s slave.Slave,
+	entries []slave.PDOEntry,
+	index uint16,
+	subIndex uint8,
+) string {
+	address := fmt.Sprintf("%04X_%02X", index, subIndex)
+	entries = lo.UniqBy(entries, func(e slave.PDOEntry) [2]int {
+		return [2]int{int(e.Index), int(e.SubIndex)}
+	})
+	e, ok := lo.Find(entries, func(e slave.PDOEntry) bool {
+		return e.Index == index && e.SubIndex == subIndex
+	})
+	part := e.Name
+	switch {
+	case !ok:
+		part = address
+	case lo.CountBy(entries, func(o slave.PDOEntry) bool { return o.Name == e.Name }) == 1:
+	case lo.FromPtr(e.PDOName) != "":
+		part = *e.PDOName + "_" + e.Name
+	default:
+		part = e.Name + "_" + address
+	}
+	return channel.EscapeName(s.Identifier + "_" + part)
+}
+
+// slotEntry is what a slot takes from an entry of an EtherCAT config.
+type slotEntry struct {
+	key       string
+	position  int
+	slave     *slave.Key
+	disabled  bool
+	index     uint16
+	subIndex  uint8
+	dataType  *telem.DataType
+	dataTypes []telem.DataType
+}
+
+// slotSlaves retrieves the slaves that name the channels of one config.
+type slotSlaves struct {
+	svc   *Service
+	snap  gorp.Snapshot
+	found map[slave.Key]slave.Slave
+}
+
+func (s *Service) slotSlaves(snap gorp.Snapshot) slotSlaves {
+	return slotSlaves{svc: s, snap: snap, found: make(map[slave.Key]slave.Slave)}
+}
+
+func (r slotSlaves) retrieve(ctx context.Context, key slave.Key) (slave.Slave, error) {
+	s, ok := r.found[key]
+	if !ok {
+		if err := r.svc.Slaves.NewRetrieve().
+			Where(slave.MatchKeys(key)).
+			Entry(&s).
+			Exec(ctx, r.snap); err != nil {
+			return slave.Slave{}, err
+		}
+		r.found[key] = s
+	}
+	return s, nil
+}
+
+// checkReady returns an error at the field to fill when e names no slave or no PDO
+// entry.
+func (e slotEntry) checkReady() error {
+	if err := config.CheckChosen(e.slave, "slave"); err != nil {
+		return err
+	}
+	if e.index == 0 || e.dataType == nil {
+		return validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a PDO entry"), "index",
+		)
+	}
+	return nil
+}
+
+// slot returns the slot of the channel key held in field of e. A deploy calls its
+// channel name, or else what defaultName returns for the slave. The slot has no default
+// name when the slave has no identifier.
+func (r slotSlaves) slot(
+	ctx context.Context,
+	e slotEntry,
+	field string,
+	held channel.Key,
+	name string,
+	defaultName func(slave.Slave) string,
+) (config.Slot, error) {
+	s := config.EntrySlot(e.key, e.position, field, config.NameField(field))
+	s.Channel, s.Name, s.Disabled = held, name, e.disabled
+	s.DataType, s.Accepts, s.Converts = lo.FromPtr(e.dataType), e.dataTypes, true
+	s.Entry = entryAddress(e.index, e.subIndex)
+	if err := e.checkReady(); err != nil {
+		s.NotReady = validate.PathedError(err, "channels", strconv.Itoa(e.position))
+		return s, nil
+	}
+	sl, err := r.retrieve(ctx, *e.slave)
+	if err != nil {
+		return config.Slot{}, err
+	}
+	s.Entry += " of " + sl.Name
+	if sl.Identifier == "" {
+		s.Unnamed = validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "configure slave %q first", sl.Name),
+			"channels", strconv.Itoa(e.position), "device",
+		)
+		return s, nil
+	}
+	s.Default = defaultName(sl)
+	return s, nil
+}
+
+// readSlots returns the channel of each input of c, and after it the channel of its raw
+// readings when the input saves them.
+func (s *Service) readSlots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *ReadConfig,
+) ([]config.Slot, error) {
+	slaves := s.slotSlaves(snap)
+	slots := make([]config.Slot, 0, len(c.Channels))
+	for i, ch := range c.Channels {
+		if ch.Variant == nil {
+			continue
+		}
+		base := ch.Base()
+		// An unresolved channel names no PDO entry.
+		v, _ := ch.Variant.(EntryReadChannel)
+		e := slotEntry{
+			key: base.Key, position: i, slave: base.Device, disabled: base.Disabled,
+			index: v.Index, subIndex: v.SubIndex, dataType: v.DataType,
+			dataTypes: config.NumberTypes(lo.FromPtr(v.DataType)),
+		}
+		suffix := ""
+		if v.Scale != nil {
+			suffix = "_scaled"
+		}
+		slot, err := slaves.slot(
+			ctx, e, "channel", base.Channel, base.Name,
+			func(s slave.Slave) string {
+				return entryName(
+					s,
+					lo.Map(
+						s.PDOs.Inputs,
+						func(e slave.InputEntry, _ int) slave.PDOEntry {
+							return e.PDOEntry
+						},
+					),
+					v.Index,
+					v.SubIndex,
+				) + suffix
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+		slot.Scale = v.Scale
+		if v.Calibrated && unit.Measures(slot.DataType) {
+			// The Driver refuses a calibrated channel that is no float.
+			slot.DataType = telem.Float64T
+		}
+		slot = slot.Input()
+		slots = append(slots, slot)
+		if v.Raw != nil {
+			slots = append(slots, slot.Raw(v.Raw.Channel))
+		}
+	}
+	return slots, nil
+}
+
+// outputTypes returns the data types that the channels of an output of type dt may
+// have. An output of a few bits is a uint8.
+func outputTypes(dt telem.DataType) []telem.DataType {
+	if dt == telem.Uint8T {
+		return config.SwitchTypes()
+	}
+	return config.NumberTypes(dt)
+}
+
+// writeSlots returns the command and the state channel of each output of c. Outputs may
+// share either one.
+func (s *Service) writeSlots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *WriteConfig,
+) ([]config.Slot, error) {
+	slaves := s.slotSlaves(snap)
+	slots := make([]config.Slot, 0, 2*len(c.Channels))
+	for i, ch := range c.Channels {
+		if ch.Variant == nil {
+			continue
+		}
+		base := ch.Base()
+		// An unresolved channel names no PDO entry.
+		v, _ := ch.Variant.(EntryWriteChannel)
+		e := slotEntry{
+			key: base.Key, position: i, slave: base.Device, disabled: base.Disabled,
+			index: v.Index, subIndex: v.SubIndex, dataType: v.DataType,
+			dataTypes: outputTypes(lo.FromPtr(v.DataType)),
+		}
+		named := func(suffix string) func(slave.Slave) string {
+			return func(s slave.Slave) string {
+				return entryName(
+					s,
+					lo.Map(
+						s.PDOs.Outputs,
+						func(e slave.OutputEntry, _ int) slave.PDOEntry {
+							return e.PDOEntry
+						},
+					),
+					v.Index,
+					v.SubIndex,
+				) + suffix
+			}
+		}
+		cmd, err := slaves.slot(
+			ctx, e, "cmd_channel", base.CmdChannel, base.CmdChannelName, named("_cmd"),
+		)
+		if err != nil {
+			return nil, err
+		}
+		state, err := slaves.slot(
+			ctx, e, "state_channel", base.StateChannel, base.StateChannelName,
+			named("_state"),
+		)
+		if err != nil {
+			return nil, err
+		}
+		// The Driver skips a command that it cannot convert, and casts a state to the
+		// type of its channel.
+		cmd.Misfit, state.Misfit = config.MisfitKeep, config.MisfitKeep
+		cmd.Command = true
+		slots = append(slots, cmd, state)
+	}
+	return slots, nil
+}

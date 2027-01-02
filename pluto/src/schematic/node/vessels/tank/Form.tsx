@@ -14,19 +14,20 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { bounds, deep, type location, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Ends } from "@/schematic/ends";
 import { Form } from "@/schematic/node/common/form";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps } from "@/schematic/node/spec";
 import { Coil } from "@/schematic/node/vessels/coil";
+import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
@@ -61,13 +62,10 @@ type SupportsKey = schematic.VesselSupports | typeof NO_SUPPORTS;
 
 // NO_SUPPORTS_ITEM is pinned under the list, as the empty option of every select is.
 const NO_SUPPORTS_ITEM = (
-  <>
-    <Menu.Divider />
-    <Select.Item<SupportsKey> itemKey={NO_SUPPORTS} textValue="No supports">
-      <Icon.None />
-      No supports
-    </Select.Item>
-  </>
+  <Select.Item<SupportsKey> itemKey={NO_SUPPORTS} textValue="No supports">
+    <Icon.None />
+    No supports
+  </Select.Item>
 );
 
 /** CORNERS is the key of the heads option that draws corners from the border radius,
@@ -262,9 +260,12 @@ const NozzlesSection = (): ReactElement | null => {
 
 const FillForm = (): ReactElement => {
   const channel = Base.useFieldValue(path.channel);
+  const strokeColor =
+    Base.useFieldValue(path.strokeColor, { optional: true }) ?? undefined;
+  const [stroke] = Color.useValues([strokeColor]);
   return (
     <Base.Sections x>
-      <Scale.TelemForm allowNone />
+      <Scale.TelemForm />
       {primitive.isNonZero(channel) && (
         <>
           <Base.Section title="Display">
@@ -282,7 +283,7 @@ const FillForm = (): ReactElement => {
             </Scale.DisplayFields>
           </Base.Section>
           <Base.Section title="Appearance">
-            <Scale.StyleFields />
+            <Scale.StyleFields levelFallback={(t) => autoLevelColor(t, stroke)} />
           </Base.Section>
         </>
       )}

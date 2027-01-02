@@ -11,8 +11,11 @@ package setting_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
+	"math"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -26,11 +29,13 @@ import (
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -42,40 +47,237 @@ func matchInvalid() types.GomegaMatcher {
 	}, "is a validation error")
 }
 
+var _ = Describe("WithData", func() {
+	const listen = "listen: localhost:9090\ninsecure: true\n"
+	DescribeTable("Should change only the data folder",
+		func(before, after string) {
+			Expect(string(MustSucceed(setting.WithData([]byte(before), "/new disk")))).
+				To(Equal(after))
+		},
+		Entry("of a config that names one",
+			"# Set by hand\ndata: /old # here\n"+listen,
+			"# Set by hand\ndata: /new disk # here\n"+listen),
+		Entry("of a config that names none", listen, listen+"data: /new disk\n"),
+	)
+
+	It("Should quote a disk name that YAML would cut", func() {
+		data := MustSucceed(setting.WithData([]byte(listen), "/Volumes/Data #1"))
+		Expect(string(data)).To(HaveSuffix("data: '/Volumes/Data #1'\n"))
+	})
+
+	It("Should fail on a config that the Core cannot use", func() {
+		Expect(setting.WithData(nil, "/new")).Error().
+			To(MatchError("the file is empty"))
+	})
+})
+
 var _ = Describe("Parse", func() {
-	DescribeTable("Should refuse a change that is not in the list",
-		func(name, value, message string) {
-			Expect(setting.Parse(name, value)).Error().To(And(
+	DescribeTable("Should refuse what is not in the list",
+		func(message string, words ...string) {
+			Expect(setting.Parse(words)).Error().To(And(
 				matchInvalid(),
 				MatchError(ContainSubstring(message)),
 			))
 		},
-		Entry("another setting", "password", "9091", "the setting is not known"),
-		Entry("no setting", "", "9091", "the setting is not known"),
-		Entry("no value", "port", "", "from 1 to 65535"),
-		Entry("port 0", "port", "0", "from 1 to 65535"),
-		Entry("a port that is too large", "port", "65536", "from 1 to 65535"),
-		Entry("a negative port", "port", "-1", "from 1 to 65535"),
-		Entry("an address", "port", "localhost:9091", "from 1 to 65535"),
-		Entry("encryption that is true", "encryption", "true",
-			"encryption is on or off"),
-		Entry("encryption with no value", "encryption", "", "encryption is on or off"),
-		Entry("other computers in capital letters", "other-computers", "ON",
-			"other-computers is on or off"),
-		Entry("updates from the Console that are true", "console-updates", "true",
-			"console-updates is on or off"),
+		Entry("nothing", "no setting is given"),
+		Entry("another setting", "the setting is not known", "password", "9091"),
+		Entry("no name", "the setting is not known", "", "9091"),
+		Entry("a name with no value", "a setting has no value",
+			"port", "9091", "driver"),
+		Entry("a setting that is there twice", "the setting port is there twice",
+			"port", "9091", "driver", "on", "port", "9092"),
+		Entry("an empty port", "from 1 to 65535", "port", ""),
+		Entry("port 0", "from 1 to 65535", "port", "0"),
+		Entry("a port that is too large", "from 1 to 65535", "port", "65536"),
+		Entry("a negative port", "from 1 to 65535", "port", "-1"),
+		Entry("an address", "from 1 to 65535", "port", "localhost:9091"),
+		Entry("a port that browsers block", "web browsers block port 6000,",
+			"port", "6000"),
+		Entry("encryption that is true", "encryption is on or off",
+			"encryption", "true"),
+		Entry("empty encryption", "encryption is on or off", "encryption", ""),
+		Entry("networks that are on", "networks is none, all, or one network",
+			"networks", "on"),
+		Entry("an address in place of a network",
+			"networks is none, all, or one network", "networks", "192.168.1.20"),
+		Entry("two networks", "networks is none, all, or one network",
+			"networks", "192.168.1.0/24,10.0.0.0/8"),
+		Entry("a negative reserve", "disk-reserve is a number of megabytes",
+			"disk-reserve", "-1"),
+		Entry("a reserve with a unit", "disk-reserve is a number of megabytes",
+			"disk-reserve", "2GB"),
+		Entry("a reserve that is too large", "disk-reserve is a number of megabytes",
+			"disk-reserve", "4294967296"),
+		Entry("compression that is true", "compression is on or off",
+			"compression", "true"),
+		Entry("a background rate of 0",
+			"background-disk-rate is a number of megabytes from 1, or default",
+			"background-disk-rate", "0"),
+		Entry("a background rate with a unit",
+			"background-disk-rate is a number of megabytes",
+			"background-disk-rate", "20MB"),
+		Entry("a Driver in capital letters", "driver is on or off", "driver", "ON"),
+		Entry("a log that is true", "verbose is on or off", "verbose", "true"),
+		Entry("updates from the Console that are true",
+			"console-updates is on or off", "console-updates", "true"),
 	)
 
-	DescribeTable("Should know which change needs a restart",
-		func(name, value string, restarts bool) {
-			Expect(MustSucceed(setting.Parse(name, value)).Restarts()).
-				To(Equal(restarts))
+	DescribeTable("Should know which changes need a restart",
+		func(restarts bool, words ...string) {
+			Expect(MustSucceed(setting.Parse(words)).Restarts()).To(Equal(restarts))
 		},
-		Entry("the port", "port", "9091", true),
-		Entry("encryption", "encryption", "on", true),
-		Entry("other computers", "other-computers", "off", true),
-		Entry("updates from the Console", "console-updates", "on", false),
+		Entry("the port", true, "port", "9091"),
+		Entry("encryption", true, "encryption", "on"),
+		Entry("the networks", true, "networks", "none"),
+		Entry("the reserve", true, "disk-reserve", "2000"),
+		Entry("compression", true, "compression", "off"),
+		Entry("the background rate", true, "background-disk-rate", "20"),
+		Entry("the Driver", true, "driver", "off"),
+		Entry("the log", true, "verbose", "on"),
+		Entry("updates from the Console", false, "console-updates", "on"),
+		Entry("updates from the Console and the port", true,
+			"console-updates", "on", "port", "9091"),
 	)
+
+	It("Should name each setting with its new value", func() {
+		Expect(MustSucceed(setting.Parse([]string{
+			"port", "09091", "networks", "192.168.1.20/24", "disk-reserve", "02000",
+		})).String()).To(Equal(
+			"port 9091, networks 192.168.1.0/24, disk-reserve 2000",
+		))
+	})
+})
+
+var _ = Describe("The contract with the management tool", func() {
+	It("Should hold only changes that the Core can parse", func() {
+		var contract struct {
+			MacOS struct {
+				Requests []string `json:"requests"`
+			} `json:"macos"`
+			Windows struct {
+				Commands []string `json:"commands"`
+			} `json:"windows"`
+		}
+		Expect(json.Unmarshal(
+			MustSucceed(os.ReadFile("../../../../testdata/manager/requests.json")),
+			&contract,
+		)).To(Succeed())
+		changes := func(lines []string, prefix string) (found []string) {
+			for _, line := range lines {
+				if words, ok := strings.CutPrefix(line, prefix); ok {
+					found = append(found, words)
+				}
+			}
+			return found
+		}
+		lines := changes(contract.MacOS.Requests, "set ")
+		Expect(lines).ToNot(BeEmpty())
+		Expect(changes(contract.Windows.Commands, "service set ")).To(Equal(lines))
+		for _, line := range lines {
+			parsed := MustSucceed(setting.Parse(strings.Fields(line)))
+			Expect(strings.ReplaceAll(parsed.String(), ",", "")).To(Equal(line))
+		}
+	})
+
+	It("Should refuse the same blocked ports, and no other", func() {
+		var blocked []int
+		Expect(json.Unmarshal(
+			MustSucceed(os.ReadFile("../../../../testdata/manager/blocked_ports.json")),
+			&blocked,
+		)).To(Succeed())
+		var refused []int
+		for port := 1; port <= math.MaxUint16; port++ {
+			words := []string{"port", strconv.Itoa(port)}
+			if _, err := setting.Parse(words); err != nil {
+				refused = append(refused, port)
+			}
+		}
+		Expect(refused).To(Equal(blocked))
+	})
+})
+
+var _ = Describe("Read", func() {
+	read := func(config string) (installation.Settings, error) {
+		GinkgoHelper()
+		path := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(path, []byte(config), 0o600)).To(Succeed())
+		return setting.Read(path)
+	}
+
+	DescribeTable("Should return the settings in the file",
+		func(config string, want installation.Settings) {
+			Expect(read(config)).To(Equal(want))
+		},
+		Entry("only an address", "listen: localhost:9090\n", installation.Settings{
+			Listener: &installation.ListenerSettings{
+				Port: 9090, Networks: "all", Encrypted: true,
+			},
+			Driver: true,
+		}),
+		Entry("each setting",
+			"listen:\n  - address: localhost:9091\n    loopback: true\n"+
+				"insecure: true\nno-driver: true\nverbose: true\ndisk-reserve: 2000\n",
+			installation.Settings{
+				Listener: &installation.ListenerSettings{
+					Port: 9091, Networks: "none",
+				},
+				DiskReserve: new(2 * telem.Gigabyte),
+				Verbose:     true,
+			}),
+		Entry("a reserve in quotes",
+			"listen: localhost:9090\ndisk-reserve: \"2000\"\n",
+			installation.Settings{
+				Listener: &installation.ListenerSettings{
+					Port: 9090, Networks: "all", Encrypted: true,
+				},
+				DiskReserve: new(2 * telem.Gigabyte),
+				Driver:      true,
+			}),
+		Entry("one network",
+			"listen:\n  - address: localhost:9090\n    networks: [192.168.1.20/24]\n",
+			installation.Settings{
+				Listener: &installation.ListenerSettings{
+					Port: 9090, Networks: "192.168.1.0/24", Encrypted: true,
+				},
+				Driver: true,
+			}),
+		Entry("several networks",
+			"listen:\n  - address: localhost:9090\n"+
+				"    networks: [192.168.1.0/24, 10.0.0.0/8]\n",
+			installation.Settings{Driver: true}),
+		Entry("several listeners",
+			"listen:\n  - address: a:9090\n  - address: b:9091\nverbose: true\n",
+			installation.Settings{Driver: true, Verbose: true}),
+	)
+
+	DescribeTable("Should return an error for a file that the Core cannot use",
+		func(config, message string) {
+			Expect(read(config)).Error().To(MatchError(ContainSubstring(message)))
+		},
+		Entry("text that is not YAML", "listen: [\n", "did not find expected node"),
+		Entry("no content", "", "the file is empty"),
+		Entry("no listen address", "verbose: true\n", "has no listen address"),
+		Entry("a network that is none",
+			"listen:\n  - address: localhost:9090\n    networks: [home]\n",
+			"\"home\" is not a network"),
+		Entry("networks that are no list",
+			"listen:\n  - address: localhost:9090\n    networks: 7\n",
+			"cannot unmarshal"),
+		Entry("a Driver that is no boolean",
+			"listen: localhost:9090\nno-driver: 7\n", "cannot unmarshal"),
+		Entry("a log that is no boolean",
+			"listen: localhost:9090\nverbose: 7\n", "cannot unmarshal"),
+		Entry("an insecure that is no boolean",
+			"listen: localhost:9090\ninsecure: 7\n", "cannot unmarshal"),
+		Entry("a reserve that is no number",
+			"listen: localhost:9090\ndisk-reserve: much\n",
+			"disk-reserve is not a number"),
+	)
+
+	It("Should return an error when there is no file", func() {
+		Expect(setting.Read(filepath.Join(GinkgoT().TempDir(), "config.yaml"))).
+			Error().To(MatchError(os.ErrNotExist))
+	})
 })
 
 var _ = Describe("Encrypt", func() {
@@ -104,7 +306,7 @@ var _ = Describe("Encrypt", func() {
 	)
 })
 
-var _ = Describe("Change", func() {
+var _ = Describe("Changes", func() {
 	var (
 		path string
 		cfg  setting.Config
@@ -123,9 +325,9 @@ var _ = Describe("Change", func() {
 		GinkgoHelper()
 		Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
 	}
-	apply := func(ctx SpecContext, name, value string) error {
+	apply := func(ctx SpecContext, words ...string) error {
 		GinkgoHelper()
-		return MustSucceed(setting.Parse(name, value)).Apply(ctx, cfg)
+		return MustSucceed(setting.Parse(words)).Apply(ctx, cfg)
 	}
 	set := func(ctx SpecContext, port uint16) error {
 		GinkgoHelper()
@@ -144,7 +346,7 @@ var _ = Describe("Change", func() {
 				}
 				return failures[len(restarts)-1]
 			},
-			Follow: func() { follows = append(follows, read()) },
+			Follow: func() error { follows = append(follows, read()); return nil },
 		}
 	})
 
@@ -298,6 +500,81 @@ var _ = Describe("Change", func() {
 		})
 	})
 
+	Describe("The Driver, the log, and the reserve", func() {
+		const config = "# Ask Ana before a change.\nlisten: localhost:9090\n"
+
+		DescribeTable("Should change only the setting, and restart the Core",
+			func(ctx SpecContext, name, value, before, after string) {
+				write(config + before)
+				Expect(apply(ctx, name, value)).To(Succeed())
+				Expect(read()).To(Equal(config + after))
+				Expect(restarts).To(Equal([]string{read()}))
+			},
+			Entry("no Driver", "driver", "off", "", "no-driver: true\n"),
+			Entry("the Driver", "driver", "on",
+				"no-driver: true # The rig has its own.\n",
+				"no-driver: false # The rig has its own.\n"),
+			Entry("a detailed log", "verbose", "on",
+				"verbose: false\n", "verbose: true\n"),
+			Entry("a short log", "verbose", "off",
+				"Verbose: true\n", "Verbose: false\n"),
+			Entry("a reserve", "disk-reserve", "2000", "", "disk-reserve: 2000\n"),
+			Entry("no reserve", "disk-reserve", "0",
+				"disk-reserve: \"500\"\n", "disk-reserve: 0\n"),
+			Entry("the reserve that the Core picks", "disk-reserve", "default",
+				"disk-reserve: 500\n", ""),
+			Entry("no compression", "compression", "off", "", "no-compression: true\n"),
+			Entry("compression", "compression", "on",
+				"no-compression: true\n", "no-compression: false\n"),
+			Entry("a background rate", "background-disk-rate", "20",
+				"background-disk-rate: 64\n", "background-disk-rate: 20\n"),
+			Entry("the background rate that the Core picks", "background-disk-rate",
+				"default", "background-disk-rate: 20\n", ""),
+		)
+
+		It("Should say when only the last state has the old value", func(
+			ctx SpecContext,
+		) {
+			write(config)
+			cfg.Follow = func() error { return errors.New("the disk is full") }
+			Expect(apply(ctx, "console-updates", "on")).To(MatchError(
+				"saved console-updates on, but the last state of the Core has the old " +
+					"value: the disk is full",
+			))
+			Expect(read()).To(ContainSubstring("console-updates: true"))
+			Expect(restarts).To(BeEmpty())
+		})
+
+		DescribeTable("Should refuse the value that the setting has",
+			func(ctx SpecContext, name, value, before string) {
+				write(config + before)
+				Expect(apply(ctx, name, value)).To(And(
+					matchInvalid(),
+					MatchError("the Core has "+name+" "+value+" already"),
+				))
+				Expect(restarts).To(BeEmpty())
+			},
+			Entry("the Driver", "driver", "on", ""),
+			Entry("a short log", "verbose", "off", ""),
+			Entry("a reserve", "disk-reserve", "500", "disk-reserve: 500\n"),
+			Entry("the reserve that the Core picks", "disk-reserve", "default", ""),
+			Entry("compression", "compression", "on", ""),
+			Entry("the background rate that the Core picks",
+				"background-disk-rate", "default", ""),
+		)
+
+		It("Should name the reserve that the Core picks after a failed start", func(
+			ctx SpecContext,
+		) {
+			write(config)
+			failures = []error{errors.New("no license")}
+			Expect(apply(ctx, "disk-reserve", "2000")).To(MatchError(
+				"the Core has disk-reserve default again: the restart with " +
+					"disk-reserve 2000 failed: no license",
+			))
+		})
+	})
+
 	Describe("A start that fails with the new port", func() {
 		const config = "listen:   localhost:9090   # keep\n"
 		BeforeEach(func() {
@@ -328,8 +605,8 @@ var _ = Describe("Change", func() {
 				failures = append(failures, errors.New("port 9090 is in use"))
 				Expect(set(ctx, FreePort())).To(MatchError(And(
 					HavePrefix(
-						"port 9090 is back, but the Core does not start with it: "+
-							"port 9090 is in use. ",
+						"the config file has port 9090 again, but the Core does not "+
+							"start with it: port 9090 is in use. ",
 					),
 					HaveSuffix(": no license"),
 				)))
@@ -355,7 +632,7 @@ var _ = Describe("Change", func() {
 		})
 	})
 
-	Describe("Encryption and other computers", func() {
+	Describe("Encryption and networks", func() {
 		// firewall holds whether the firewall is open, after each change of it.
 		var (
 			firewall []bool
@@ -526,7 +803,7 @@ var _ = Describe("Change", func() {
 		DescribeTable("Should let in only programs on this computer",
 			func(ctx SpecContext, before, after string) {
 				write(before)
-				Expect(apply(ctx, "other-computers", "off")).To(Succeed())
+				Expect(apply(ctx, "networks", "none")).To(Succeed())
 				Expect(read()).To(MatchYAML(after))
 				Expect(firewall).To(Equal([]bool{false}))
 				Expect(restarts).To(HaveLen(1))
@@ -552,7 +829,7 @@ var _ = Describe("Change", func() {
 
 		It("Should let in other computers", func(ctx SpecContext) {
 			write(list(plain + "      loopback: true\n"))
-			Expect(apply(ctx, "other-computers", "on")).To(Succeed())
+			Expect(apply(ctx, "networks", "all")).To(Succeed())
 			Expect(read()).To(Equal(list(plain)))
 			Expect(firewall).To(Equal([]bool{true}))
 			Expect(restarts).To(HaveLen(1))
@@ -562,9 +839,110 @@ var _ = Describe("Change", func() {
 			ctx SpecContext,
 		) {
 			write(installed())
-			Expect(apply(ctx, "other-computers", "on")).To(Succeed())
+			Expect(apply(ctx, "networks", "all")).To(Succeed())
 			Expect(read()).To(Equal(installed()))
 			Expect(firewall).To(Equal([]bool{true}))
+			Expect(restarts).To(BeEmpty())
+		})
+
+		DescribeTable("Should let in only the clients on one network",
+			func(ctx SpecContext, before, after string) {
+				write(before)
+				Expect(apply(ctx, "networks", "192.168.1.20/24")).To(Succeed())
+				Expect(read()).To(MatchYAML(after))
+				Expect(firewall).To(Equal([]bool{true}))
+				Expect(restarts).To(HaveLen(1))
+				Expect(apply(ctx, "networks", "none")).To(Succeed())
+				Expect(read()).ToNot(ContainSubstring("networks"))
+				Expect(read()).To(ContainSubstring("loopback: true"))
+			},
+			Entry("after all networks",
+				"insecure: true\nlisten: localhost:9090\n",
+				"insecure: true\nlisten:\n  - address: localhost:9090\n"+
+					"    cert: {source: auto}\n    networks: [192.168.1.0/24]\n"),
+			Entry("after no networks",
+				"listen:\n  - address: localhost:9090\n    loopback: true\n",
+				"listen:\n  - address: localhost:9090\n"+
+					"    networks: [192.168.1.0/24]\n"),
+			Entry("after another network",
+				"listen:\n  - address: localhost:9090\n    networks: [10.0.0.0/8]\n",
+				"listen:\n  - address: localhost:9090\n"+
+					"    networks: [192.168.1.0/24]\n"),
+		)
+
+		It("Should let in the clients on each network again", func(ctx SpecContext) {
+			write(list("      networks:\n        - 192.168.1.0/24\n"))
+			Expect(apply(ctx, "networks", "all")).To(Succeed())
+			Expect(read()).To(Equal(list("")))
+			Expect(firewall).To(Equal([]bool{true}))
+		})
+
+		It("Should give the Core a file that it can read", func(ctx SpecContext) {
+			write(installed())
+			Expect(apply(ctx, "networks", "192.168.1.0/24", "encryption", "on")).
+				To(Succeed())
+			v := viper.New()
+			v.SetConfigFile(path)
+			Expect(v.ReadInConfig()).To(Succeed())
+			Expect(MustSucceed(listener.Parse(v))).To(Equal(listener.Configs{{
+				Address:       MustSucceed(xnet.Parse("localhost:9090")),
+				Cert:          listener.CertConfig{Source: "auto"},
+				PlainLoopback: true,
+				Networks: []netip.Prefix{
+					MustSucceed(listener.ParseNetwork("192.168.1.0/24")),
+				},
+			}}))
+		})
+
+		It("Should save several changes at once, with one restart", func(
+			ctx SpecContext,
+		) {
+			write(installed())
+			port := strconv.Itoa(int(FreePort()))
+			Expect(apply(ctx,
+				"port", port, "encryption", "on", "networks", "none",
+				"driver", "off", "verbose", "on", "disk-reserve", "2000",
+				"console-updates", "on",
+			)).To(Succeed())
+			Expect(restarts).To(Equal([]string{read()}))
+			Expect(follows).To(BeEmpty())
+			Expect(firewall).To(Equal([]bool{false}))
+			Expect(setting.Read(path)).To(Equal(installation.Settings{
+				Listener: &installation.ListenerSettings{
+					Port:      uint16(MustSucceed(strconv.ParseUint(port, 10, 16))),
+					Networks:  "none",
+					Encrypted: true,
+				},
+				DiskReserve: new(2 * telem.Gigabyte),
+				Verbose:     true,
+			}))
+			Expect(installation.ConsoleUpdates(path)).To(BeTrue())
+		})
+
+		It("Should leave out the settings that have their value", func(
+			ctx SpecContext,
+		) {
+			write(installed())
+			failures = []error{errors.New("no license")}
+			Expect(apply(ctx, "port", "9090", "driver", "off", "networks", "all")).
+				To(MatchError(
+					"the Core has driver on again: the restart with driver off " +
+						"failed: no license",
+				))
+			Expect(read()).To(Equal(installed()))
+			Expect(apply(ctx, "port", "9090", "console-updates", "on")).To(Succeed())
+			Expect(restarts).To(HaveLen(2))
+			Expect(follows).To(HaveLen(1))
+		})
+
+		It("Should save nothing when one of the changes fails", func(
+			ctx SpecContext,
+		) {
+			config := installed() + "verbose: 7\n"
+			write(config)
+			Expect(apply(ctx, "encryption", "on", "verbose", "on")).
+				To(MatchError(ContainSubstring("the setting verbose: ")))
+			Expect(read()).To(Equal(config))
 			Expect(restarts).To(BeEmpty())
 		})
 
@@ -584,11 +962,11 @@ var _ = Describe("Change", func() {
 			Entry("encryption on", "listen: localhost:9090\n", "encryption", "on"),
 			Entry("encryption off",
 				"insecure: true\nlisten: localhost:9090\n", "encryption", "off"),
-			Entry("other computers on",
-				"listen: localhost:9090\n", "other-computers", "on"),
-			Entry("other computers off",
+			Entry("all networks",
+				"listen: localhost:9090\n", "networks", "all"),
+			Entry("no networks",
 				"listen:\n  - address: localhost:9090\n    loopback: true\n",
-				"other-computers", "off"),
+				"networks", "none"),
 		)
 
 		DescribeTable("Should change nothing in a file that it cannot change",
@@ -612,7 +990,7 @@ var _ = Describe("Change", func() {
 			Entry("encryption off with two listeners", "encryption", "off",
 				"listen:\n  - address: a:9090\n  - address: b:9091\n",
 				"the file has 2 listeners"),
-			Entry("other computers with two listeners", "other-computers", "off",
+			Entry("the networks with two listeners", "networks", "none",
 				"listen:\n  - address: a:9090\n  - address: b:9091\n",
 				"the file has 2 listeners"),
 			Entry("encryption on with a certificate of a person", "encryption", "on",
@@ -621,12 +999,20 @@ var _ = Describe("Change", func() {
 			Entry("encryption on with a key of a person", "encryption", "on",
 				"insecure: true\nlisten: localhost:9090\nnode-key: mine.key\n",
 				"[--node-key] cannot be combined with a listen list"),
-			Entry("other computers off with a host name", "other-computers", "off",
+			Entry("no networks with a host name", "networks", "none",
 				"insecure: true\nlisten: core.example.com:9090\n",
 				"must use the host localhost or 127.0.0.1, not \"core.example.com\""),
 			Entry("an insecure that is no boolean", "encryption", "on",
 				"insecure: 7\nlisten: localhost:9090\n", "cannot unmarshal"),
 		)
+
+		It("Should refuse a file with several networks", func(ctx SpecContext) {
+			config := list("      networks: [192.168.1.0/24, 10.0.0.0/8]\n")
+			write(config)
+			Expect(apply(ctx, "networks", "all")).
+				To(MatchError(ContainSubstring("the file has 2 networks")))
+			Expect(read()).To(Equal(config))
+		})
 
 		It("Should change nothing when it cannot make the certificates", func(
 			ctx SpecContext,
@@ -649,7 +1035,7 @@ var _ = Describe("Change", func() {
 			}
 			config := list(plain + "      loopback: true\n")
 			write(config)
-			Expect(apply(ctx, "other-computers", "on")).To(MatchError(
+			Expect(apply(ctx, "networks", "all")).To(MatchError(
 				"failed to change the firewall: a policy owns the firewall",
 			))
 			Expect(read()).To(Equal(config))
@@ -659,7 +1045,7 @@ var _ = Describe("Change", func() {
 		It("Should put the firewall back when the save fails", func(ctx SpecContext) {
 			write(list(plain + "      loopback: true\n"))
 			cfg.Save = func([]byte) error { return errors.New("the disk is full") }
-			Expect(apply(ctx, "other-computers", "on")).
+			Expect(apply(ctx, "networks", "all")).
 				To(MatchError(ContainSubstring("the disk is full")))
 			Expect(firewall).To(Equal([]bool{true, false}))
 		})
@@ -670,10 +1056,9 @@ var _ = Describe("Change", func() {
 			failures = []error{
 				errors.New("a Desktop license works on this computer only"),
 			}
-			Expect(apply(ctx, "other-computers", "on")).To(MatchError(
-				"the Core has other-computers off again: the restart with " +
-					"other-computers on failed: a Desktop license works on this " +
-					"computer only",
+			Expect(apply(ctx, "networks", "all")).To(MatchError(
+				"the Core has networks none again: the restart with networks all " +
+					"failed: a Desktop license works on this computer only",
 			))
 			Expect(read()).To(Equal(config))
 			Expect(firewall).To(Equal([]bool{true, false}))

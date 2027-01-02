@@ -28,7 +28,7 @@ const createStore = (initial: State) => {
     getSnapshot: () => state,
     set: (next: State) => {
       state = next;
-      listeners.forEach((l) => l());
+      for (const l of listeners) l();
     },
   };
 };

@@ -55,6 +55,35 @@ var _ = Describe("Pointers", func() {
 		Expect(state.NewPointers(a, b, c).Size()).To(Equal(telem.Size(48)))
 	})
 
+	It("Should give the offset after its last sample", func() {
+		Expect(state.NewPointers().End()).To(BeZero())
+		Expect(state.NewPointers(a, c).End()).To(BeEquivalentTo(48))
+	})
+
+	DescribeTable(
+		"Should give the time range of its samples",
+		func(want telem.TimeRange, ps ...state.Pointer) {
+			Expect(state.NewPointers(ps...).TimeRange()).To(Equal(want))
+		},
+		Entry("no pointer", telem.TimeRange{}),
+		Entry("one pointer", telem.TimeRange{Start: 10, End: 13}, a),
+		Entry("pointers in time order", telem.TimeRange{Start: 10, End: 31}, a, b, c),
+		Entry("the last in time first", telem.TimeRange{Start: 10, End: 31}, c, a, b),
+		Entry("the first in time last", telem.TimeRange{Start: 10, End: 31}, b, c, a),
+		Entry(
+			"a pointer over the time of the others",
+			telem.TimeRange{Start: 5, End: 41},
+			state.Pointer{First: 5, Last: 40, Samples: 2},
+			a,
+			b,
+		),
+		Entry("stamps before zero", telem.TimeRange{Start: -9, End: -1}, state.Pointer{
+			First:   -9,
+			Last:    -2,
+			Samples: 2,
+		}),
+	)
+
 	It("Should panic at an index that it holds no pointer at", func() {
 		ps := state.NewPointers(a, b)
 		Expect(func() { ps.At(2) }).To(Panic())

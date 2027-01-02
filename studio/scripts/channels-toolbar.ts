@@ -12,7 +12,8 @@ import { capture, fixtures } from "@/index";
 /**
  * Docs `client/channels/toolbar`: with an empty line plot open on live data, open the
  * Channels toolbar, double-click tank_pressure onto the plot, drag tank_temperature
- * onto it, browse a channel's context menu, and group both channels as "Tank".
+ * onto it, browse a channel's context menu, and move both channels to a new folder
+ * "Tank".
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry({ prefix: "tank" });
@@ -68,7 +69,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.click(temperature, { text: true });
     await page.keyboard.up("ControlOrMeta");
     await session.hold(400);
-    await capture.contextMenu(session, temperature, "Group selection");
+    await capture.contextMenu(session, temperature, "Move to new folder");
     const editable = page
       .locator(".lyra-text--editable[contenteditable='true']")
       .first();

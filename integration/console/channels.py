@@ -35,6 +35,7 @@ class ChannelClient(ResourceClient):
 
     ITEM_PREFIX = "channel:"
     _HEADER = ".console-toolbar__header"
+    _GLOBAL_TOGGLE = ".console-global-section__header [aria-expanded]"
     _SEARCH_FIELD = "input[placeholder='Search channels']"
 
     def __init__(
@@ -71,8 +72,15 @@ class ChannelClient(ResourceClient):
         return item
 
     def show_channels(self) -> None:
-        """Show the channels pane in the sidebar if not already visible."""
+        """Show the channels pane in the sidebar if not already visible, with its
+        Global section open. A channel that the client creates in no project is there.
+        """
         self.layout.show_resource_toolbar("Channels")
+        self.layout.page.locator(self._HEADER).first.wait_for(state="visible")
+        # Search results take the place of the section.
+        section = self.layout.page.locator(self._GLOBAL_TOGGLE)
+        if section.count() > 0 and section.get_attribute("aria-expanded") == "false":
+            section.click()
         self.layout.page.locator(f"div[id^='{self.ITEM_PREFIX}']").first.wait_for(
             state="visible", timeout=5000
         )
@@ -186,7 +194,7 @@ class ChannelClient(ResourceClient):
 
         :param name: The name for the calculated channel.
         :param expression: The calculation expression (e.g., "channel_a * 2").
-        :returns: None if successful, error message string if failed.
+        :returns: None if successful, else the error under the expression.
         """
         self.open_create_calculated_modal()
 
@@ -206,43 +214,35 @@ class ChannelClient(ResourceClient):
             name_input.wait_for(state="hidden", timeout=3000)
             return None
         except PlaywrightTimeoutError:
-            if modal.count() > 0:
-                modal_text = modal.inner_text()
-                if "Failed to create calculated channel" in modal_text:
-                    error_start = modal_text.find("Failed to create calculated channel")
-                    error_section = modal_text[error_start:]
-                    for delimiter in ["\n\nCreate more", "\n\nSave"]:
-                        if delimiter in error_section:
-                            error_section = error_section[
-                                : error_section.find(delimiter)
-                            ]
-                            break
-                    self.close_modal()
-                    return error_section.strip()
+            error = modal.locator(".lyra-field__expression .lyra-input-help-text")
+            text = error.inner_text().strip() if error.count() > 0 else ""
             self.close_modal()
-            return "Unknown error"
+            return text or "Unknown error"
         finally:
             self.hide_channels()
 
     def edit_calculated(self, name: str, *, new_expression: str) -> None:
-        """Edit a calculated channel's expression via context menu.
+        """Edit a calculated channel's expression on the page of the channel.
 
         :param name: The name of the calculated channel to edit.
         :param new_expression: The new calculation expression.
         """
-        self._ctx_menu_action(name, "Edit calculation")
+        self.open(name)
+        self.wait_for_page(name)
+        page = self.layout.page.locator(".console-record-page").visible
+        page.get_by_role("button", name="Edit calculation", exact=True).click()
 
-        editor = self.layout.wait_for_selector_visible(".monaco-editor")
+        editor = page.locator(".monaco-editor")
+        editor.wait_for(state="visible")
         editor.click()
         self.layout.wait_for_selector_visible(".monaco-editor.focused")
         self.layout.sleep(50)
         self.layout.select_all_and_type(new_expression)
 
-        modal = self.layout.locator(self.layout.MODAL_SELECTOR)
-        modal.locator("button").filter(has_text="Save").click()
+        click_past(page.get_by_role("button", name="Save"))
         self.layout.wait_for_hidden(editor)
 
-        self.hide_channels()
+        self.layout.close_tab(name)
 
     def hard_reload(self) -> None:
         """Trigger hard reload from channel context menu.
@@ -391,6 +391,32 @@ class ChannelClient(ResourceClient):
         result = self.tree.group_exists(name)
         self.hide_channels()
         return result
+
+    def open(self, name: str) -> None:
+        """Double-click a channel in the sidebar.
+
+        :param name: The name of the channel to open.
+        """
+        self.show_channels()
+        item = self._find_channel_item(name)
+        if item is None:
+            raise ValueError(f"Channel {name} not found")
+        item.dblclick()
+
+    def plot(self, name: str) -> None:
+        """Open a new line plot of a channel from its context menu.
+
+        :param name: The name of the channel to plot.
+        """
+        self._ctx_menu_action(name, "Plot")
+
+    def wait_for_page(self, name: str) -> None:
+        """Wait until the page of a channel shows.
+
+        :param name: The name of the channel.
+        """
+        page = self.layout.page.locator(".console-record-page").visible
+        expect(page.get_by_label("Name", exact=True)).to_have_value(name, timeout=5000)
 
     def copy_link(self, name: str) -> str:
         """Copy link to a channel via context menu.

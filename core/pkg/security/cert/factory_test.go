@@ -10,6 +10,10 @@
 package cert_test
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -497,7 +501,7 @@ var _ = Describe("Factory", func() {
 			moved := newFactory("new.synnaxlabs.com")
 			Expect(
 				moved.CreateNodePairIfStale(),
-			).To(MatchError(ContainSubstring("CA certificate not found")))
+			).To(MatchError(ContainSubstring("CA private key not found")))
 			Expect(serialOf(f)).To(Equal(before))
 			c, _ := MustSucceed2(f.Loader.LoadNodePair())
 			Expect(c.DNSNames).To(ConsistOf("old.synnaxlabs.com"))
@@ -510,7 +514,7 @@ var _ = Describe("Factory", func() {
 			moved := newFactory("new.synnaxlabs.com")
 			Expect(
 				moved.CreateNodePairIfStale(),
-			).To(MatchError(ContainSubstring("CA certificate not found")))
+			).To(MatchError(ContainSubstring("CA private key not found")))
 			Expect(fs.Remove("/usr/local/synnax/certs/ca.crt")).To(Succeed())
 			Expect(f.CreateCAPair()).To(Succeed())
 			Expect(moved.CreateNodePairIfStale()).To(Succeed())
@@ -635,6 +639,67 @@ var _ = Describe("Factory", func() {
 			tlsC := MustSucceed(f.SignNodeCert([]string{"synnaxlabs.com"}))
 			expectChainsToCA(f, MustSucceed(x509.ParseCertificate(tlsC.Certificate[0])))
 		})
+		// Each node key is RSA, so these entries also show that the CA key decides.
+		DescribeTable("Should sign with the algorithm that fits an existing CA key",
+			func(
+				newKey func() (crypto.Signer, error),
+				caAlgo, expected x509.SignatureAlgorithm,
+			) {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:      fs,
+					Hosts:   []string{"synnaxlabs.com"},
+					KeySize: testutil.SmallKeySize,
+				}))
+				key := MustSucceed(newKey())
+				tmpl := &x509.Certificate{
+					SerialNumber:          big.NewInt(1),
+					Subject:               pkix.Name{CommonName: "Synnax CA"},
+					NotBefore:             time.Now().Add(-time.Hour),
+					NotAfter:              time.Now().Add(time.Hour),
+					KeyUsage:              x509.KeyUsageCertSign,
+					BasicConstraintsValid: true,
+					IsCA:                  true,
+					SignatureAlgorithm:    caAlgo,
+				}
+				ca := MustSucceed(
+					x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key),
+				)
+				cfg := f.Config()
+				writePEM(cfg.FS, cfg.CACertPath, xpem.FromCertBytes(ca))
+				writePEM(
+					cfg.FS,
+					cfg.CAKeyPath,
+					MustSucceed(xpem.FromPrivateKey(key)),
+				)
+				Expect(f.CreateAll()).To(Succeed())
+				after, _ := MustSucceed2(f.Loader.LoadCAPair())
+				Expect(after.Raw).To(Equal(ca))
+				onDisk, _ := MustSucceed2(f.Loader.LoadNodePair())
+				inMemory := MustSucceed(f.SignNodeCert([]string{"synnaxlabs.com"})).Leaf
+				for _, c := range []*x509.Certificate{onDisk, inMemory} {
+					Expect(c.PublicKeyAlgorithm).To(Equal(x509.RSA))
+					Expect(c.SignatureAlgorithm).To(Equal(expected))
+					expectChainsToCA(f, c)
+				}
+			},
+			Entry("RSA, signed with SHA-256 by an earlier version",
+				func() (crypto.Signer, error) {
+					return rsa.GenerateKey(rand.Reader, 2048)
+				}, x509.SHA256WithRSA, x509.SHA384WithRSA),
+			Entry("ECDSA P-256", func() (crypto.Signer, error) {
+				return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			}, x509.ECDSAWithSHA256, x509.ECDSAWithSHA256),
+			Entry("ECDSA P-384", func() (crypto.Signer, error) {
+				return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+			}, x509.ECDSAWithSHA384, x509.ECDSAWithSHA384),
+			Entry("ECDSA P-521", func() (crypto.Signer, error) {
+				return ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+			}, x509.ECDSAWithSHA512, x509.ECDSAWithSHA512),
+			Entry("Ed25519", func() (crypto.Signer, error) {
+				_, key, err := ed25519.GenerateKey(rand.Reader)
+				return key, err
+			}, x509.PureEd25519, x509.PureEd25519),
+		)
 	})
 })
 

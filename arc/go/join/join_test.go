@@ -221,26 +221,22 @@ var _ = Describe("Join", func() {
 				`input 1 has data type "", which has no known density`,
 			)))
 		})
-		DescribeTable(
-			"Should refuse arrival-timed inputs that the join cannot take",
-			func(arrivalTimed int, live bool, message string) {
+		DescribeTable("Should refuse an arrival-timed primary",
+			func(live bool) {
 				inputs := floatInputs(2)
-				inputs[arrivalTimed].ArrivalTimed = true
+				inputs[0].ArrivalTimed = true
 				Expect(join.New(join.Config{
 					Inputs: inputs,
 					Live:   live,
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
+					MatchError(ContainSubstring(
+						"primary input 0 cannot pair by arrival",
+					)),
 				))
 			},
-			Entry(
-				"an arrival-timed primary",
-				0,
-				true,
-				"primary input 0 cannot pair by arrival",
-			),
-			Entry("a history join", 1, false, "only a live join pairs by arrival"),
+			Entry("of a live join", true),
+			Entry("of a history join", false),
 		)
 	})
 

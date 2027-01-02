@@ -39,8 +39,10 @@ Rules:
 - Not every domain needs every layer.
 - Platform vs feature is decided by fan-in: if other domains depend on it, it's
   platform; if it's a leaf, it's feature.
-- Barrels everywhere: each domain folder in each layer has `index.ts` doing
-  `export * as Domain from "@/<layer>/<domain>/external"`.
+- Barrels everywhere: each domain folder in each layer has an `index.ts` that forms its
+  namespace with `export * as Domain from "..."`. When one file holds all the exports,
+  `index.ts` names that file. A folder has an `external.ts` only when it exports from
+  several files, exports chosen names, or another layer's `external.ts` merges it.
 
 ## Mounting side effects
 
@@ -96,10 +98,9 @@ and `createSlice` reducers. Side effects go in middleware.
 **A Core record's key is opaque** — `LOCAL`, `SERVED`, `EMBEDDED`, a UUID for the rest —
 so editing an address never moves an entry. Stored state is partitioned by the **cluster
 key** the record caches on connect, so two records reaching one cluster share its state.
-The record's key is machine-local, so desktop deep links name the cluster instead
-(`synnax://cluster/<cluster-key>/<type>/<key>`) and resolve to whatever record this
-machine reaches it through. A browser link is the served Console's address with `type`
-and `key` query parameters. It names no cluster and opens on the page's Core.
+The record's key is machine-local, so a link never holds it: a link is the address of
+the browser Console that the Core serves, with `type` and `key` query parameters. It
+names no cluster and opens on the page's Core.
 
 ### Persistence (`session/persist/`)
 
@@ -108,7 +109,7 @@ Main window only, 250ms debounce. Every slice is declared in exactly one scope i
 
 | Scope       | Slices                                              |
 | ----------- | --------------------------------------------------- |
-| `global`    | account, core, color, shortcut, theme               |
+| `global`    | account, channel, core, color, shortcut, theme      |
 | `core`      | fileBrowser, project, range, status                 |
 | `project`   | drift                                               |
 | `window`    | line_plot, log, nav, panels, schematic, table       |

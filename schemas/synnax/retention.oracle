@@ -1,0 +1,217 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/label"
+import "schemas/synnax/resource"
+import "schemas/x/filter"
+import "schemas/x/patch"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/retention"
+@py output "client/py/synnax/retention"
+@ts output "client/ts/src/retention"
+
+Key = uuid {
+    @doc value "is the key of a retention rule."
+}
+
+Protection struct {
+    label label.Key?      {
+        @doc value     """
+            is the label of the ranges whose data the entry keeps. Absent for the data
+            inside any range.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    keep  telem.TimeSpan? {
+        @doc value """
+            is how long the entry keeps the data, at least one hour. Absent keeps it
+            forever.
+        """
+    }
+
+    @doc value  "keeps the data inside ranges longer than the base time of a rule."
+    @go marshal
+}
+
+Rule struct {
+    key         Key = create {
+        @doc value "is the key of the rule."
+        @key
+    }
+    target      resource.ID?    {
+        @doc value     """
+            is the project, channel folder, or channel whose data the rule covers.
+            Absent for the whole Core. The rule nearest to a channel applies to it: its
+            own, then that of its folder, of each folder above, of its project, and of
+            the Core.
+        """
+        @ref kind      place
+        @ref on_delete cascade
+        @ref types     project group channel
+        @ref unique
+    }
+    keep        telem.TimeSpan? {
+        @doc value """
+            is how long the rule keeps data, at least one hour. Absent keeps it forever.
+        """
+        @patch
+    }
+    keep_longer Protection[]    {
+        @doc value """
+            is the data that the rule keeps longer than its base time. When several
+            entries cover the same data, the longest time applies.
+        """
+        @patch
+    }
+
+    action Create {
+        rule Rule
+
+        @doc value """
+            replaces the rule with the given created state. Emitted by the Core when a
+            rule is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     "tells the Core how long to keep the telemetry of its target."
+    @go entry      "retention_rule"
+    @go imex       schema
+    @go marshal
+    @go migrate
+    @resource type "retention_rule"
+    @retrieve
+}
+
+Kept struct {
+    label      label.Key?       {
+        @doc value """
+            is the label of the entry of the rule that kept the data. Absent for the
+            entry of data inside any range.
+        """
+    }
+    time_range telem.TimeRange  {
+        @doc value "is the time that the entry kept."
+    }
+    lost       telem.TimeStamp? {
+        @doc value """
+            is when a pass found that the entry no longer keeps the time. Absent while
+            it does.
+        """
+    }
+
+    @cpp omit
+    @doc value  "is a stretch of time that an entry of a rule kept in the last day."
+    @go marshal
+    @go output  "core/pkg/service/retention"
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+Coverage struct {
+    rule     Key                               {
+        @doc value "is the key of the rule."
+        @key
+    }
+    starts   telem.TimeStamp                   {
+        @doc value """
+            is when the rule starts to delete: 24 hours after a person made it or
+            shortened a time of it.
+        """
+    }
+    channels map<channel.Key, telem.TimeStamp> {
+        @doc value "is when a pass first found each channel under the rule."
+    }
+    kept     Kept[]                            {
+        @doc value "is the time that the rule kept in the last day."
+    }
+    held     telem.TimeStamp?                  {
+        @doc value """
+            is when a pass first held the delete of the rule, because all rules together
+            would delete more than half of all stored data. Absent when it did not.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is what a retention rule covered in the last day, which the Core cannot work out
+        again. Only the Core writes it, and it goes with its rule.
+    """
+    @go entry   "retention_coverage"
+    @go marshal
+    @go output  "core/pkg/service/retention"
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+Preview struct {
+    starts      telem.TimeStamp {
+        @doc value """
+            is when the rule starts to delete. A save that makes a time shorter moves it
+            to 24 hours after the save.
+        """
+    }
+    size        telem.Size      {
+        @doc value """
+            is the disk space of the samples that the rule deletes when it starts, or
+            now when it has started.
+        """
+    }
+    freed       telem.Size      {
+        @doc value """
+            is the disk space that the delete gives back. It can be less than size,
+            because a file with samples that stay gives back space only once enough of
+            it is deleted. It can be more than size, because it counts what earlier
+            deletes left in the same files.
+        """
+    }
+    kept_size   telem.Size      {
+        @doc value """
+            is the disk space of the samples that are older than the base time and that
+            keep_longer keeps.
+        """
+    }
+    kept_ranges uint32          {
+        @doc value "is how many ranges keep samples that are older than the base time."
+    }
+
+    @doc value """
+        is what a retention rule deletes and keeps of the samples in storage. The sizes
+        are estimates, because a preview reads no samples.
+    """
+}
+
+Where filter Rule {
+    key
+    targets    resource.ID[] {
+        @doc value "matches the rules of the given projects, folders, and channels."
+    }
+    has_target bool          {
+        @doc value """
+            matches the rules that have a target, or the rule of the whole Core when
+            false.
+        """
+    }
+
+    @doc value         "is a filter that selects retention rules."
+    @go request_output "core/pkg/api/retention"
+}

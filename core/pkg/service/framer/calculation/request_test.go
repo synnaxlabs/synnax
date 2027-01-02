@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -545,11 +546,11 @@ var _ = Describe("Request", func() {
 			func(ctx SpecContext) {
 				r := open(ctx)
 				rm := openRequest(ctx, r.svc.Service, r.calc)
-				r.svc.fail(errors.New("compile failed again"))
+				r.svc.fail(errors.Wrap(validate.ErrValidation, "compile failed again"))
 				save(ctx, r.calc, "return %s * 3", r.base)
 				Eventually(storedStatus).WithArguments(ctx, r.calc).Should(SatisfyAll(
 					HaveField("Message", "Failed to request calculation"),
-					HaveField("Description", ContainSubstring("compile failed again")),
+					HaveField("Description", HaveSuffix("compile failed again")),
 				))
 				r.svc.fail(nil)
 				save(ctx, r.calc, "return %s * 4", r.base)

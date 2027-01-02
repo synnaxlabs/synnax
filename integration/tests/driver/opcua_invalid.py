@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -21,7 +21,6 @@ import synnax as sy
 from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    assert_configure_not_found,
     assert_create_refused,
     assert_deploy_fails,
     assert_duplicate_channel_rejected,
@@ -34,7 +33,7 @@ class OPCUAInvalidConfig(SimulatorCase):
     Tests (run sequentially):
         1. Nonexistent device — device key that doesn't exist.
         2. No enabled channels — all channels disabled.
-        3. Invalid rates — sample rate less than stream rate.
+        3. Invalid rates — stream rate above the sample rate, refused on the save.
         4. Nonexistent channel key — Synnax channel that doesn't exist.
         5. Invalid node ID — node that doesn't exist on the server.
         6. Duplicate channel — two tasks using the same channel.
@@ -62,7 +61,9 @@ class OPCUAInvalidConfig(SimulatorCase):
             self._float_channel("opcua_inv_dev_ch"),
             device=uuid4(),
         )
-        assert_configure_not_found(self, task, "a nonexistent server")
+        assert_create_refused(
+            self, task, "a nonexistent server", "config.device", "does not exist"
+        )
 
     def test_no_enabled_channels(self) -> None:
         """Configure a read task with all channels disabled."""
@@ -75,7 +76,8 @@ class OPCUAInvalidConfig(SimulatorCase):
         assert_deploy_fails(self, task, "no enabled channels")
 
     def test_invalid_rates(self) -> None:
-        """Configure a read task with sample rate less than stream rate."""
+        """Save a read task with a stream rate above the sample rate. The save is
+        refused."""
         self.log("Testing: Invalid rates (sample_rate < stream_rate)")
         task = self._read_task(
             "OPCUA Invalid Rate Test",
@@ -83,16 +85,16 @@ class OPCUAInvalidConfig(SimulatorCase):
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
-        assert_deploy_fails(self, task, "invalid rates")
+        assert_create_refused(
+            self, task, "invalid rates", "stream_rate: must be less than or equal to"
+        )
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. The Core
-        refuses the binding with a validation error."""
+        refuses the task with a validation error."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("OPCUA Invalid Channel Key Test", 999999999)
-        message = assert_create_refused(self.client, task, "a nonexistent channel key")
-        assert "999999999" in message, f"Refusal should name the channel, got {message}"
-        self.log(f"  Correctly refused (a nonexistent channel key): {message}")
+        assert_create_refused(self, task, "a nonexistent channel key", "999999999")
 
     def test_invalid_node_id(self) -> None:
         """Start a read task with a node ID that doesn't exist on the server."""

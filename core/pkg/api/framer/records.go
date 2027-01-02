@@ -134,18 +134,20 @@ func (s *recordFilter) missedRanges() map[channel.Key]telem.TimeRange {
 	return ranges
 }
 
-// allowed returns the check of the subject's current policies, adds them to held, and
-// returns whether they grant other access than the policies of the last check.
+// allowed returns the check of the subject's current rights. It adds the policies to
+// held, and returns whether they grant other access than the policies of the last
+// check.
 func (s *recordFilter) allowed(
 	ctx context.Context,
 ) (func(resource.ID) bool, bool, error) {
-	var policies []policy.Policy
+	var rights rbac.Rights
 	if err := s.service.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		policies, err = s.service.cfg.RBAC.NewEnforcer(snap).Policies(ctx, s.subject)
+		rights, err = s.service.cfg.RBAC.NewEnforcer(snap).Rights(ctx, s.subject)
 		return err
 	}); err != nil {
 		return nil, false, err
 	}
+	policies := rights.Policies()
 	// The policies come in no fixed order, and SameAccess compares them in order.
 	slices.SortFunc(policies, func(a, b policy.Policy) int {
 		return a.Key.Compare(b.Key)
@@ -155,7 +157,7 @@ func (s *recordFilter) allowed(
 	}
 	changed := !rbac.SameAccess(s.policies, policies)
 	s.policies = policies
-	return rbac.Allows(s.subject, policies, access.ActionRetrieve), changed, nil
+	return rights.Allowed(access.ActionRetrieve), changed, nil
 }
 
 func (s *recordFilter) carriesRecords(fr Frame) bool {
@@ -207,6 +209,7 @@ func keepAllowed(
 		Alignment:         series.Alignment,
 		AlignmentMultiple: series.AlignmentMultiple,
 		Clock:             series.Clock,
+		Unit:              series.Unit,
 	}
 	variable := series.DataType.IsVariable()
 	anyGone := false

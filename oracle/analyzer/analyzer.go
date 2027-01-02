@@ -121,6 +121,7 @@ func Analyze(
 	}
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
+	validateSensitive(table, diag)
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
@@ -129,6 +130,7 @@ func Analyze(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -168,6 +170,7 @@ func AnalyzeSeeded(
 	}
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
+	validateSensitive(table, diag)
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
@@ -176,6 +179,7 @@ func AnalyzeSeeded(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -400,6 +404,9 @@ func collectDefinitions(c *analysisCtx) {
 		if f := def.FilterDef(); f != nil {
 			collectFilter(c, f)
 		}
+		if k := def.ConstDef(); k != nil {
+			collectConstant(c, k)
+		}
 	}
 }
 
@@ -498,7 +505,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 	checkUnitDefaults(c)
 	checkBytesDefaults(c)
 	checkUnionDefaultConstructible(c)
-	checkArrayDefaultSize(c)
+	checkLiteralDefaults(c)
+	finalizeConstants(c)
 	checkDefaultGroups(c)
 	synthesizeCreateTypes(c)
 	synthesizeRetrieveTypes(c)
@@ -1089,13 +1097,31 @@ type namedEntry interface {
 // reportRepeatedNames reports each entry of kind in the body of decl whose name an
 // earlier entry holds. Generated code would declare the name twice.
 func reportRepeatedNames[E namedEntry](c *analysisCtx, decl, kind string, entries []E) {
+	reportRepeated(c, decl, kind, entries, identName[E])
+}
+
+// identName returns the name of the entry e.
+func identName[E namedEntry](e E) string { return e.IDENT().GetText() }
+
+// enumMemberName returns the name of the enum member v.
+func enumMemberName(v parser.IEnumValueContext) string {
+	return v.VariantName().GetText()
+}
+
+// reportRepeated reports each entry of kind that repeats the name of an earlier one.
+func reportRepeated[E antlr.ParserRuleContext](
+	c *analysisCtx,
+	decl, kind string,
+	entries []E,
+	name func(E) string,
+) {
 	seen := set.New[string]()
 	for _, e := range entries {
-		name := e.IDENT().GetText()
-		if seen.Contains(name) {
-			c.report(diagnostics.Errorf(e, "%s declares %s %q twice", decl, kind, name))
+		n := name(e)
+		if seen.Contains(n) {
+			c.report(diagnostics.Errorf(e, "%s declares %s %q twice", decl, kind, n))
 		}
-		seen.Add(name)
+		seen.Add(n)
 	}
 }
 
@@ -2208,7 +2234,7 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		vals := body.AllEnumValue()
 		// A narrowing enum reports a repeated member when it resolves.
 		if !form.Narrows() {
-			reportRepeatedNames(c, "enum "+name, "member", vals)
+			reportRepeated(c, "enum "+name, "member", vals, enumMemberName)
 		}
 		if len(vals) > 0 {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
@@ -2246,7 +2272,7 @@ func checkEnumMember(
 	form resolution.EnumForm,
 	first, v parser.IEnumValueContext,
 ) {
-	member := v.IDENT().GetText()
+	member := v.VariantName().GetText()
 	if !form.Narrows() {
 		checkEnumValueKind(c, name, first, v)
 	}
@@ -2288,16 +2314,16 @@ func checkEnumValueKind(
 		v,
 		"enum %s: member %s is %s, but member %s is %s",
 		name,
-		v.IDENT().GetText(),
+		v.VariantName().GetText(),
 		kind(v),
-		first.IDENT().GetText(),
+		first.VariantName().GetText(),
 		kind(first),
 	))
 }
 
 func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.EnumValue {
 	ev := resolution.EnumValue{
-		Name:    v.IDENT().GetText(),
+		Name:    v.VariantName().GetText(),
 		Domains: make(map[string]resolution.Domain),
 	}
 	if i := v.INT_LIT(); i != nil {
@@ -3235,13 +3261,16 @@ func reachUnknownDrop(
 
 // validateImexRemovedReach refuses an `@go imex` type that reaches an enum with
 // `@removed` through an exported field. An export file that an earlier release wrote
-// can hold the removed member, and no Core migration rewrites a file.
+// can hold the removed member, and no Core migration rewrites a file. A type marked
+// `@go imex schema` passes: its schema states only the files of today, and its service
+// reads the older ones.
 func validateImexRemovedReach(c *analysisCtx, typ resolution.Type) {
 	dom, ok := typ.Domains["go"]
 	if !ok {
 		return
 	}
-	if _, ok = dom.Expressions.Find("imex"); !ok {
+	expr, ok := dom.Expressions.Find("imex")
+	if !ok || len(expr.Values) == 1 && expr.Values[0].IdentValue == "schema" {
 		return
 	}
 	visited := make(set.Set[string])
@@ -3609,7 +3638,7 @@ func dedent(s string) string {
 
 	minIndent := -1
 	for _, line := range lines {
-		if len(strings.TrimSpace(line)) == 0 {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -3625,7 +3654,7 @@ func dedent(s string) string {
 	var result []string
 	for _, line := range lines {
 		switch {
-		case len(strings.TrimSpace(line)) == 0:
+		case strings.TrimSpace(line) == "":
 			result = append(result, "")
 		case len(line) >= minIndent:
 			result = append(result, line[minIndent:])

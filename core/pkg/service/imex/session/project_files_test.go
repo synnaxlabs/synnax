@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -33,11 +33,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -65,7 +67,7 @@ func contents(files []session.TreeFile) map[string]string {
 	return out
 }
 
-// directory returns the Arc directory of owner with name directly below the root. It
+// directory returns the Arc folder of owner with name directly below the root. It
 // makes one when there is none.
 func (c core) directory(
 	ctx SpecContext,
@@ -74,15 +76,15 @@ func (c core) directory(
 	owner resource.ID,
 ) resource.ID {
 	GinkgoHelper()
-	var all []directory.Directory
-	Expect(c.Arc.NewDirectoryRetrieve().Entries(&all).Exec(ctx, tx)).To(Succeed())
-	root, _ := lo.Find(all, func(d directory.Directory) bool { return d.Parent == nil })
-	d, ok := lo.Find(all, func(d directory.Directory) bool { return d.Name == name })
+	var all []folder.Folder
+	Expect(c.Arc.NewFolderRetrieve().Entries(&all).Exec(ctx, tx)).To(Succeed())
+	root, _ := lo.Find(all, func(d folder.Folder) bool { return d.Parent == nil })
+	d, ok := lo.Find(all, func(d folder.Folder) bool { return d.Name == name })
 	if !ok {
-		d = directory.Directory{
+		d = folder.Folder{
 			Name: name, Project: new(MustSucceed(project.KeyFromResourceID(owner))),
 		}
-		Expect(c.Arc.NewWriter(tx).CreateDirectory(ctx, &d, root.Key)).To(Succeed())
+		Expect(c.Arc.NewWriter(tx).CreateFolder(ctx, &d, root.Key)).To(Succeed())
 	}
 	return d.ResourceID()
 }
@@ -239,6 +241,61 @@ var _ = Describe("Project files", func() {
 			Entry("when it does not exist yet", "", `"raw":{"channel":0}`),
 		)
 
+		Describe("Alerts", func() {
+			setStatus := func(ctx SpecContext, to core) {
+				GinkgoHelper()
+				to.write(ctx, func(tx gorp.Tx) error {
+					return to.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     "fridge",
+						Name:    "Fridge pump",
+						Variant: status.VariantSuccess,
+						Time:    telem.Now(),
+					})
+				})
+			}
+			var files []session.TreeFile
+			BeforeEach(func(ctx SpecContext) {
+				setStatus(ctx, c)
+				t := task.Task{
+					Name: "Alerts",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{"alerts": []any{map[string]any{
+						"key": "a1", "status": "fridge",
+					}}},
+				}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Task.NewWriter(tx).Create(ctx, &t)
+				})
+				files = c.files(ctx, resource.ID{}, nil, resource.TypeTask)
+			})
+
+			It("Should keep the key of the status that an alert watches", func(
+				ctx SpecContext,
+			) {
+				Expect(texts(files)).To(HaveKeyWithValue(
+					"tasks/alerts.json", ContainSubstring(`"status":"fridge"`),
+				))
+				Expect(files[0].Unnamed).To(BeEmpty())
+
+				next := openCore(ctx)
+				setStatus(ctx, next)
+				next.apply(ctx, files, resource.ID{}, resource.TypeTask)
+				Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypeTask))).
+					To(Equal(texts(files)))
+			})
+
+			It("Should clear a status that the Core does not have", func(
+				ctx SpecContext,
+			) {
+				next := openCore(ctx)
+				next.apply(ctx, files, resource.ID{}, resource.TypeTask)
+				Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypeTask))).
+					To(HaveKeyWithValue(
+						"tasks/alerts.json", ContainSubstring(`"status":""`),
+					))
+			})
+		})
+
 		It("Should have no file for the task of an Arc", func(ctx SpecContext) {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: "interlock", Source: arc.Source{Variant: arc.TextSource{}},
@@ -269,11 +326,11 @@ var _ = Describe("Project files", func() {
 				if len(in) == 0 {
 					return nil
 				}
-				d := directory.Directory{Name: in[0], Project: b.Project}
-				if err := w.CreateDirectory(ctx, &d, *a.Base().Directory); err != nil {
+				d := folder.Folder{Name: in[0], Project: b.Project}
+				if err := w.CreateFolder(ctx, &d, *a.Base().Folder); err != nil {
 					return err
 				}
-				return w.Move(ctx, *a.Base().Directory, d.Key, a.ResourceID())
+				return w.Move(ctx, *a.Base().Folder, d.Key, a.ResourceID())
 			})
 			return a.Base().Key
 		}
@@ -307,7 +364,7 @@ var _ = Describe("Project files", func() {
 						if !ok {
 							name = path.Base(at)
 						}
-						opts.Directory = to.directory(ctx, tx, name, owner)
+						opts.Folder = to.directory(ctx, tx, name, owner)
 					}
 					_, err := session.ApplyImport(
 						ctx, to.ImEx, to.Channel, to.Resource, tx,
@@ -415,7 +472,7 @@ var _ = Describe("Project files", func() {
 				token(source, imex.ImportOptions{}),
 				token("x := 2\n", imex.ImportOptions{}),
 				token(source, imex.ImportOptions{Rack: embeddedRack.ResourceID()}),
-				token(source, imex.ImportOptions{Directory: feed}),
+				token(source, imex.ImportOptions{Folder: feed}),
 			}
 			Expect(token(source, imex.ImportOptions{})).To(Equal(tokens[0]))
 			Expect(lo.Uniq(tokens)).To(Equal(tokens))

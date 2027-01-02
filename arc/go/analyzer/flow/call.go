@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -27,14 +28,15 @@ import (
 // analyzeBodyCall checks a call of a sequence or stage, if ctx is one.
 func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 	head, tail := parser.FunctionNameParts(ctx.AST)
-	// ResolveQualified would warn about a deprecated callee a second time.
+	// ctx.ResolveCallee would warn about a deprecated callee a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, head, tail)
 	if err != nil ||
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	args := inputArguments(ctx, ctx.AST, body.Type, "")
-	checkBodyCall(ctx, body, parser.FunctionName(ctx.AST), args)
+	name := parser.FunctionName(ctx.AST)
+	fnType, args := inputArguments(ctx, ctx.AST, BodyNoun(body), name, body.Type, "")
+	checkBodyCall(ctx, body, name, fnType, args)
 	return true
 }
 
@@ -43,6 +45,7 @@ func checkBodyCall[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	body *symbol.Symbol,
 	name string,
+	fnType types.Type,
 	args []symbol.Argument,
 ) {
 	if !body.IsTemplate() {
@@ -57,7 +60,7 @@ func checkBodyCall[T antlr.ParserRuleContext](
 		valid  = true
 	)
 	for _, arg := range args {
-		param, ok := bodyParam(body, arg)
+		param, ok := bodyParam(fnType, arg)
 		if !ok {
 			continue
 		}
@@ -69,8 +72,8 @@ func checkBodyCall[T antlr.ParserRuleContext](
 		}
 	}
 	if valid {
-		AnalyzeComputedArgs(ctx, values, body.Type, "")
-		expression.AnalyzeCall(ctx, noun, name, body.Type, args, nil, ctx.AST, "", "")
+		AnalyzeComputedArgs(ctx, values, fnType, "")
+		expression.AnalyzeCall(ctx, noun, name, fnType, args, nil, ctx.AST, "", "")
 	}
 }
 
@@ -87,7 +90,7 @@ func CopiedBody[T antlr.ParserRuleContext](
 	if name.Head == "" || name.Quoted {
 		return nil, name, nil
 	}
-	// ResolveQualified would warn about a deprecated name a second time.
+	// ctx.ResolveName would warn about a deprecated name a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	if err != nil || !body.IsTemplate() {
 		return nil, name, nil
@@ -105,14 +108,16 @@ func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Sym
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name.String()))
 		return body
 	}
-	args := symbol.CallArguments(call)
+	fnType, args := structs.Expand(
+		ctx, BodyNoun(body), name.String(), body.Type, symbol.CallArguments(call), "",
+	)
 	for _, arg := range args {
-		if param, ok := bodyParam(body, arg); ok && isBodyType(param.Type) {
+		if param, ok := bodyParam(fnType, arg); ok && isBodyType(param.Type) {
 			continue
 		}
 		expression.Analyze(ctx.Child(arg.Expr))
 	}
-	checkBodyCall(ctx, body, name.String(), args)
+	checkBodyCall(ctx, body, name.String(), fnType, args)
 	return body
 }
 
@@ -135,7 +140,7 @@ func UsedBody[T antlr.ParserRuleContext](
 	if name.Head == "" || name.Quoted {
 		return nil
 	}
-	// ResolveQualified would warn about a deprecated name a second time.
+	// ctx.ResolveName would warn about a deprecated name a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	if err != nil || !body.IsTemplate() {
 		return nil
@@ -175,7 +180,7 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
 		return true
 	}
-	// ResolveQualified would warn about a deprecated name a second time.
+	// ctx.ResolveName would warn about a deprecated name a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
 	if err != nil ||
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
@@ -253,7 +258,7 @@ func PartialStart(
 		node, "'%s.%s' is inside the stage '%s'", use, member, stage.Name,
 	).WithNote(
 		"sequence steps can be reached at any depth, but a stage must start as a " +
-			"whole. Use " + use,
+			"whole. Use " + use + ".",
 	), true
 }
 
@@ -447,14 +452,14 @@ func enclosingBody(scope *symbol.Symbol) *symbol.Symbol {
 }
 
 // bodyParam returns the parameter of body that arg binds, by name or by position.
-func bodyParam(body *symbol.Symbol, arg symbol.Argument) (types.Param, bool) {
+func bodyParam(fnType types.Type, arg symbol.Argument) (types.Param, bool) {
 	if arg.Name != "" {
-		return body.Type.Inputs.Get(arg.Name)
+		return fnType.Inputs.Get(arg.Name)
 	}
-	if arg.Index >= len(body.Type.Inputs) {
+	if arg.Index >= len(fnType.Inputs) {
 		return types.Param{}, false
 	}
-	return body.Type.Inputs[arg.Index], true
+	return fnType.Inputs[arg.Index], true
 }
 
 // isBodyType reports whether t is the type of a stage or sequence parameter.
@@ -528,10 +533,14 @@ func checkBodyArgument[T antlr.ParserRuleContext](
 		if isChan {
 			kind, must = codes.ChannelExpected, "must be"
 		}
-		ctx.Diagnostics.Add(kind.Atf(arg.AST,
+		d := kind.Atf(arg.AST,
 			"argument for parameter '%s' of %s '%s' %s a channel",
 			param.Name, noun, name, must,
-		))
+		)
+		if isChan {
+			d = d.WithNote(codes.ChannelNameNote)
+		}
+		ctx.Diagnostics.Add(d)
 		return false
 	}
 	return true

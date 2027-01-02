@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,13 +13,16 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	gomegatypes "github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -79,19 +82,18 @@ var _ = Describe("Loader", func() {
 		sources = map[string]string{}
 		loads = map[string]int{}
 	})
-	source := func(_ context.Context, path string) (text.Text, error) {
+	source := func(_ context.Context, path string) (text.Module, error) {
 		loads[path]++
 		src, ok := sources[path]
 		if !ok {
-			return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+			return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 		}
-		return text.Text{Raw: src}, nil
+		return text.Module{Text: text.Text{Raw: src}, Channels: chans}, nil
 	}
 	newRoot := func() *symbol.Symbol {
 		loader := text.NewLoader(text.LoaderConfig{
-			Source:   source,
-			Channels: chans,
-			Ambient:  stl.NewSymbols,
+			Source:  source,
+			Ambient: stl.NewSymbols,
 		})
 		return symbol.NewRoot(chans, stl.NewSymbols(), symbol.WithModules(loader))
 	}
@@ -122,6 +124,63 @@ var _ = Describe("Loader", func() {
 		GinkgoHelper()
 		return text.AnalyzeModule(ctx, parse(source), newRoot())
 	}
+
+	Describe("Module.Channels", func() {
+		channelIn := func(unit string) symbol.Resolver {
+			GinkgoHelper()
+			return StaticResolver{{
+				Name: "p",
+				Kind: symbol.KindChannel,
+				Type: types.WithUnit(
+					types.Chan(types.F64()), MustBeOK(units.Resolve(unit)),
+				),
+				ID: 105,
+			}}
+		}
+		analyzeIn := func(
+			ctx context.Context,
+			modules map[string]symbol.Resolver,
+		) *diagnostics.Diagnostics {
+			GinkgoHelper()
+			loader := text.NewLoader(text.LoaderConfig{
+				Source: func(_ context.Context, path string) (text.Module, error) {
+					return text.Module{
+						Text: text.Text{
+							Raw: "export func high() bool { return p > 1bar }",
+						},
+						Channels: modules[path],
+					}, nil
+				},
+			})
+			root := symbol.NewRoot(
+				channelIn("K"), stl.NewSymbols(), symbol.WithModules(loader),
+			)
+			_, diag := text.Analyze(ctx, parse(
+				"import (\n\ta\n\tb\n)\nfunc f() bool { return a.high() or b.high() }",
+			), root)
+			return diag
+		}
+
+		It("Should give each module its own channels", func(ctx SpecContext) {
+			Expect(analyzeIn(ctx, map[string]symbol.Resolver{
+				"a": channelIn("psi"), "b": channelIn("kPa"),
+			})).To(HaveNoDiagnostics())
+		})
+
+		It(
+			"Should report the module whose channel does not fit",
+			func(ctx SpecContext) {
+				diag := analyzeIn(ctx, map[string]symbol.Resolver{
+					"a": channelIn("psi"), "b": channelIn("K"),
+				})
+				Expect(diag.Errors()).To(HaveLen(1), diag.String())
+				Expect(diag.Errors()[0].Message).To(ContainSubstring(
+					`module "b" does not compile: 1:33 incompatible dimensions: ` +
+						"temperature^1 vs length^-1 mass^1 time^-2",
+				))
+			},
+		)
+	})
 
 	Describe("An exported variable that names a copy of a body", func() {
 		const module = `
@@ -174,11 +233,11 @@ hidden := fill(out8)
 				`[E4003]: not exported: 'hidden' in module "m"`),
 			Entry("a member that does not exist",
 				"import m\n\ntrig == 1 => m.a.nope",
-				"[E4011]: m.a.nope does not exist"),
+				"[E4011]: channel m.a.nope does not exist"),
 			Entry(
 				"a member that does not exist, alone on a line",
 				"import m\n\nstage holder() {\nm.a.nope\n}\ntrig == 1 => holder()",
-				"[E4011]: m.a.nope does not exist",
+				"[E4011]: channel m.a.nope does not exist",
 			),
 			Entry(
 				"a call of the variable alone on a line",
@@ -323,12 +382,73 @@ export waiter := starter(` + argument + `)
 		})
 	})
 
+	DescribeTable(
+		"Should read a module's name for a channel in the unit of the importer",
+		func(ctx SpecContext, program, message string) {
+			pressure := func(unit string) symbol.Resolver {
+				return StaticResolver{
+					{
+						Name: "p",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(units.In(types.F64(), unit)),
+						ID:   105,
+					},
+					chans[0],
+				}
+			}
+			loader := text.NewLoader(text.LoaderConfig{
+				Source: func(context.Context, string) (text.Module, error) {
+					return text.Module{
+						Text:     text.Text{Raw: "export limit := p"},
+						Channels: pressure("psi"),
+					}, nil
+				},
+			})
+			_, diag := text.Analyze(ctx, parse("import m\n"+program), symbol.NewRoot(
+				pressure("K"), stl.NewSymbols(), symbol.WithModules(loader),
+			))
+			if message == "" {
+				Expect(diag).To(HaveNoDiagnostics())
+				return
+			}
+			Expect(diag.String()).To(ContainSubstring(message))
+		},
+		Entry("in a comparison that fits", "func f() bool { return m.limit > 5K }", ""),
+		Entry(
+			"in a comparison that fits only the module",
+			"func f() bool { return m.limit > 5psi }",
+			"incompatible dimensions",
+		),
+	)
+
+	It("Should let editor requests resolve a module's name for a channel at once", func(
+		ctx SpecContext,
+	) {
+		sources["m"] = "export limit := trig\nexport fire := trig"
+		i, diag := analyzeIR(ctx, "import m\nfunc f() u8 { return m.fire }")
+		Expect(diag).To(HaveNoDiagnostics())
+		var requests sync.WaitGroup
+		for range 8 {
+			requests.Go(func() {
+				defer GinkgoRecover()
+				for range 100 {
+					limit := MustSucceed(i.Symbols.ResolveName(
+						ctx,
+						parser.Name{Head: "m", Tail: "limit"},
+						symbol.WithoutUsageTracking,
+					))
+					Expect(limit.Name).To(Equal("limit"))
+				}
+			})
+		}
+		requests.Wait()
+	})
+
 	DescribeTable("Should give the hint of a member that a module does not hold",
 		func(ctx SpecContext, hidden bool, hint gomegatypes.GomegaMatcher) {
 			sources["pumps"] = `export func f() i64 { return 1 }`
 			loader := text.NewLoader(text.LoaderConfig{
 				Source:             source,
-				Channels:           chans,
 				Ambient:            stl.NewSymbols,
 				ChannelNamesHidden: hidden,
 			})
@@ -362,9 +482,8 @@ export waiter := starter(` + argument + `)
 			func(ctx SpecContext) {
 				sources["m"] = "export func f() i64 {\n\treturn out\n}"
 				loader := text.NewLoader(text.LoaderConfig{
-					Source:   source,
-					Channels: chans,
-					Ambient:  stl.NewSymbols,
+					Source:  source,
+					Ambient: stl.NewSymbols,
 				})
 				root := symbol.NewRoot(
 					chans,
@@ -390,9 +509,8 @@ export waiter := starter(` + argument + `)
 			func(ctx SpecContext, flow string) {
 				sources["m"] = "export func f() i64 {\n\treturn i64(trig)\n}"
 				loader := text.NewLoader(text.LoaderConfig{
-					Source:   source,
-					Channels: chans,
-					Ambient:  stl.NewSymbols,
+					Source:  source,
+					Ambient: stl.NewSymbols,
 				})
 				root := symbol.NewRoot(
 					chans,
@@ -779,7 +897,6 @@ trig > 0 => m.set(out8)
 				"import (m time)\n\ntrig -> time.wait(m.t * 2) -> out8",
 			)
 			Expect(diag).To(HaveNoDiagnostics())
-			Expect(*diag).To(BeEmpty())
 		})
 	})
 

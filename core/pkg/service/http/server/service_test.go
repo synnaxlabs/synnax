@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,27 +11,29 @@ package server_test
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -42,31 +44,15 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat       *status.Service
-		rackSvc    *rack.Service
-		secrets    *secret.Service
-		certs      *certificate.Service
-		channelSvc *channel.Service
-		svc        *server.Service
-		tx         gorp.Tx
-		channels   channel.Keys
+		stat    *status.Service
+		rackSvc *rack.Service
+		secrets *secret.Service
+		certs   *certificate.Service
+		svc     *server.Service
+		tx      gorp.Tx
 	)
-	createChannels := func(ctx context.Context, count int) channel.Keys {
-		GinkgoHelper()
-		chs := make([]channel.Channel, count)
-		for i := range chs {
-			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &chs)).To(Succeed())
-		return channel.KeysFromChannels(chs)
-	}
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
-		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
@@ -81,12 +67,10 @@ var _ = Describe("Service", func() {
 			Secret:      secrets,
 			Certificate: certs,
 		}))
-		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
-		channels = createChannels(ctx, 10)
 	})
 
-	key := func(n int) channel.Key { return channels[n] }
 	newServer := func() server.Server {
 		var s server.Server
 		s.SetDefaults()
@@ -94,31 +78,6 @@ var _ = Describe("Service", func() {
 		s.Name = "Weather API"
 		s.Address.Host = "weather.example.com"
 		return s
-	}
-	read := func(path, pointer string, query ...http.QueryParam) server.Read {
-		if query == nil {
-			query = []http.QueryParam{}
-		}
-		return server.Read{
-			Key: path + pointer,
-			Request: server.ReadRequest{
-				Method: http.MethodGet,
-				Path:   path,
-				Query:  query,
-			},
-			Pointer: pointer,
-			Channel: key(2),
-		}
-	}
-	write := func(path string, ch channel.Key, query ...http.QueryParam) server.Write {
-		if query == nil {
-			query = []http.QueryParam{}
-		}
-		return server.Write{
-			Key:     path,
-			Request: server.Request{Method: http.MethodPost, Path: path, Query: query},
-			Channel: ch,
-		}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
@@ -152,6 +111,48 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[server.Key, *server.Server] {
+		return svctestutil.Handles[server.Key, *server.Server]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *server.Server {
+				r := newServer()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *server.Server) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *server.Server, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *server.Server) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key server.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+					server.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*server.Server, error) {
+				match, err := server.MatchWhere(server.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []server.Server
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*server.ServiceConfig)) {
@@ -185,35 +186,6 @@ var _ = Describe("Service", func() {
 			Expect(cfg.Status).To(BeIdenticalTo(stat))
 			Expect(cfg.Validate()).To(Succeed())
 		})
-	})
-
-	Describe("Channels", func() {
-		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
-			s := newServer()
-			s.Writes = []server.Write{write("/valve", 99999)}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).
-				To(MatchError(ContainSubstring("channel 99999 does not exist")))
-		})
-
-		DescribeTable("Should drop the binding of a deleted channel",
-			func(ctx SpecContext, bound func(s *server.Server) channel.Key) {
-				s := newServer()
-				ch := bound(&s)
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
-				got := retrieve(ctx, s.Key)
-				Expect(got.Reads).To(BeEmpty())
-				Expect(got.Writes).To(BeEmpty())
-			},
-			Entry("a read channel", func(s *server.Server) channel.Key {
-				s.Reads = []server.Read{read("/now", "/t")}
-				return key(2)
-			}),
-			Entry("a write channel", func(s *server.Server) channel.Key {
-				s.Writes = []server.Write{write("/valve", key(3))}
-				return key(3)
-			}),
-		)
 	})
 
 	Describe("Idempotency", func() {
@@ -308,49 +280,7 @@ var _ = Describe("Service", func() {
 				s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}}
 			}),
 			Entry("a missing rack", func(s *server.Server) { s.Rack = 999 }),
-			Entry("a duplicate write with a reordered query", func(s *server.Server) {
-				a := http.QueryParam{Parameter: "a", Value: "1"}
-				b := http.QueryParam{Parameter: "b", Value: "2"}
-				reordered := write("/valve", key(4), b, a)
-				reordered.Key = "reordered"
-				s.Writes = []server.Write{write("/valve", key(3), a, b), reordered}
-			}),
-			Entry("a duplicate write", func(s *server.Server) {
-				s.Writes = []server.Write{
-					write("/valve", key(3)),
-					write("valve", key(4)),
-				}
-			}),
-			Entry("two reads with one key", func(s *server.Server) {
-				second := read("/b", "/t")
-				second.Key = "/a/t"
-				second.Channel = key(6)
-				s.Reads = []server.Read{read("/a", "/t"), second}
-			}),
-			Entry("two writes with one key", func(s *server.Server) {
-				second := write("/b", key(4))
-				second.Key = "/a"
-				s.Writes = []server.Write{write("/a", key(3)), second}
-			}),
-			Entry(
-				"a duplicate write with a doubled leading slash",
-				func(s *server.Server) {
-					s.Writes = []server.Write{
-						write("/valve", key(3)),
-						write("//valve", key(4)),
-					}
-				},
-			),
 		)
-
-		It("Should accept writes of two fields of one request", func(ctx SpecContext) {
-			s := newServer()
-			a, b := write("/valve", key(3)), write("/valve", key(4))
-			b.Key = "b"
-			a.Field, b.Field = new(uuid.New()), new(uuid.New())
-			s.Writes = []server.Write{a, b}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		})
 
 		DescribeTable("Should reject a malformed header or query parameter",
 			func(
@@ -392,31 +322,6 @@ var _ = Describe("Service", func() {
 			) {
 				s.HealthCheck.QueryParams = []http.QueryParam{{Value: "1"}}
 			}, "health_check.query_params.0.parameter"),
-			Entry("a read query parameter with no name", func(
-				s *server.Server,
-				_ secret.Key,
-			) {
-				s.Reads = []server.Read{read("/now", "/t", http.QueryParam{Value: "1"})}
-			}, "reads.0.request.query.0.parameter"),
-			Entry("a write query parameter with no name", func(
-				s *server.Server,
-				_ secret.Key,
-			) {
-				s.Writes = []server.Write{
-					write("/valve", key(3), http.QueryParam{Value: "1"}),
-				}
-			}, "writes.0.request.query.0.parameter"),
-			Entry("a read query parameter with no name after a named one", func(
-				s *server.Server,
-				_ secret.Key,
-			) {
-				s.Reads = []server.Read{read(
-					"/now",
-					"/t",
-					http.QueryParam{Parameter: "a", Value: "1"},
-					http.QueryParam{Value: "1"},
-				)}
-			}, "reads.0.request.query.1.parameter"),
 		)
 
 		It("Should accept an API key sent as a query parameter of any name", func(
@@ -429,57 +334,6 @@ var _ = Describe("Service", func() {
 			}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
-
-		It("Should normalize the paths and queries of bindings", func(ctx SpecContext) {
-			s := newServer()
-			s.Reads = []server.Read{read(
-				"weather/now/",
-				"/temp",
-				http.QueryParam{Parameter: "units", Value: "si"},
-				http.QueryParam{Parameter: "city", Value: "Austin"},
-			)}
-			s.Writes = []server.Write{write("//", key(3)), write("/valve/", key(4))}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Reads[0].Request.Path).To(Equal("/weather/now/"))
-			Expect(got.Reads[0].Request.Query).To(Equal([]http.QueryParam{
-				{Parameter: "city", Value: "Austin"},
-				{Parameter: "units", Value: "si"},
-			}))
-			Expect(got.Writes[0].Request.Path).To(Equal("/"))
-			Expect(got.Writes[1].Request.Path).To(Equal("/valve/"))
-		})
-
-		It("Should accept bindings that differ only in method, query, or channel", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			bound := func(r server.Read, ch int) server.Read {
-				r.Key += strconv.Itoa(ch)
-				r.Channel = key(ch)
-				return r
-			}
-			post := read("/now", "/t")
-			post.Request.Method = http.MethodPost
-			rebound := read("/now", "/t")
-			s.Reads = []server.Read{
-				read("/now", "/t"),
-				bound(post, 6),
-				bound(
-					read("/now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
-					7,
-				),
-				bound(rebound, 8),
-			}
-			put := write("/valve", key(9))
-			put.Key = "put"
-			put.Request.Method = http.MethodPut
-			id := http.QueryParam{Parameter: "id", Value: "1"}
-			queried := write("/valve", key(4), id)
-			queried.Key = "queried"
-			s.Writes = []server.Write{write("/valve", key(3)), put, queried}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		})
 	})
 
 	Describe("Apply", func() {
@@ -488,14 +342,11 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the server and its status", func(ctx SpecContext) {
-			s := newServer()
-			s.Reads = []server.Read{read("/weather", "/temp")}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			s := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set("Renamed", "name"))).
-				To(BeEmpty())
+				To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Reads).To(Equal(s.Reads))
 			Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Renamed"))
 		})
 
@@ -505,62 +356,13 @@ var _ = Describe("Service", func() {
 			s := create(ctx)
 			w := svc.NewWriter(tx)
 			Expect(w.Apply(ctx, s.Key, set("other.example.com", "address", "host"))).
-				To(BeEmpty())
-			writes := []server.Write{write("/valve", key(3))}
-			Expect(w.Apply(ctx, s.Key, set(writes, "writes"))).To(BeEmpty())
+				To(Succeed())
+			Expect(w.Apply(ctx, s.Key, set("/v2", "base_path"))).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Address.Host).To(Equal("other.example.com"))
-			Expect(got.Writes).To(Equal(writes))
+			Expect(got.BasePath).To(Equal("/v2"))
 			Expect(got.Name).To(Equal(s.Name))
 			Expect(got.Auth).To(Equal(s.Auth))
-		})
-
-		It("Should return a set of each write request that it normalizes", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			writes := []server.Write{
-				write("valve", key(3), http.QueryParam{Parameter: "b"}, http.QueryParam{
-					Parameter: "a",
-				}),
-				write("/pump", key(4)),
-			}
-			added := MustSucceed(
-				svc.NewWriter(tx).Apply(ctx, s.Key, set(writes, "writes")),
-			)
-			stored := retrieve(ctx, s.Key).Writes[0].Request
-			Expect(stored.Path).To(Equal("/valve"))
-			Expect(added).To(Equal([]server.Action{
-				set(stored, "writes", writes[0].Key, "request"),
-			}))
-		})
-
-		It("Should return a set of each read request that it normalizes", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			reads := []server.Read{
-				read(
-					"weather",
-					"/temp",
-					http.QueryParam{Parameter: "b"},
-					http.QueryParam{
-						Parameter: "a",
-					},
-				),
-			}
-			added := MustSucceed(
-				svc.NewWriter(tx).Apply(ctx, s.Key, set(reads, "reads")),
-			)
-			stored := retrieve(ctx, s.Key).Reads[0].Request
-			Expect(stored.Path).To(Equal("/weather"))
-			Expect(stored.Query).To(Equal([]http.QueryParam{
-				{Parameter: "a"},
-				{Parameter: "b"},
-			}))
-			Expect(added).To(Equal([]server.Action{
-				set(stored, "reads", reads[0].Key, "request"),
-			}))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
@@ -568,7 +370,7 @@ var _ = Describe("Service", func() {
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set(other.Key, "rack"))).
-				To(BeEmpty())
+				To(Succeed())
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
 		})
 
@@ -579,21 +381,21 @@ var _ = Describe("Service", func() {
 			Expect(stat.NewWriter(tx).Delete(ctx, retrieveStatus(ctx, s.Key).Key)).
 				To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set("Renamed", "name"))).
-				To(BeEmpty())
+				To(Succeed())
 			st := retrieveStatus(ctx, s.Key)
 			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal("Renamed"))
 		})
 
 		It("Should do nothing for an empty action list", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(BeEmpty())
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
 		})
 
 		DescribeTable(
 			"Should apply none of the actions when the result is invalid",
 			func(ctx SpecContext, acts func() []server.Action) {
 				s := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, s.Key, acts()...)).Error().
+				Expect(svc.NewWriter(tx).Apply(ctx, s.Key, acts()...)).
 					To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			},
@@ -603,12 +405,6 @@ var _ = Describe("Service", func() {
 			Entry("no host", func() []server.Action {
 				return []server.Action{set("", "address", "host")}
 			}),
-			Entry("a duplicate write", func() []server.Action {
-				return []server.Action{set([]server.Write{
-					write("/valve", key(3)),
-					write("valve", key(4)),
-				}, "writes")}
-			}),
 			Entry("a create", func() []server.Action {
 				return []server.Action{server.NewCreateAction(server.CreatePayload{})}
 			}),
@@ -616,7 +412,7 @@ var _ = Describe("Service", func() {
 
 		It("Should return not found for a missing server", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("Mixer", "name"))).
-				Error().To(MatchError(query.ErrNotFound))
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 
@@ -668,7 +464,7 @@ var _ = Describe("Service", func() {
 		}
 		apply := func(ctx context.Context, key server.Key, a server.Action) {
 			GinkgoHelper()
-			MustSucceed(svc.NewWriter(tx).Apply(ctx, key, a))
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
 		}
 
 		It("Should read the server tables", func() {
@@ -704,27 +500,12 @@ var _ = Describe("Service", func() {
 				Expect(hash(ctx, &s.Key)).To(Equal(before))
 			},
 			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry("a new handle", set([]string{"handle"}, "renamed")),
 			Entry(
 				"the health check",
 				set([]string{"health_check", "path"}, "/healthz"),
 			),
 		)
-
-		It("Should not change with the channels of reads and writes", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			before := hash(ctx, &s.Key)
-			apply(ctx, s.Key, set(
-				[]string{"reads"},
-				[]server.Read{read("/sensors", "/temperature")},
-			))
-			apply(ctx, s.Key, set(
-				[]string{"writes"},
-				[]server.Write{write("/valves", key(2))},
-			))
-			Expect(hash(ctx, &s.Key)).To(Equal(before))
-		})
 
 		It("Should not change when the server moves to a group", func(ctx SpecContext) {
 			s := create(ctx)
@@ -741,6 +522,20 @@ var _ = Describe("Service", func() {
 			apply(ctx, s.Key, set([]string{"group"}, g.Key))
 			Expect(hash(ctx, &s.Key)).To(Equal(before))
 		})
+
+		It(
+			"Should not change when the server moves to a project",
+			func(ctx SpecContext) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				p := project.Project{Key: uuid.New(), Name: "Plant"}
+				Expect(gorp.NewCreate[project.Key, *project.Project]().
+					Entry(&p).
+					Exec(ctx, tx)).To(Succeed())
+				apply(ctx, s.Key, set([]string{"project"}, p.Key))
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+		)
 
 		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
 			s := create(ctx)
@@ -962,8 +757,7 @@ var _ = Describe("Service", func() {
 					key server.Key,
 					acts ...server.Action,
 				) error {
-					_, err := svc.NewWriter(tx).Apply(ctx, key, acts...)
-					return err
+					return svc.NewWriter(tx).Apply(ctx, key, acts...)
 				},
 				Set: func(path string, value any) server.Action {
 					return server.NewSetAction(

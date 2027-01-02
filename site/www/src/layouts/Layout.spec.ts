@@ -68,6 +68,19 @@ describe("Layout", () => {
     });
   });
 
+  it("should point feed readers to the blog feed", async () => {
+    const doc = await render("https://www.synnaxlabs.com/company");
+    const feed = doc.querySelector('link[rel="alternate"][type="application/rss+xml"]');
+    expect(feed?.getAttribute("href")).toBe("/blog/rss.xml");
+  });
+
+  it("should link to the blog from the footer", async () => {
+    const doc = await render("https://www.synnaxlabs.com/company");
+    const links = [...doc.querySelectorAll("footer a")];
+    const blog = links.find(({ textContent }) => textContent?.trim() === "Blog");
+    expect(blog?.getAttribute("href")).toBe("/blog");
+  });
+
   it("should describe the page to search engines and social cards", async () => {
     const doc = await render("https://www.synnaxlabs.com/");
     expect(meta(doc, "description")).toBe("Telemetry for hardware teams.");

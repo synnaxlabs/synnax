@@ -438,9 +438,11 @@ class DIChannel(BaseModel):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical port the channel reads from.
         device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel reads from.
@@ -467,8 +469,12 @@ class DOChannel(BaseModel):
         disabled: Is true when the channel is excluded from the task.
         cmd_channel: Is the Synnax channel commands are read from.
         state_channel: Is the Synnax channel the output state is written to.
-        cmd_channel_name: Is the human-readable name of the command channel.
-        state_channel_name: Is the human-readable name of the state channel.
+        cmd_channel_name: Is the path of the command channel that a deploy creates, such
+            as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that
+            ends in a dot, gives the channel its default name.
+        state_channel_name: Is the path of the state channel that a deploy creates, such
+            as engine.fuel.valve_state: its folders, then its name. Empty, or a path
+            that ends in a dot, gives the channel its default name.
         port: Is the physical port the channel writes to.
         device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel writes to.
@@ -524,8 +530,12 @@ class CommandedAOChannel(Scaled):
     Attributes:
         cmd_channel: Is the Synnax channel commands are read from.
         state_channel: Is the Synnax channel the output state is written to.
-        cmd_channel_name: Is the human-readable name of the command channel.
-        state_channel_name: Is the human-readable name of the state channel.
+        cmd_channel_name: Is the path of the command channel that a deploy creates, such
+            as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that
+            ends in a dot, gives the channel its default name.
+        state_channel_name: Is the path of the state channel that a deploy creates, such
+            as engine.fuel.valve_state: its folders, then its name. Empty, or a path
+            that ends in a dot, gives the channel its default name.
     """
 
     cmd_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
@@ -649,9 +659,11 @@ class BaseAIChannel(ScaledInput):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical port the channel reads from.
         device: Is the key of the device the channel belongs to, if any.
     """
@@ -673,9 +685,11 @@ class BaseCIChannel(ScaledInput):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical counter the channel uses.
         device: Is the key of the device the counter belongs to, if any.
     """

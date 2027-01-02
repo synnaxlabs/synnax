@@ -59,7 +59,9 @@ const useCurrent = <T,>(formats: Formats, read: (formats: Formats) => T): T => {
     const update = () => setValue(read(formats));
     update();
     const destructors = [...formats.values()].map((form) => form.bind(update));
-    return () => destructors.forEach((destroy) => destroy());
+    return () => {
+      for (const destroy of destructors) destroy();
+    };
   }, [formats, read]);
   return value;
 };
@@ -111,8 +113,6 @@ export interface Edit {
 
 export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
   edits: Edit[];
-  /** The ICDs of edits that no form opens. */
-  holders?: icd.ICD[];
 }
 
 /**
@@ -123,12 +123,10 @@ export const addDisabledReason = ({
   client,
   formats,
   edits,
-  holders = [],
 }: AddDisabledReasonParams): string | undefined => {
   const edit = edits.find(({ icd: key }) => !editable({ client, formats, icd: key }));
   if (edit == null) return undefined;
-  const held =
-    formats.get(edit.icd)?.value() ?? holders.find(({ key }) => key === edit.icd);
+  const held = formats.get(edit.icd)?.value();
   if (held == null) throw new Error(`No ICD has the key ${edit.icd}`);
   if (edit.appendsTo == null)
     return `New messages go to ${held.name}, which you cannot edit`;

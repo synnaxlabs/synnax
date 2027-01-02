@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -48,22 +49,29 @@ func (p MovePayload) Handle(state Log) (Log, error) {
 
 // document is the part of a log that path actions edit.
 type document struct {
-	Name    string       `json:"name"`
-	Group   *group.Key   `json:"group,omitzero"`
-	Project *project.Key `json:"project,omitzero"`
+	Handle  handle.Handle `json:"handle"`
+	Name    string        `json:"name"`
+	Group   *group.Key    `json:"group,omitzero"`
+	Project *project.Key  `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the log's document. An action outside the
 // document is rejected.
 func edit(state Log, a patch.Action) (Log, error) {
 	d, err := patch.Edit(
-		document{Name: state.Name, Group: state.Group, Project: state.Project},
+		document{
+			Handle:  state.Handle,
+			Name:    state.Name,
+			Group:   state.Group,
+			Project: state.Project,
+		},
 		a,
 	)
 	if err != nil {
 		return Log{}, err
 	}
-	state.Name, state.Group, state.Project = d.Name, d.Group, d.Project
+	state.Handle, state.Name = d.Handle, d.Name
+	state.Group, state.Project = d.Group, d.Project
 	return state, nil
 }
 
@@ -167,6 +175,18 @@ func (p SwapChannelPayload) Handle(state Log) (Log, error) {
 	if i := channelEntryIndex(state.Channels, p.From); i != -1 {
 		state.Channels[i].Channel = p.To
 	}
+	return state, nil
+}
+
+// Handle sets the size and weight of every line.
+func (p SetTextStylePayload) Handle(state Log) (Log, error) {
+	state.TextStyle = p.TextStyle
+	return state, nil
+}
+
+// Handle sets the color of the text, or clears it when the payload carries none.
+func (p SetTextColorPayload) Handle(state Log) (Log, error) {
+	state.TextColor = p.TextColor
 	return state, nil
 }
 

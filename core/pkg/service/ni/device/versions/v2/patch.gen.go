@@ -14,22 +14,10 @@ package v2
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
-func (aip *AnalogInputPorts) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "temperature":
-		return patch.OptionalValue(&aip.Temperature, c.Next())
-	case "channels":
-		return patch.Defaulted(&aip.Channels, c.Next(), func(def *AnalogInputPorts) {
-			aip.Channels = def.Channels
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (d *Device) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&d.Handle, c.Next())
 	case "rack":
 		return patch.Value(&d.Rack, c.Next())
 	case "name":
@@ -56,29 +44,6 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return nil
 	case "identifier":
 		return patch.OptionalValue(&d.Identifier, c.Next())
-	case "analog_input":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&d.AnalogInput, c, func(def *Device) {
-				d.AnalogInput = def.AnalogInput
-			})
-		}
-		return d.AnalogInput.Patch(c)
-	case "analog_output":
-		return patch.Defaulted(&d.AnalogOutput, c.Next(), func(def *Device) {
-			d.AnalogOutput = def.AnalogOutput
-		})
-	case "counter_input":
-		return patch.Defaulted(&d.CounterInput, c.Next(), func(def *Device) {
-			d.CounterInput = def.CounterInput
-		})
-	case "digital_input":
-		return patch.Defaulted(&d.DigitalInput, c.Next(), func(def *Device) {
-			d.DigitalInput = def.DigitalInput
-		})
-	case "digital_output":
-		return patch.Defaulted(&d.DigitalOutput, c.Next(), func(def *Device) {
-			d.DigitalOutput = def.DigitalOutput
-		})
 	case "group":
 		return patch.OptionalValue(&d.Group, c.Next())
 	case "project":

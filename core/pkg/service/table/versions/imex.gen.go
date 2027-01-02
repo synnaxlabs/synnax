@@ -29,12 +29,21 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v7.Version
 
+// Definition names the generated JSON Schema of Table.
+const Definition = "table.Table"
+
 // Links are the fields of an exported Table that name other records.
 var Links = []imex.Link{
 	{
 		Path:     "rows.*.cells.*.config.text_color.key",
 		Type:     "color",
 		Union:    "rows.*.cells.*.config.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.text_style.key",
+		Type:     "text_style",
+		Union:    "rows.*.cells.*.config.text_style.type",
 		Variants: []string{"named"},
 	},
 	{
@@ -47,7 +56,7 @@ var Links = []imex.Link{
 		Path:     "rows.*.cells.*.config.enumeration",
 		Type:     "enumeration",
 		Union:    "rows.*.cells.*.config.variant",
-		Variants: []string{"readout", "select"},
+		Variants: []string{"readout", "button", "select"},
 	},
 	{Path: "rows.*.cells.*.config.sparkline.channels.*", Type: "channel"},
 	{
@@ -66,7 +75,7 @@ var Links = []imex.Link{
 		Path:     "rows.*.cells.*.config.state_channel",
 		Type:     "channel",
 		Union:    "rows.*.cells.*.config.variant",
-		Variants: []string{"switch", "setpoint", "select"},
+		Variants: []string{"button", "switch", "setpoint", "select"},
 	},
 	{
 		Path:     "rows.*.cells.*.fill_color.key",

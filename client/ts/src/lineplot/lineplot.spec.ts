@@ -10,6 +10,7 @@
 import { DataType, id, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
+import { color } from "@/color";
 import { NotFoundError } from "@/index";
 import { lineplot } from "@/lineplot";
 import { project } from "@/project";
@@ -20,6 +21,7 @@ import {
   expectLive,
   waitForStreamLive,
 } from "@/testutil";
+import { text } from "@/text";
 
 const client = createTestClient();
 
@@ -65,6 +67,70 @@ describe("LinePlot", () => {
       const res = await client.linePlots.retrieve(linePlot.key);
       expect(res.name).toEqual("Sent");
       expect(client.linePlots.hasUndo(linePlot.key)).toBe(false);
+    });
+  });
+  it("should keep the edits that two people make to one title", async () => {
+    const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+    const { key } = await client.linePlots.create({
+      project: proj.key,
+      name: "Line Plot",
+    });
+    const other = createTestClient();
+    await other.linePlots.retrieve(key);
+    const textStyle: text.Ref = { type: "fixed", size: 20, weight: 500 };
+    const textColor = color.toRef("#ff0000");
+    await Promise.all([
+      client.linePlots.dispatch(key, lineplot.setTitleStyle({ textStyle })),
+      other.linePlots.dispatch(key, lineplot.setTitleColor({ textColor })),
+    ]);
+    const { title } = await createTestClient().linePlots.retrieve(key);
+    expect(title).toMatchObject({ textStyle, textColor });
+  });
+
+  describe("undo after a delete", () => {
+    it("should write the last value of a deleted color", async () => {
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+      const named = await client.colors.create({ name: id.create(), light: "#ff0000" });
+      const { key } = await client.linePlots.create({
+        project: proj.key,
+        name: "Line Plot",
+        title: { textColor: { type: "named", key: named.key } },
+      });
+      await client.linePlots.dispatch(
+        key,
+        lineplot.setTitleColor({ textColor: color.toRef("#0000ff") }),
+      );
+      await client.colors.delete(named.key);
+      expect(await client.linePlots.undo(key)).toBe(true);
+      const { title } = await createTestClient().linePlots.retrieve(key);
+      expect(title.textColor).toEqual(color.toRef("#ff0000"));
+    });
+
+    it("should write the last size and weight of a deleted text style", async () => {
+      const proj = await client.projects.create({ name: `Line Plot ${id.create()}` });
+      const style = await client.textStyles.create({
+        name: id.create(),
+        size: 20,
+        weight: 500,
+      });
+      const { key } = await client.linePlots.create({
+        project: proj.key,
+        name: "Line Plot",
+        title: { textStyle: { type: "named", key: style.key } },
+      });
+      const fixed: text.Ref = { type: "fixed", size: 12, weight: 400 };
+      await client.linePlots.dispatch(
+        key,
+        lineplot.setTitleStyle({ textStyle: fixed }),
+      );
+      await client.textStyles.dispatch(
+        style.key,
+        text.set({ path: ["size"], value: 40 }),
+      );
+      await client.textStyles.delete(style.key);
+      expect(await client.linePlots.undo(key)).toBe(true);
+      const { title } = await createTestClient().linePlots.retrieve(key);
+      expect(title.textStyle).toEqual({ type: "fixed", size: 40, weight: 500 });
     });
   });
   describe("project", () => {

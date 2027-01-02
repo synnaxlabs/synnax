@@ -62,8 +62,6 @@ const SHOT = { width: 512, height: 288 };
 
 const BAND = { background: "#0f1117", text: "#f4f5f8", label: "#9aa2b4" };
 
-const MONO = "'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace";
-
 const P: CSSProperties = {
   margin: "0 0 16px",
   fontSize: 16,
@@ -73,7 +71,6 @@ const P: CSSProperties = {
 
 const LABEL: CSSProperties = {
   margin: "0 0 8px",
-  fontFamily: MONO,
   fontSize: 12,
   lineHeight: "16px",
   letterSpacing: "0.06em",

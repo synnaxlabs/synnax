@@ -9,13 +9,14 @@
 
 import "@/feature/arc/editor/controls/TaskControls.css";
 
-import type { arc, rack } from "@synnaxlabs/client";
+import { arc, type rack } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Arc, Rack } from "@synnaxlabs/pluto";
+import { Access, Arc, Rack } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
 
 import { SelectPerformance } from "@/feature/arc/editor/SelectPerformance";
 import { Arc as PlatformArc } from "@/platform/arc";
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
 import { Task } from "@/platform/task";
@@ -36,8 +37,10 @@ const describeChange = ({ type, path, kind }: arc.Change): string =>
 const redeployTooltip = (
   changes: arc.Change[],
   rackChanged: boolean,
+  ignoresUnits: boolean,
 ): string | undefined => {
   const reasons = changes.map(describeChange);
+  if (ignoresUnits) reasons.push("Channel units added");
   if (rackChanged) reasons.push("Driver changed");
   if (reasons.length === 0) return undefined;
   return `${reasons.join(". ")}. Redeploy to apply.`;
@@ -70,12 +73,20 @@ const AutomationControls = () => {
     onStart,
     onStop,
   } = Arc.useTaskControls(key, name, { afterSuccess: captureDeploy });
+  const knownStatus = Connection.useKnownStatus(taskStatus);
   const drifted = Arc.useDrifted({ arcKey: key });
   const tsk = Arc.useResultTask({ arcKey: key }).data;
   const changes = Arc.useChanges({ key, configHash: tsk?.configHash ?? "" });
   const rackChanged = tsk != null && tsk.status?.details.rack !== tsk.rack;
   const canControl = Framer.useCanCommand();
   const { update: updateTask } = Arc.useUpdateTask();
+  const canUpdate = Access.useUpdateGranted(arc.resourceID(key));
+  const ignoresUnits = Arc.useIgnoresUnits() && canUpdate;
+  const redeploy = PlatformArc.useRedeploy({ afterSuccess: captureDeploy });
+  const handleRedeploy = () => {
+    if (tsk == null) return;
+    redeploy([{ arc: key, task: tsk.key, drifted, ignoresUnits }]);
+  };
   const bound = primitive.isNonZero(taskRack);
   const handleRackChange = (rackKey: rack.Key) => updateTask({ key, rack: rackKey });
   const handlePerformanceChange = (performance: arc.task.Performance) =>
@@ -85,13 +96,14 @@ const AutomationControls = () => {
   return (
     <Task.Controls.Bar
       className={CSS.BE("arc-editor", "controls")}
-      status={taskStatus}
+      status={knownStatus}
       running={running}
-      drifted={drifted}
-      redeployTooltip={redeployTooltip(changes, rackChanged)}
+      drifted={drifted || (running && ignoresUnits)}
+      redeployTooltip={redeployTooltip(changes, rackChanged, ignoresUnits)}
       hideActions={!canControl}
       disabled={!bound}
       onDeploy={onStart}
+      onRedeploy={handleRedeploy}
       onStop={onStop}
       settings={
         <>

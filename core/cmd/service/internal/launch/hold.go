@@ -49,9 +49,9 @@ func Held(dir string, g Gate) (*installation.Hold, error) {
 	return installation.ReadHold(dir)
 }
 
-// Hold blocks each start of the service until Launch ends the hold, and records in the
-// state folder dir that the given administrator did it. It keeps the record of a hold
-// that exists. The caller stops the service after it.
+// Hold blocks each start of the service until Launch or Relaunch ends the hold, and
+// records in the state folder dir that the given administrator did it. It keeps the
+// record of a hold that exists. The caller stops the service after it.
 func Hold(dir, administrator string, g Gate) error {
 	held, err := Held(dir, g)
 	if err != nil {
@@ -140,6 +140,39 @@ func CheckStart(dir string, g Gate) error {
 		return errDisabled
 	}
 	return holdError(*held)
+}
+
+// CheckRestart returns why the service must not stop and start now: the error of
+// CheckStart, that an update or an undo changes the version of the Core, or that a move
+// copies its data.
+func CheckRestart(dir string, g Gate) error {
+	if err := CheckStart(dir, g); err != nil {
+		return err
+	}
+	return checkUnchanged(dir)
+}
+
+// CheckRelaunch is CheckRestart for an administrator, who can end a hold. It returns
+// the hold for Relaunch to end, or nil when there is none.
+func CheckRelaunch(dir string, g Gate) (*installation.Hold, error) {
+	held, err := Held(dir, g)
+	if err != nil {
+		return nil, err
+	}
+	if held == nil {
+		return nil, CheckRestart(dir, g)
+	}
+	if err = checkUnchanged(dir); err != nil {
+		return nil, err
+	}
+	return held, nil
+}
+
+func checkUnchanged(dir string) error {
+	if err := installation.CheckUpdate(dir); err != nil {
+		return err
+	}
+	return installation.CheckMove(dir)
 }
 
 func holdError(held installation.Hold) error {

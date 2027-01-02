@@ -12,10 +12,10 @@ package compare
 // LevenshteinDistance calculates the minimum number of single-character edits
 // (insertions, deletions, or substitutions) required to change one string into another.
 func LevenshteinDistance(a, b string) int {
-	if len(a) == 0 {
+	if a == "" {
 		return len(b)
 	}
-	if len(b) == 0 {
+	if b == "" {
 		return len(a)
 	}
 

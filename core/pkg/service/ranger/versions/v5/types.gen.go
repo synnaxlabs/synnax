@@ -19,11 +19,14 @@ import (
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern1 = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 // Key is a unique identifier for a range, represented as a UUID.
 type Key = v4.Key
@@ -34,7 +37,7 @@ type Range struct {
 	// Key is the unique identifier for this range.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the range.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// HasChildren is true when a range is nested in the range, derived on read and not
 	// persisted.
 	HasChildren bool `json:"has_children" msgpack:"has_children"`
@@ -59,6 +62,9 @@ type Range struct {
 func (r Range) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", r.Name)
+	if r.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(r.Name)), "Name must contain text and must not start or end with a space")
+	}
 	if r.Color != nil {
 		v.Exec(func() error { return validate.PathedError(r.Color.Validate(), "color") })
 	}
@@ -113,7 +119,7 @@ func (u UnitCommit) Validate() error {
 	if u.Project != nil {
 		v.NonZero("project", *u.Project)
 	}
-	v.Ternary("hash", !validatePattern0.MatchString(string(u.Hash)), "must be a full commit hash")
+	v.Ternary("hash", !validatePattern1.MatchString(string(u.Hash)), "must be a full commit hash")
 	return v.Error()
 }
 

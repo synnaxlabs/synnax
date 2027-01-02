@@ -23,6 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -34,6 +36,10 @@ import (
 // ApplierConfig is the configuration for creating an Applier.
 type ApplierConfig struct {
 	CopierConfig
+	// RetentionRuntime finds the retention rule that applies to each channel.
+	//
+	// [REQUIRED]
+	RetentionRuntime *runtime.Service
 	// ChannelTree renames and moves the channels and their folders, with the text that
 	// names them.
 	//
@@ -51,10 +57,10 @@ type ApplierConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
-	// Stopper finds the running tasks.
+	// Status tells which tasks are running.
 	//
 	// [REQUIRED]
-	Stopper *task.Stopper
+	Status *status.Service
 }
 
 var _ config.Config[ApplierConfig] = ApplierConfig{}
@@ -62,11 +68,12 @@ var _ config.Config[ApplierConfig] = ApplierConfig{}
 // Override implements config.Config.
 func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 	c.CopierConfig = c.CopierConfig.Override(other.CopierConfig)
+	c.RetentionRuntime = override.Nil(c.RetentionRuntime, other.RetentionRuntime)
 	c.ChannelTree = override.Nil(c.ChannelTree, other.ChannelTree)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Commit = override.Nil(c.Commit, other.Commit)
 	c.Rack = override.Nil(c.Rack, other.Rack)
-	c.Stopper = override.Nil(c.Stopper, other.Stopper)
+	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
 
@@ -74,11 +81,12 @@ func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 func (c ApplierConfig) Validate() error {
 	v := validate.New()
 	v.Exec(c.CopierConfig.Validate)
+	v.NotNil("retention_runtime", c.RetentionRuntime)
 	v.NotNil("channel_tree", c.ChannelTree)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("commit", c.Commit)
 	v.NotNil("rack", c.Rack)
-	v.NotNil("stopper", c.Stopper)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -142,17 +150,7 @@ func (a *Applier) apply(
 	opts UnitOptions,
 	strict bool,
 ) (UnitResult, error) {
-	w := &unitApply{
-		services: a.cfg,
-		unit:     unit,
-		request:  opts,
-		strict:   strict,
-		types:    typesOf(unit.Path),
-		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
-			return p.Path
-		}),
-	}
-	w.res.Project = unit.Project
+	w := a.newUnitApply(unit, opts, strict)
 	base, err := w.readBase(ctx, tx)
 	if err != nil {
 		return UnitResult{}, err
@@ -164,27 +162,39 @@ func (a *Applier) apply(
 	if err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.checkPicks(base, unit.files, core); err != nil {
+	if err = w.nameDefaults(&base.records, &w.unit.files.records); err != nil {
 		return UnitResult{}, err
 	}
-	moves := moveFolders(base, unit.files, core)
-	m, err := newMatcher(w.cfg.ImEx, base, unit.files, core)
+	files := w.unit.files
+	if err = w.checkPicks(base, files, core); err != nil {
+		return UnitResult{}, err
+	}
+	moves := moveFolders(base, files, core)
+	m, err := newMatcher(w.cfg.ImEx, base.records, files.records, core.records)
 	if err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.pair(m); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.plan(m); err != nil {
+	rules := matchRules(m, base, files, core)
+	if err = w.plan(m, rules); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.markRunning(); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.writeAll(m, moves); err != nil {
+	keeps, err := w.startKeepTest(rules, core, moves)
+	if err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.removeFolders(base, unit.files); err != nil {
+	if err = w.writeAll(m, rules, moves); err != nil {
+		return UnitResult{}, err
+	}
+	if err = w.removeFolders(base.records, files.records); err != nil {
+		return UnitResult{}, err
+	}
+	if err = w.checkKeeps(keeps); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.show(m); err != nil {
@@ -193,13 +203,36 @@ func (a *Applier) apply(
 	return w.finish()
 }
 
+func (a *Applier) newUnitApply(
+	unit ReadUnit,
+	opts UnitOptions,
+	strict bool,
+) *unitApply {
+	w := &unitApply{
+		services: a.cfg,
+		unit:     unit,
+		request:  opts,
+		strict:   strict,
+		types:    typesOf(unit.Path),
+		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
+			return p.Path
+		}),
+	}
+	w.res.Project = unit.Project
+	return w
+}
+
 // writeAll writes each line of w that applies. It moves the folders first, then writes
-// the records type by type, and then deletes. The error names each record of the first
-// type with one that it cannot write.
-func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
+// the records type by type, then the retention rules, and then deletes. The error names
+// each record of the first type with one that it cannot write.
+func (w *unitApply) writeAll(
+	m *matcher,
+	rules []*match,
+	moves []folderMove,
+) error {
 	for _, move := range moves {
 		if err := w.renameFolder(move); err != nil {
-			return errors.Wrap(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
+			return inFile(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
 		}
 	}
 	deletes := w.deletes()
@@ -209,6 +242,9 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 		if err := w.writeType(m, t, byType[t]); err != nil {
 			return err
 		}
+	}
+	if err := w.writeRules(rules, byType[resource.TypeRetentionRule]); err != nil {
+		return err
 	}
 	if len(deletes) > 0 || len(moves) > 0 || lo.SomeBy(
 		w.lines,
@@ -307,7 +343,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
-		env, err := w.open(c.target.fileRecord)
+		env, err := w.open(c.target.fileRecord, w.opts.leave)
 		unchanged = append(unchanged, c.target.fileRecord)
 		envelopes = append(envelopes, env)
 		if err == nil && c.target.typ == resource.TypeArc {
@@ -336,8 +372,8 @@ func checkText(now *Tree, c *match) error {
 	if err != nil {
 		return err
 	}
-	content, err := contentOf(*file, beside)
-	if err != nil || sameContent(content, c.target.content) {
+	stored, err := contentOf(c.core.typ, *file, beside)
+	if err != nil || stored.same(c.target.content) {
 		return err
 	}
 	return errors.Wrap(
@@ -345,11 +381,13 @@ func checkText(now *Tree, c *match) error {
 	)
 }
 
-// deletes returns the records that the lines of w delete, sorted.
+// deletes returns the records that the lines of w delete, sorted. A retention rule
+// holds no other record, so writeRules deletes it.
 func (w *unitApply) deletes() []resource.ID {
 	var out []resource.ID
 	for _, l := range w.lines {
-		if l.match != nil && l.target == nil && l.applies() {
+		if l.match != nil && l.target == nil && l.applies() &&
+			l.Type != resource.TypeRetentionRule {
 			out = append(out, *l.Record)
 		}
 	}

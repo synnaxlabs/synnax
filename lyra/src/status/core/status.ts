@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, id, narrow, type optional, primitive, TimeStamp } from "@synnaxlabs/x";
+import {
+  errors,
+  id,
+  narrow,
+  type optional,
+  primitive,
+  strings,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 export const VARIANTS = [
@@ -92,7 +100,8 @@ export type Heading =
 /**
  * Turns any thrown value into an error status. The heading sets the message and name,
  * and can start the description. The error's own message and its flattened cause chain
- * end the description, and the details keep the error and its stack.
+ * end the description as a sentence with a capital, and the details keep the error and
+ * its stack.
  */
 export const fromException = (
   exc: unknown,
@@ -103,7 +112,9 @@ export const fromException = (
     typeof heading === "string"
       ? { message: heading, name: "", description: undefined }
       : heading;
-  const raw = [err.message, causeChain(err)].filter((p) => p != null).join(": ");
+  const raw = strings.startSentence(
+    [err.message, causeChain(err)].filter((p) => p != null).join(": "),
+  );
   return create<typeof exceptionDetailsZ, "error">({
     variant: "error",
     name,

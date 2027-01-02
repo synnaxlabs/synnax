@@ -7,12 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { control, zod } from "@synnaxlabs/x";
+import { control, unit as xUnit, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { type Action, rename, type Stored } from "@/channel/actions";
+import {
+  type Action,
+  labelUnit,
+  rename,
+  setUnit,
+  type Stored,
+} from "@/channel/actions";
 import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
+import { findUnit, nextUnit } from "@/channel/unit";
 import { group } from "@/group";
 import type { node } from "@/node";
 import { project } from "@/project";
@@ -30,6 +37,10 @@ const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
     payloadZ,
     {
       ...stored,
+      unit: stored.units[stored.unit],
+      unitKey: stored.unit,
+      // A retrieve gives no units for a channel that never had one.
+      units: Object.keys(stored.units).length === 0 ? undefined : stored.units,
       leaseholder,
       concurrency: stored.virtual
         ? control.Concurrency.shared
@@ -83,6 +94,28 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       if (prev === action.rename.name) return actions.NO_OP_RESULT;
       state.name = action.rename.name;
       return { inverse: [rename({ name: prev })], targets: ["name"] };
+    }
+    case "set_unit": {
+      const { unit: prev = "", units = {} } = state;
+      const unit = xUnit.normalize(action.setUnit.unit);
+      if (prev === unit) return actions.NO_OP_RESULT;
+      // Each stretch of samples with no unit has an entry, so a person can label it.
+      const found = unit === "" ? undefined : findUnit(units, unit);
+      const key = found ?? nextUnit(units, unit);
+      state.unit = unit;
+      state.unitKey = key;
+      state.units = { ...units, [key]: unit };
+      return { inverse: [setUnit({ unit: prev })], targets: ["unit"] };
+    }
+    case "label_unit": {
+      const { unitKey, units = {} } = state;
+      const { key } = action.labelUnit;
+      const unit = xUnit.normalize(action.labelUnit.unit);
+      const prev = units[key] ?? "";
+      if (prev === unit) return actions.NO_OP_RESULT;
+      if (key === unitKey) state.unit = unit;
+      state.units = { ...units, [key]: unit };
+      return { inverse: [labelUnit({ key, unit: prev })], targets: ["unit"] };
     }
     default:
       return actions.applyField(state, action, documentZ);

@@ -9,3 +9,4 @@
 
 export * from "@/vis/line/aether/draw";
 export * from "@/vis/line/aether/line";
+export { type Loss } from "@/vis/line/aether/watch";

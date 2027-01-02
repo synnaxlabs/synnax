@@ -7,28 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  framer,
-  opcua,
-  panel,
-  project,
-  rack,
-  status,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
-import {
-  createTestClient,
-  createTestClientWithPolicy,
-} from "@synnaxlabs/client/testutil";
+import { type Synnax, task } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
-import { deep } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Text } from "@synnaxlabs/lyra/text";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, Fragment } from "react";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { OPCUA } from "@/feature/opcua";
@@ -38,6 +25,7 @@ import {
   createScannedDevice,
   createVariableNode,
   dragNode,
+  ServerBrowser,
 } from "@/feature/opcua/testutil";
 import {
   createScale,
@@ -45,7 +33,7 @@ import {
   pickScale,
   saveRawReading,
 } from "@/platform/scale/testutil";
-import type { Task } from "@/platform/task";
+import { Task } from "@/platform/task";
 import {
   answerCommand,
   answerNextCommand,
@@ -53,7 +41,9 @@ import {
   awaitEditableForm,
   awaitTare,
   clickFailedDeploy,
+  commitFieldInput,
   deployAndAwaitTask,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -62,7 +52,10 @@ import {
   START_FAILURE,
 } from "@/platform/task/testutil";
 import {
+  awaitTextEditing,
   captureBrowserDownloads,
+  commitTextEdit,
+  expectFieldStatus,
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
@@ -137,63 +130,6 @@ const retrieveConfig = async (key: string) =>
 
 const retrieveChannels = async (key: string) => (await retrieveConfig(key)).channels;
 
-// The reads that the server binds, the unresolved ones included.
-const retrieveReads = async (server: string) =>
-  (await OPCUA.Device.retrieveTarget(client, server)).bindings.reads;
-
-// A user who can deploy a read task and create channels, and retrieve only the
-// channels at keys.
-const createDeployer = async (keys: channel.Key[]) => {
-  const command = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
-  const restricted = await createTestClientWithPolicy(client, [
-    {
-      name: "opcua deploy",
-      objects: [
-        task.TYPE_RESOURCE_ID,
-        rack.TYPE_RESOURCE_ID,
-        opcua.server.TYPE_RESOURCE_ID,
-        panel.TYPE_RESOURCE_ID,
-        project.TYPE_RESOURCE_ID,
-        status.TYPE_RESOURCE_ID,
-      ],
-      actions: ["retrieve", "create", "update"],
-    },
-    {
-      name: "opcua task command",
-      objects: [framer.TYPE_RESOURCE_ID, channel.resourceID(command.key)],
-      actions: ["retrieve", "create", "update"],
-    },
-    {
-      name: "opcua new channels",
-      objects: [channel.TYPE_RESOURCE_ID],
-      actions: ["create"],
-    },
-    ...(keys.length === 0
-      ? []
-      : [
-          {
-            name: "opcua own channels",
-            objects: keys.map((key) => channel.resourceID(key)),
-            actions: ["retrieve" as const],
-          },
-        ]),
-  ]);
-  onTestFinished(async () => await restricted.close());
-  return restricted;
-};
-
-// The channels that client.channels.create made since spy began.
-const createdChannels = async (spy: {
-  mock: { results: { value: unknown }[] };
-}): Promise<channel.Channel[]> =>
-  (
-    await Promise.all(
-      spy.mock.results.map(
-        ({ value }) => value as Promise<channel.Channel | channel.Channel[]>,
-      ),
-    )
-  ).flat();
-
 const toTimeNode = ({ nodeId, nodeName, field }: OPCUA.Task.ReadChannel) => ({
   nodeId,
   nodeName,
@@ -222,7 +158,7 @@ const renderWithNode = async (
   const { scan, device } = await createScannedDevice(client);
   const draft = await createDraft(client, createReadConfig(device.key, channels));
   const root = await answerNextCommand(client, scan, {
-    type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+    type: "browse",
     data: { channels: [node] },
   });
   const statuses: Status.NotificationSpec[] = [];
@@ -315,9 +251,9 @@ describe("Read", () => {
       expect(config.channels[0].scale).toBe(s.key);
     });
     expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
-    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Scaling" })).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Scaling" })).toBeNull();
   });
 
   it("should save the raw readings of a node beside its values", async () => {
@@ -338,7 +274,7 @@ describe("Read", () => {
 
   it("should keep the width of the server browser when a scale opens", async () => {
     // A table of points is the widest curve.
-    const breakpoints = [0, 1].map((v) => ({ preScaled: v, scaled: v }));
+    const breakpoints = [0, 1].map((v) => ({ raw: v, scaled: v }));
     const s = await createScale(client, { curve: { type: "table", breakpoints } });
     const dev = await createOPCServer(client);
     const channels = [createReadChannel({ scale: s.key })];
@@ -348,9 +284,22 @@ describe("Read", () => {
     const { width } = browser.getBoundingClientRect();
     expect(width).toBeGreaterThan(0);
     fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
-    await screen.findByRole("region", { name: /^Scaling of/ });
+    await screen.findByRole("region", { name: "Scaling" });
     await screen.findByRole("button", { name: "Remove point 1" });
     expect(browser.getBoundingClientRect().width).toBe(width);
+  });
+
+  it("should show the error of the array size under it", async () => {
+    const { device } = await createScannedDevice(client);
+    const config = createReadConfig(device.key, [createReadChannel()]);
+    const draft = await createDraft(client, {
+      ...config,
+      sampling: { type: "array", size: 5 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+    commitFieldInput(getLabeledInput("Array size"), "0");
+    await expectFieldStatus("Array size", "error", "Must be at least 1");
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
@@ -378,8 +327,8 @@ describe("Read", () => {
     const chB = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [chA, chB]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(chA.nodeName));
-    await screen.findByText(new RegExp(chB.nodeName));
+    await screen.findByText(`${chA.nodeName} ${chA.nodeId}`);
+    await screen.findByText(`${chB.nodeName} ${chB.nodeId}`);
 
     const created = await deployAndAwaitTask(
       client,
@@ -392,17 +341,10 @@ describe("Read", () => {
     expect(config.channels).toHaveLength(2);
     config.channels.forEach(({ channel }) => expect(channel).not.toBe(0));
 
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
     for (const ch of config.channels) {
       const created = await client.channels.retrieve(ch.channel);
       expect(created.dataType.toString()).toBe("float32");
     }
-    expect(
-      OPCUA.Device.readChannel(bindings, { nodeId: chA.nodeId, field: "", channel: 0 }),
-    ).toBe(config.channels[0].channel);
-    expect(
-      OPCUA.Device.readChannel(bindings, { nodeId: chB.nodeId, field: "", channel: 0 }),
-    ).toBe(config.channels[1].channel);
   });
 
   it("should create a channel that keeps the fraction of a scaled integer", async () => {
@@ -414,7 +356,7 @@ describe("Read", () => {
     ];
     const draft = await createDraft(client, createReadConfig(dev.key, channels));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(channels[1].nodeName));
+    await screen.findByText(`${channels[1].nodeName} ${channels[1].nodeId}`);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -429,7 +371,7 @@ describe("Read", () => {
     expect(types).toEqual(["float64", "int16"]);
   });
 
-  it("should map structure field channels by node and field on deploy", async () => {
+  it("should create a channel for each structure field on deploy", async () => {
     const dev = await createOPCServer(client);
     // An underscore and a capital pin that the device keeps the case of each field.
     const motor = uniqueName("motor");
@@ -448,7 +390,7 @@ describe("Read", () => {
     });
     const draft = await createDraft(client, createReadConfig(dev.key, [speed, y]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(y.nodeName));
+    await screen.findByText(`${y.nodeName} ${y.nodeId}`);
 
     const { config } = await deployAndAwaitTask(
       client,
@@ -460,14 +402,65 @@ describe("Read", () => {
       "motor_speed",
       "Position.Y",
     ]);
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    expect(config.channels.every(({ channel }) => channel !== 0)).toBe(true);
-    expect(bindings.reads).toHaveLength(2);
-    config.channels.forEach(({ field, channel }) =>
-      expect(OPCUA.Device.readChannel(bindings, { nodeId, field, channel: 0 })).toBe(
-        channel,
-      ),
+    const created = await client.channels.retrieve(
+      config.channels.map(({ channel }) => channel),
     );
+    expect(created.map(({ name }) => name).sort()).toEqual([
+      `${motor}_Position_Y`,
+      `${motor}_motor_speed`,
+    ]);
+  });
+
+  it("should read into the channel that the user picks", async () => {
+    const picked = await client.channels.create({
+      name: uniqueName("opcua_pick"),
+      dataType: "float32",
+    });
+    const dev = await createOPCServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(dev.key, [createReadChannel()]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await pickChannel(
+      await screen.findByRole("button", { name: "Channel" }),
+      picked.name,
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(picked.key);
+  });
+
+  it("should mark the name of a channel until a deploy accepts it", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel({ nodeName: "" });
+    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const rename = async (name: string) => {
+      const id = Task.getChannelNameID(ch.key);
+      act(() => Text.edit(id));
+      const el = await awaitTextEditing(id);
+      act(() => commitTextEdit(el, name));
+    };
+    const expectRefused = async (shown: string, reason: RegExp) => {
+      await clickFailedDeploy(container);
+      fireEvent.pointerOver(screen.getByText(shown), { pointerType: "mouse" });
+      expect(await screen.findByText(reason)).toBeTruthy();
+    };
+    await screen.findByText("New channel");
+    await expectRefused("New channel", /enter a name for the channel of node/i);
+    await rename("tank..level");
+    await expectRefused("level", /a folder in 'tank\.\.' has no name/i);
+    const name = uniqueName("tank");
+    // A name alone keeps the folder, so a full path replaces the refused one.
+    await rename(`plant.${name}`);
+    await deployAndAwaitTask(client, container, draft.key);
+    const [{ channel: key }] = await retrieveChannels(draft.key);
+    expect((await client.channels.retrieve(key)).name).toBe(name);
   });
 
   it("should show the names of the channels it creates on deploy", async () => {
@@ -483,7 +476,7 @@ describe("Read", () => {
     });
     const draft = await createDraft(client, createReadConfig(dev.key, [plain, x]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(x.nodeName));
+    await screen.findByText(`${x.nodeName} ${x.nodeId}`);
     await deployAndAwaitTask(client, container, draft.key, OPCUA.Task.READ_SCHEMAS);
     await screen.findByText(motor);
     await screen.findByText(`${motor}_Position_X`);
@@ -513,204 +506,6 @@ describe("Read", () => {
     ).toBeTruthy();
   });
 
-  it("should deploy when the server binds a node to a channel the caller cannot retrieve", async () => {
-    const dev = await createOPCServer(client);
-    const [held, hidden] = await client.channels.create([
-      { name: uniqueName("held"), dataType: "float32" },
-      { name: uniqueName("hidden"), dataType: "float32" },
-    ]);
-    const ch = createReadChannel({ channel: held.key });
-    const other = createReadChannel();
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const bound = deep.copy(bindings);
-    OPCUA.Device.bindRead(bound, ch, held.key);
-    OPCUA.Device.bindRead(bound, other, hidden.key);
-    await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const restricted = await createDeployer([held.key]);
-    const { container } = await renderRead({ client: restricted, taskKey: draft.key });
-    await screen.findAllByText(held.name);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    expect(config.channels[0].channel).toBe(held.key);
-    expect(await retrieveReads(dev.key)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ node: other.nodeId, channel: hidden.key }),
-      ]),
-    );
-  });
-
-  it("should refuse at the node when the server binds it to a channel the caller cannot retrieve", async () => {
-    const dev = await createOPCServer(client);
-    const [hidden] = await client.channels.create([
-      {
-        name: uniqueName("hidden"),
-        dataType: "float32",
-      },
-    ]);
-    const ch = createReadChannel();
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const bound = deep.copy(bindings);
-    OPCUA.Device.bindRead(bound, ch, hidden.key);
-    await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const restricted = await createDeployer([]);
-    const create = vi.spyOn(restricted.channels, "create");
-    const { container } = await renderRead({ client: restricted, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    await clickFailedDeploy(container);
-    expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({ node: ch.nodeId, channel: hidden.key }),
-    ]);
-    expect(create).not.toHaveBeenCalled();
-    const refusal =
-      `A channel that you cannot see reads ${ch.nodeName} (${ch.nodeId}). A user ` +
-      "who can see that channel must unbind it from the node or deploy this task.";
-    const footer = (await screen.findAllByText(refusal)).length;
-    const [item] = screen.getAllByRole("option");
-    fireEvent.pointerOver(within(item).getByText(new RegExp(ch.nodeName)), {
-      pointerType: "mouse",
-    });
-    await waitFor(() =>
-      expect(screen.getAllByText(refusal).length).toBeGreaterThan(footer),
-    );
-    expect(document.body.textContent).not.toContain(hidden.name);
-    expect((await retrieveConfig(draft.key)).channels[0].channel).toBe(0);
-  });
-
-  it("should keep a virtual channel that the server binds to its node", async () => {
-    const dev = await createOPCServer(client);
-    const virtual = await client.channels.create({
-      name: uniqueName("opcua_virtual"),
-      dataType: "float32",
-      virtual: true,
-    });
-    const ch = createReadChannel({ channel: virtual.key });
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const bound = deep.copy(bindings);
-    OPCUA.Device.bindRead(bound, ch, virtual.key);
-    await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findAllByText(virtual.name);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    expect(config.channels[0].channel).toBe(virtual.key);
-    expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({ node: ch.nodeId, channel: virtual.key }),
-    ]);
-  });
-
-  it("should deploy after a deploy that failed on a taken name", async () => {
-    const dev = await createOPCServer(client);
-    const taken = await client.channels.create({
-      name: uniqueName("taken"),
-      dataType: "float32",
-      virtual: true,
-    });
-    const ch = createReadChannel({ name: taken.name });
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(taken.name);
-    await clickFailedDeploy(container);
-    await client.channels.delete(taken.key);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.name).toBe(taken.name);
-  });
-
-  it("should deploy after a failed bindings write", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
-      new Error("dispatch failed"),
-    );
-    await clickFailedDeploy(container);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    // The failed deploy deleted its channel, so the name is free again.
-    const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.name).toBe(ch.nodeName);
-  });
-
-  it("should delete the channels it created and keep those it found when the bindings write fails", async () => {
-    const dev = await createOPCServer(client);
-    const found = await client.channels.create({
-      name: uniqueName("found"),
-      dataType: "float32",
-    });
-    const mapped = createReadChannel();
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const bound = deep.copy(bindings);
-    OPCUA.Device.bindRead(bound, mapped, found.key);
-    await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
-    const ch = createReadChannel();
-    const draft = await createDraft(
-      client,
-      createReadConfig(dev.key, [{ ...mapped, channel: found.key }, ch]),
-    );
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    const create = vi.spyOn(client.channels, "create");
-    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
-      new Error("dispatch failed"),
-    );
-    await clickFailedDeploy(container);
-    const created = await createdChannels(create);
-    expect(created).toHaveLength(1);
-    expect(
-      await client.channels.retrieve({
-        where: { key: { in: created.map((c) => c.key) } },
-      }),
-    ).toEqual([]);
-    expect((await client.channels.retrieve(found.key)).key).toBe(found.key);
-    expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({ node: mapped.nodeId, channel: found.key }),
-    ]);
-  });
-
-  it("should show the deploy error when the cleanup fails", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
-      new Error("dispatch failed"),
-    );
-    vi.spyOn(client.channels, "delete").mockRejectedValueOnce(
-      new Error("delete failed"),
-    );
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    await clickFailedDeploy(container);
-    expect(await screen.findByText(/dispatch failed/)).toBeTruthy();
-    expect(screen.queryByText(/delete failed/)).toBeNull();
-    expect(logged).toHaveBeenCalledWith(
-      "failed to delete the new channels",
-      expect.objectContaining({ message: "delete failed" }),
-    );
-  });
-
   it("should leave an error on a node to its item on Start", async () => {
     const dev = await createOPCServer(client);
     const ch = createReadChannel({ field: "x" });
@@ -722,7 +517,7 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key, onStatuses });
     await clickFailedDeploy(container);
     const [row] = screen.getAllByRole("option");
-    fireEvent.pointerOver(within(row).getByText(new RegExp(ch.nodeName)), {
+    fireEvent.pointerOver(within(row).getByText(`${ch.nodeName} ${ch.nodeId}`), {
       pointerType: "mouse",
     });
     expect(
@@ -731,40 +526,13 @@ describe("Read", () => {
     expect(onStatuses.mock.calls.flat(2)).not.toContainEqual(START_FAILURE);
   });
 
-  it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createReadChannel();
-    const firstDraft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const first = await renderRead({ client, taskKey: firstDraft.key });
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-    const existing = await client.channels.retrieve(
-      firstTask.config.channels[0].channel,
-    );
-    const secondDraft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    await renderRead({ client, taskKey: secondDraft.key });
-    await screen.findByText(existing.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: secondDraft.key,
-        schemas: OPCUA.Task.READ_SCHEMAS,
-      });
-      expect(saved.config.channels[0].channel).toBe(existing.key);
-    });
-  });
-
   it("should time the task by the node used as time and keep its channels on redeploy", async () => {
     const dev = await createOPCServer(client);
     const ts = createReadChannel({ dataType: "timestamp" });
     const data = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ts, data]));
     const first = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ts.nodeName));
+    await screen.findByText(`${ts.nodeName} ${ts.nodeId}`);
     expect(screen.getByText("Driver clock")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use as time" }));
     await screen.findByText(ts.nodeName);
@@ -780,11 +548,7 @@ describe("Read", () => {
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const created = await client.channels.retrieve(deployed.config.channels[0].channel);
-    const afterFirst = await retrieveReads(dev.key);
-    expect(afterFirst).toEqual([
-      expect.objectContaining({ node: data.nodeId, channel: created.key }),
-    ]);
+    expect(deployed.config.channels[0].channel).not.toBe(0);
     await reportTaskStopped(client, deployed.payload);
     first.unmount();
 
@@ -798,8 +562,6 @@ describe("Read", () => {
     );
     expect(redeployed.config.time).toEqual(toTimeNode(ts));
     expect(redeployed.config.channels).toEqual(deployed.config.channels);
-    const afterSecond = await retrieveReads(dev.key);
-    expect(afterSecond).toEqual(afterFirst);
   });
 
   it("should put the time node back in the list when it is replaced or moved", async () => {
@@ -812,7 +574,7 @@ describe("Read", () => {
       createReadConfig(dev.key, [first, data, second]),
     );
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(second.nodeName));
+    await screen.findByText(`${second.nodeName} ${second.nodeId}`);
     fireEvent.click(screen.getAllByRole("button", { name: "Use as time" })[0]);
     await waitFor(async () => {
       const config = await retrieveConfig(draft.key);
@@ -841,7 +603,7 @@ describe("Read", () => {
     const data = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ts, data]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(data.nodeName));
+    await screen.findByText(`${data.nodeName} ${data.nodeId}`);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -849,12 +611,8 @@ describe("Read", () => {
       OPCUA.Task.READ_SCHEMAS,
     );
     expect(config.channels[0]).toEqual(ts);
-    expect(await retrieveReads(dev.key)).toEqual([
-      expect.objectContaining({
-        node: data.nodeId,
-        channel: config.channels[1].channel,
-      }),
-    ]);
+    expect(config.channels[1]).toMatchObject({ nodeId: data.nodeId });
+    expect(config.channels[1].channel).not.toBe(0);
   });
 
   it("should swap the stream rate field for an array size field in array mode", async () => {
@@ -863,7 +621,7 @@ describe("Read", () => {
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     await renderRead({ client, taskKey: draft.key });
     // The seeded channel appearing means the task row's config has loaded.
-    await screen.findByText(new RegExp(ch.nodeName));
+    await screen.findByText(`${ch.nodeName} ${ch.nodeId}`);
     await screen.findByText("Stream rate");
     expect(screen.queryByText("Array size")).toBeNull();
 
@@ -876,12 +634,34 @@ describe("Read", () => {
     expect(screen.queryByText("Array size")).toBeNull();
   });
 
+  it("should fit the stream rate to a low sample rate in scalar mode", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel();
+    const draft = await createDraft(client, {
+      ...createReadConfig(dev.key, [ch]),
+      sampleRate: 2,
+      streamRate: 25,
+      sampling: { type: "array", size: 1 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+
+    fireEvent.click(screen.getByText("Scalar"));
+    await waitFor(async () =>
+      expect(await retrieveConfig(draft.key)).toMatchObject({
+        sampleRate: 2,
+        streamRate: 2,
+        sampling: { type: "unary" },
+      }),
+    );
+  });
+
   it("should save NaN fill when its switch is turned on", async () => {
     const dev = await createOPCServer(client);
     const ch = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
+    await screen.findByText(`${ch.nodeName} ${ch.nodeId}`);
     const toggle = getLabeledInput("NaN fill");
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
@@ -901,7 +681,7 @@ describe("Read", () => {
     const speed = createReadChannel({ field: "Speed", disabled: true });
     const draft = await createDraft(client, createReadConfig(dev.key, [pump, speed]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(speed.nodeName));
+    await screen.findByText(`${speed.nodeName} ${speed.nodeId}`);
     fireEvent.click(screen.getByRole("button", { name: "Export channels to CSV" }));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
     expect(downloads.anchors[0].download).toBe(`${draft.name}_channels.csv`);
@@ -920,7 +700,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [held]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(held.nodeName));
+    await screen.findByText(`${held.nodeName} ${held.nodeId}`);
     const motor = uniqueName("motor").replace(/_/g, "");
     const nodeId = `ns=1;s=${motor}`;
     await importCSV([
@@ -986,11 +766,11 @@ describe("Read", () => {
 
   it("should add the variables under a dropped folder, named from their path", async () => {
     const folder = createFolder();
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const { scan, draft, statuses, device } = await renderWithNode(folder, [held]);
     const pressure = `${folder.nodeId}.Tank.Pressure`;
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [
           {
@@ -1042,13 +822,28 @@ describe("Read", () => {
           channel: 0,
           disabled: false,
           dataType: "float64",
-          name: "",
+          name: "engine.",
         },
       ]),
     );
   });
 
-  it("should number a folder variable whose name the task already has", async () => {
+  it("should mark only a variable that a deploy makes a channel for as new", async () => {
+    const { device } = await createScannedDevice(client);
+    const [on, off] = [createReadChannel(), createReadChannel({ disabled: true })];
+    const draft = await createDraft(client, createReadConfig(device.key, [on, off]));
+    await renderRead({ client, taskKey: draft.key });
+    const markOf = async ({ nodeName }: OPCUA.Task.ReadChannel) => {
+      const [name] = await screen.findAllByText(nodeName);
+      const row = name.closest<HTMLElement>('[role="option"]');
+      assertDefined(row);
+      return within(row).queryByRole("img", { name: "New channel" });
+    };
+    expect(await markOf(on)).not.toBeNull();
+    expect(await markOf(off)).toBeNull();
+  });
+
+  it("should number the new channels of folder variables that share a name", async () => {
     const folder = createFolder();
     const held = createReadChannel({ nodeName: `${folder.name}_Tank_Pressure` });
     const { scan, draft } = await renderWithNode(folder, [held]);
@@ -1062,7 +857,7 @@ describe("Read", () => {
       path,
     });
     await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [variable(["Tank", "Pressure"]), variable(["Tank_Pressure"])],
         truncated: false,
@@ -1071,13 +866,16 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    const name = held.nodeName;
     await waitFor(async () =>
       expect((await retrieveChannels(draft.key)).map((ch) => ch.nodeName)).toEqual([
-        held.nodeName,
-        `${folder.name}_Tank_Pressure_2`,
-        `${folder.name}_Tank_Pressure_3`,
+        name,
+        name,
+        name,
       ]),
     );
+    for (const planned of [name, `${name}_2`, `${name}_3`])
+      expect(await screen.findAllByText(planned)).not.toHaveLength(0);
   });
 
   it("should browse the server of a device the task moves to", async () => {
@@ -1087,14 +885,14 @@ describe("Read", () => {
     const secondNode = createFolder();
     const draft = await createDraft(client, createReadConfig(first.device.key, []));
     const firstRoot = await answerNextCommand(client, first.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [firstNode] },
     });
     await renderRead({ client, taskKey: draft.key });
     await firstRoot.answered;
     await screen.findByText(firstNode.name);
     const secondRoot = await answerNextCommand(client, second.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [secondNode] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
@@ -1111,7 +909,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const draft = await createDraft(client, createReadConfig(first.device.key, [held]));
     const root = await answerNextCommand(client, first.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [folder] },
     });
     const statuses: Status.NotificationSpec[] = [];
@@ -1125,16 +923,12 @@ describe("Read", () => {
     let search: task.Command;
     try {
       await dragNode(folder.name, held);
-      search = await awaitCommand(
-        streamer,
-        first.scan.key,
-        OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
-      );
+      search = await awaitCommand(streamer, first.scan.key, "browse_variables");
     } finally {
       streamer.close();
     }
     const secondRoot = await answerNextCommand(client, second.scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
@@ -1176,7 +970,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan, draft, statuses } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: { channels: [], truncated: false, skipped: [] },
     });
     await dragNode(folder.name, held);
@@ -1199,7 +993,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: true,
@@ -1221,11 +1015,11 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: false,
-        skipped: ["ns=1;s=A: Access denied.", "ns=1;s=B: Access denied."],
+        skipped: ["ns=1;s=A: Access denied", "ns=1;s=B: Access denied"],
       },
     });
     await dragNode(folder.name, held);
@@ -1243,7 +1037,7 @@ describe("Read", () => {
     const held = createReadChannel();
     const { scan, draft, statuses } = await renderWithNode(folder, [held]);
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       variant: "error",
       message: "Failed to browse",
     });
@@ -1275,11 +1069,11 @@ describe("Read", () => {
     ];
     const roots = [
       await answerNextCommand(client, scanned[0].scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels: [node] },
       }),
       await answerNextCommand(client, scanned[1].scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels: [other] },
       }),
     ];
@@ -1289,13 +1083,12 @@ describe("Read", () => {
       createReadConfig(scanned[0].device.key, [held]),
     );
     const Read = OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE];
-    const target = await OPCUA.Device.retrieveTarget(client, scanned[1].device.key);
     const ReadBesideOther = (props: Task.FormTabProps) =>
       createElement(
         Fragment,
         null,
         createElement(Read, props),
-        createElement(OPCUA.Device.Browser, { target }),
+        createElement(ServerBrowser, { server: scanned[1].device.key }),
       );
     await renderTaskFormTab(ReadBesideOther, { client, taskKey: draft.key });
     await awaitEditableForm();
@@ -1326,7 +1119,7 @@ describe("Read", () => {
     fireEvent.dragStart(screen.getAllByText(node.name)[1], {
       dataTransfer: new DataTransfer(),
     });
-    fireEvent.drop(screen.getByText(new RegExp(held.nodeName)), {
+    fireEvent.drop(screen.getByText(`${held.nodeName} ${held.nodeId}`), {
       dataTransfer: new DataTransfer(),
     });
     await waitFor(async () =>
@@ -1373,7 +1166,7 @@ describe("Read", () => {
       taskKey: draft.key,
       onStatuses: (next) => statuses.splice(0, statuses.length, ...next),
     });
-    await screen.findByText(new RegExp(held.nodeName));
+    await screen.findByText(`${held.nodeName} ${held.nodeId}`);
     await importCSV(["name,node_id", `pump,ns=1;s=${uniqueName("pump")}`, "tank,"]);
     await waitFor(() =>
       expect(statuses).toContainEqual(
@@ -1392,40 +1185,30 @@ describe("Read malformed node IDs", () => {
   it("should import a node ID whose namespace URI holds a bare percent", async () => {
     const dev = await createOPCServer(client);
     const held = createReadChannel();
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const [bound] = await client.channels.create([
-      {
-        name: uniqueName("opcua_ch"),
-        dataType: "float32",
-      },
-    ]);
-    const after = deep.copy(bindings);
-    after.reads.push({ node: held.nodeId, field: "", channel: bound.key });
-    await OPCUA.Device.writeBindings(client, dev.key, bindings, after);
     const draft = await createDraft(client, createReadConfig(dev.key, [held]));
     await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(held.nodeName));
+    await screen.findByText(`${held.nodeName} ${held.nodeId}`);
     const nodeId = "nsu=urn:100%;s=Level";
     await importCSV(["name,node_id", `,${nodeId}`]);
     await screen.findByText(`Level ${nodeId}`);
-    expect(screen.getByText(new RegExp(held.nodeName))).toBeTruthy();
+    expect(screen.getByText(`${held.nodeName} ${held.nodeId}`)).toBeTruthy();
   });
 });
 
 describe("Read structure members", () => {
-  it("should add each dropped member of a node once", async () => {
+  it("should add each dropped member of a node once, in the same folder", async () => {
     const { scan, device } = await createScannedDevice(client);
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const draft = await createDraft(client, createReadConfig(device.key, [held]));
     const motor = createVariableNode();
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [motor] },
     });
     await renderRead({ client, taskKey: draft.key });
     await root.answered;
     const members = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: {
         channels: [
           createMember(motor, "Speed", "float64"),
@@ -1443,10 +1226,12 @@ describe("Read structure members", () => {
         key: draft.key,
         schemas: OPCUA.Task.READ_SCHEMAS,
       });
-      expect(config.channels.map(({ nodeId, field }) => ({ nodeId, field }))).toEqual([
-        { nodeId: held.nodeId, field: "" },
-        { nodeId: motor.nodeId, field: "Speed" },
-        { nodeId: motor.nodeId, field: "Torque" },
+      expect(
+        config.channels.map(({ nodeId, field, name }) => ({ nodeId, field, name })),
+      ).toEqual([
+        { nodeId: held.nodeId, field: "", name: "engine.speed" },
+        { nodeId: motor.nodeId, field: "Speed", name: "engine." },
+        { nodeId: motor.nodeId, field: "Torque", name: "engine." },
       ]);
     });
   });

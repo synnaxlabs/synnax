@@ -13,9 +13,9 @@ import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
 import {
-  PRETEND_ENCRYPTED,
   PRETEND_GO_BACK,
-  PRETEND_SHARED,
+  PRETEND_SETTINGS,
+  pretendMove,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
@@ -136,91 +136,58 @@ describe("questions", () => {
       );
     });
 
-    describe("connections", () => {
-      const askWith = (
-        question: Core.Question,
-        state: Partial<installation.State>,
-        snapshot?: Partial<Core.Snapshot>,
+    describe("move", () => {
+      const askMove = (
+        condition: Core.Condition,
+        activities: installation.Activity[] = [],
+        state: Partial<installation.State> = {},
       ): installation.Prompt =>
         Core.describeQuestion(
-          question,
-          pretendSnapshot("running", { state: { activities: [], ...state }, snapshot }),
+          "move",
+          pretendSnapshot(condition, {
+            state: { activities, ...state },
+            snapshot: { folder: "/Volumes/Data/Synnax Core" },
+          }),
         );
 
-      it.each<[Core.Question, string, string]>([
-        [
-          "encryption_on",
-          "Encrypt connections?",
-          "Interrupt 1 recording to encrypt connections?",
-        ],
-        [
-          "encryption_off",
-          "Stop encrypting connections?",
-          "Interrupt 1 recording to stop encrypting connections?",
-        ],
-        [
-          "other_computers_on",
-          "Let other computers connect?",
-          "Interrupt 1 recording to let other computers connect?",
-        ],
-        [
-          "other_computers_off",
-          "Let only this computer connect?",
-          "Interrupt 1 recording to let in only this computer?",
-        ],
-      ])(
-        "should ask about %s, and count what it interrupts",
-        (question, idle, busy) => {
-          const asked = askWith(question, {});
-          expect(asked.message).toBe(idle);
-          expect(asked.detail).toMatch(/^The Core restarts\. /);
-          const interrupted = ask(question, [task("A", false)]);
-          expect(interrupted.message).toBe(busy);
-          expect(interrupted.detail).toMatch(
-            /^Recording stops when the Core restarts\. After that, one task stays stopped/,
-          );
-        },
-      );
-
-      it("should say what other computers need after the encryption", () => {
-        expect(askWith("encryption_on", {}).detail).toBe(
-          "The Core restarts. Consoles, scripts, and Drivers on other computers must then use TLS, and trust the certificate of this Core. On this computer, `localhost` works as before.",
-        );
-      });
-
-      it("should say who can read what without the encryption", () => {
-        expect(askWith("encryption_off", PRETEND_SHARED).detail).toContain(
-          "anyone on the network can read the passwords and the data",
-        );
-        expect(askWith("encryption_off", PRETEND_ENCRYPTED).detail).toContain(
-          "Only this computer can connect now.",
-        );
-      });
-
-      it("should name the license that other computers need", () => {
-        const { detail } = askWith("other_computers_on", PRETEND_ENCRYPTED);
-        expect(detail).toBe(
-          "The Core restarts. A Desktop license works only on this computer. Other computers need an Enterprise license.",
-        );
-      });
-
-      it("should name the firewall on Windows, and a Core that does not encrypt", () => {
-        const [address] = PRETEND_ENCRYPTED.addresses ?? [];
-        const plain = { addresses: [{ ...address, secure: false }] };
-        const { detail } = askWith("other_computers_on", plain, {
-          firewallOpen: false,
+      it("should say when the recordings stop, and what stays stopped", () => {
+        expect(askMove("running", [writer, task("A", false)])).toEqual({
+          message: "Interrupt 2 recordings to move the data?",
+          detail:
+            "The Core copies 48 GB of data to `/Volumes/Data/Synnax Core` while it records. Recording stops at the end, when the Core restarts. After that, one task stays stopped until someone starts it. The old folder stays until you delete it.",
         });
-        expect(detail).toContain("Windows Firewall gets a rule for them.");
-        expect(detail).toContain("Connections are not encrypted, so anyone");
+      });
+
+      it("should still say that a Core that records nothing restarts", () => {
+        expect(askMove("running")).toEqual({
+          message: "Move the data?",
+          detail:
+            "The Core copies 48 GB of data to `/Volumes/Data/Synnax Core` while it works, then restarts to use it. The old folder stays until you delete it.",
+        });
+      });
+
+      it.each<[Core.Condition, string]>([
+        ["held", ""],
+        ["stopped", ", then starts with the new folder"],
+        ["crashed", ", then starts with the new folder"],
+        ["failed", ", then starts with the new folder"],
+      ])("should tell whether a Core that is %s starts at the end", (c, end) => {
+        expect(askMove(c, [writer], { disk: undefined })).toEqual({
+          message: "Move the data?",
+          detail: `The Core copies its data to \`/Volumes/Data/Synnax Core\`${end}. The old folder stays until you delete it.`,
+        });
       });
     });
 
     describe("go back", () => {
-      const askGoBack = (goBack: Partial<installation.GoBack>): installation.Prompt =>
+      const askGoBack = (
+        goBack: Partial<installation.GoBack>,
+        settings: installation.Settings = PRETEND_SETTINGS,
+      ): installation.Prompt =>
         Core.describeQuestion(
           "go_back",
           pretendSnapshot("running", {
-            state: { goBack: { ...PRETEND_GO_BACK, ...goBack } },
+            state: { goBack: { ...PRETEND_GO_BACK, ...goBack }, settings },
           }),
         );
       const time = PRETEND_GO_BACK.created.toString("dateTime", "local");
@@ -240,23 +207,49 @@ describe("questions", () => {
       });
 
       it("should say when the earlier version does not have the tool", () => {
-        expect(askGoBack({ removesTool: true }).detail).toContain(
-          "Version 0.62.1 does not have this tool, so the icon and this window go away.",
+        expect(askGoBack({ removesTool: true }).detail).toMatch(
+          / Version 0\.62\.1 does not have this tool, so the icon and this window go away\.$/,
         );
       });
+
+      it.each([
+        [
+          "one network",
+          { port: 9090, networks: "10.0.4.0/22", encrypted: true },
+          "It also ignores the networks in the settings, so computers on every network can connect.",
+        ],
+        [
+          "what only the file tells",
+          undefined,
+          "It also ignores each limit to some networks in the settings file, so computers on every network can then connect.",
+        ],
+      ])(
+        "should warn that a version without the tool ignores %s",
+        (_, listener, warning) => {
+          const settings = { ...PRETEND_SETTINGS, listener };
+          expect(askGoBack({ removesTool: true }, settings).detail).toContain(warning);
+          expect(askGoBack({}, settings).detail).not.toContain(warning);
+        },
+      );
     });
   });
 
   describe("Core.listInterrupted", () => {
     it("should list the recordings of a Core that runs", () => {
       const running = pretendSnapshot("running", { state: { activities: [writer] } });
-      expect(Core.listInterrupted("update", running)).toEqual([writer]);
-      expect(Core.listInterrupted("port", running)).toEqual([]);
+      expect(Core.listInterrupted(running)).toEqual([writer]);
+    });
+
+    it("should list the tasks that stay stopped first", () => {
+      const activities = [writer, task("A", true), task("B", false)];
+      const running = pretendSnapshot("running", { state: { activities } });
+      const names = Core.listInterrupted(running).map(({ name }) => name);
+      expect(names).toEqual(["B", "Valve control", "A"]);
     });
 
     it("should list nothing for a Core that does not run", () => {
       const crashed = pretendSnapshot("crashed", { state: { activities: [writer] } });
-      expect(Core.listInterrupted("update", crashed)).toEqual([]);
+      expect(Core.listInterrupted(crashed)).toEqual([]);
     });
   });
 
@@ -268,28 +261,6 @@ describe("questions", () => {
       expect(Core.canAsk("restart", running)).toBe(true);
       expect(Core.canAsk("stop", stopped)).toBe(false);
       expect(Core.canAsk("restart", stopped)).toBe(false);
-    });
-
-    it("should ask for a port only when another program holds it", () => {
-      expect(Core.canAsk("port", pretendSnapshot("failed"))).toBe(true);
-      const cause = { type: "disk_full", message: "raw" } as const;
-      const full = pretendSnapshot("failed", { state: { cause } });
-      expect(Core.canAsk("port", full)).toBe(false);
-      expect(Core.canAsk("port", pretendSnapshot("running"))).toBe(false);
-    });
-
-    it.each<[Core.Question, Partial<installation.State>, boolean]>([
-      ["encryption_on", {}, true],
-      ["encryption_off", {}, false],
-      ["encryption_on", PRETEND_ENCRYPTED, false],
-      ["encryption_off", PRETEND_ENCRYPTED, true],
-      ["other_computers_on", PRETEND_ENCRYPTED, true],
-      ["other_computers_off", PRETEND_ENCRYPTED, false],
-      ["other_computers_on", PRETEND_SHARED, false],
-      ["other_computers_off", PRETEND_SHARED, true],
-    ])("should ask about %s only when that changes it", (question, state, asks) => {
-      expect(Core.canAsk(question, pretendSnapshot("running", { state }))).toBe(asks);
-      expect(Core.canAsk(question, pretendSnapshot("stopped", { state }))).toBe(false);
     });
 
     it("should offer an update only with a newer release", () => {
@@ -349,6 +320,24 @@ describe("questions", () => {
       const update = pretendUpdate({ phase: "running" });
       const updating = pretendSnapshot("running", { snapshot: { update } });
       expect(Core.canAsk("uninstall", updating)).toBe(false);
+    });
+
+    it("should ask to move the data only once the person chose a folder", () => {
+      const folder = "/Volumes/Data/Synnax Core";
+      expect(Core.canAsk("move", pretendSnapshot())).toBe(false);
+      const chosen = pretendSnapshot("running", { snapshot: { folder } });
+      expect(Core.canAsk("move", chosen)).toBe(true);
+      const starting = pretendSnapshot("starting", { snapshot: { folder } });
+      expect(Core.canAsk("move", starting)).toBe(false);
+    });
+
+    it("should ask only to stop a Core while its data moves", () => {
+      const moving = pretendSnapshot("running", {
+        state: { goBack: PRETEND_GO_BACK },
+        snapshot: { latest: "0.64.0", folder: "/Volumes/Data", move: pretendMove() },
+      });
+      const asked = Core.questionZ.options.filter((q) => Core.canAsk(q, moving));
+      expect(asked).toEqual(["stop"]);
     });
   });
 });

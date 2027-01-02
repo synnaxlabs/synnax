@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -229,12 +229,30 @@ func (c comparison) changeOf(r *repository, lines []line) (git.Change, error) {
 		maps.Copy(files, l.Write)
 		removed = append(removed, l.Remove...)
 	}
+	// Two lines can change the file of one folder: its name and its rule.
+	for _, l := range lines {
+		if text, ok := l.Write[l.Path]; ok {
+			files[l.Path] = text
+		} else {
+			delete(files, l.Path)
+		}
+	}
 	if len(lines) > 0 {
 		if err := c.addHeaders(r, files); err != nil {
 			return git.Change{}, err
 		}
 	}
-	removed = append(removed, r.head.emptied(files, removed)...)
+	kept := r.head.inUse(files, removed)
+	for _, l := range lines {
+		if l.File != nil && path.Base(l.Path) == imex.FolderFilename &&
+			!kept.Contains(path.Dir(l.Path)) {
+			return git.Change{}, errors.Wrapf(
+				validate.ErrValidation,
+				"%s needs a file of a channel in its folder too", l.Path,
+			)
+		}
+	}
+	removed = append(removed, emptied(kept, removed)...)
 	for i, p := range removed {
 		removed[i] = path.Join(r.folder, p)
 	}

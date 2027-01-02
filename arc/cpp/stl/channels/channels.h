@@ -15,6 +15,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -29,6 +31,7 @@
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/stl/channels/state.h"
+#include "arc/cpp/stl/series/state.h"
 #include "arc/cpp/stl/stl.h"
 #include "arc/cpp/stl/strings/state.h"
 #include "arc/cpp/types/types.h"
@@ -348,6 +351,37 @@ class Write : public runtime::node::Node {
     /// @brief channel_idx is the channel ref input's index; NO_CHANNEL when not
     /// alias-bound.
     size_t channel_idx;
+    /// @brief the data type of the elements when the input carries series, else
+    /// nullopt.
+    std::optional<x::telem::DataType> element;
+    /// @brief views each sample of an input that carries series.
+    std::vector<std::string_view> samples;
+    /// @brief the bytes of the elements of every series of the cycle.
+    std::string elements;
+
+    /// @brief buffers data for the channel of k. The elements of a series have no time
+    /// of their own, so they get stamps as the writes of a function body do.
+    x::errors::Error write(
+        const types::ChannelKey k,
+        const runtime::state::Series &data,
+        const runtime::state::Series &time
+    ) {
+        if (!this->element.has_value())
+            return this->channels->write_value(k, data, time);
+        data->view_samples(this->samples);
+        // One write converts all of the elements or none.
+        this->elements.clear();
+        for (const auto sample: this->samples)
+            this->elements.append(sample);
+        if (this->elements.empty()) return x::errors::NIL;
+        this->channels->write_value(
+            k,
+            x::mem::make_local_shared<x::telem::Series>(
+                series::unpack(*this->element, this->elements)
+            )
+        );
+        return this->channels->take_write_error();
+    }
 
 public:
     Write(
@@ -355,13 +389,15 @@ public:
         std::shared_ptr<State> channels,
         const types::ChannelKey key,
         size_t input_idx,
-        const size_t channel_idx
+        const size_t channel_idx,
+        std::optional<x::telem::DataType> element
     ):
         state(std::move(state)),
         channels(std::move(channels)),
         key(key),
         input_idx(input_idx),
-        channel_idx(channel_idx) {}
+        channel_idx(channel_idx),
+        element(std::move(element)) {}
 
     x::errors::Error next(runtime::node::Context &ctx) override {
         if (!this->state.refresh_inputs()) return x::errors::NIL;
@@ -383,7 +419,7 @@ public:
             );
             return x::errors::NIL;
         }
-        if (const auto err = this->channels->write_value(k, data, time)) {
+        if (const auto err = this->write(k, data, time)) {
             ctx.report_error(err);
             return x::errors::NIL;
         }
@@ -496,13 +532,18 @@ public:
         if (err) return {nullptr, err};
         auto [input_idx, in_err] = cfg.node.resolve_input(ir::default_input_param);
         if (in_err) return {nullptr, in_err};
+        const auto &type = cfg.node.inputs[input_idx].type;
+        std::optional<x::telem::DataType> element;
+        if (type.kind == types::Kind::Series && type.elem.has_value())
+            element = type.elem->telem();
         return {
             std::make_unique<Write>(
                 std::move(cfg.state),
                 this->channel,
                 target.key,
                 input_idx,
-                target.idx
+                target.idx,
+                std::move(element)
             ),
             x::errors::NIL
         };

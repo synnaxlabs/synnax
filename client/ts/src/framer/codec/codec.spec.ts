@@ -618,6 +618,7 @@ describe("encoder", () => {
       decoded_data_type?: string;
       data: string;
       clock?: number;
+      unit_key?: number;
       time_range?: [number, number];
       alignment?: number;
     }
@@ -645,6 +646,7 @@ describe("encoder", () => {
               data: fromHex(s.data).buffer,
               dataType: s.data_type,
               clock: s.clock ?? 0,
+              unitKey: s.unit_key ?? 0,
               timeRange: timeRangeOf(s),
               alignment: BigInt(s.alignment ?? 0),
             }),
@@ -669,6 +671,7 @@ describe("encoder", () => {
               want.decoded_data_type ?? want.data_type,
             );
             expect(s.clock, f.name).toEqual(want.clock ?? 0);
+            expect(s.unitKey, f.name).toEqual(want.unit_key ?? 0);
             expect(s.timeRange, f.name).toEqual(timeRangeOf(want));
             expect(s.alignment, f.name).toEqual(BigInt(want.alignment ?? 0));
             expect(toHex(new Uint8Array(s.buffer)), f.name).toEqual(want.data);
@@ -786,8 +789,8 @@ describe("encoder", () => {
       ],
       [
         "a reserved override kind",
-        (b) => ((b[15] |= 0b0000_0100), b),
-        "remote sent override kinds 00000110 for series 0, which hold a reserved bit",
+        (b) => ((b[15] |= 0b0000_1000), b),
+        "remote sent override kinds 00001010 for series 0, which hold a reserved bit",
       ],
       [
         "a next override that is not after the series",

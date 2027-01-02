@@ -220,6 +220,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
 			for _, s := range series {
 				Expect(s.DataType).To(Equal(k.Channel.DataType))
+				Expect(s.Unit).To(BeZero())
 			}
 			if !k.Channel.IsIndex && len(series) > 0 {
 				Expect(stored).To(ContainElement(SatisfyAll(
@@ -286,7 +287,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 				disk,
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithClock(timetestutil.NewClock(
-					time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
 				)),
 			)
 			closeDB()

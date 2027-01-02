@@ -181,7 +181,7 @@ const CoreButton = ({ items }: ItemsProps): ReactElement => {
           <Connection.Indicator />
         </Dialog.Trigger>
       </Tooltip.Dialog>
-      <Menu.Dialog className={CSS.BE("core-badge", "menu")}>
+      <Menu.Dialog aria-label="Core" className={CSS.BE("core-badge", "menu")}>
         <Content items={items} />
       </Menu.Dialog>
     </Dialog.Frame>
@@ -241,7 +241,7 @@ const AccountButton = ({ items }: ItemsProps): ReactElement => {
           <User.Avatar user={current} className={CSS.BE("core-badge", "avatar")} />
         )}
       </Dialog.Trigger>
-      <Menu.Dialog className={CSS.BE("core-badge", "menu")}>
+      <Menu.Dialog aria-label="Account" className={CSS.BE("core-badge", "menu")}>
         {current != null && <AccountHeader current={current} />}
         <Menu.Menu>
           <Menu.Divider />

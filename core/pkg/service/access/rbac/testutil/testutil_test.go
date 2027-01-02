@@ -21,6 +21,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,6 +63,23 @@ var _ = Describe("Grant", func() {
 			Action:  access.ActionUpdate,
 			Objects: []resource.ID{u.ResourceID()},
 		})).To(MatchError(access.ErrDenied))
+	})
+
+	It("Should let a user with no policy retrieve the built-in text styles", func(
+		ctx SpecContext,
+	) {
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			rbacSvc,
+			users,
+			user.User{Name: "u"},
+		))
+		Expect(rbacSvc.NewEnforcer(db).Enforce(ctx, access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: text.BuiltinIDs(),
+		})).To(Succeed())
 	})
 
 	It("Should let the user take the actions on the objects", func(ctx SpecContext) {

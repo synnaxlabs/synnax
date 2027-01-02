@@ -21,20 +21,6 @@ import (
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = versions.Key
 
-// FlexAlignment is a flex alignment for laid-out content.
-type FlexAlignment = versions.FlexAlignment
-
-const (
-	// FlexAlignmentStart aligns content to the start.
-	FlexAlignmentStart FlexAlignment = versions.FlexAlignmentStart
-	// FlexAlignmentCenter aligns content to the center.
-	FlexAlignmentCenter FlexAlignment = versions.FlexAlignmentCenter
-	// FlexAlignmentEnd aligns content to the end.
-	FlexAlignmentEnd FlexAlignment = versions.FlexAlignmentEnd
-	// FlexAlignmentStretch stretches content to fill the available space.
-	FlexAlignmentStretch FlexAlignment = versions.FlexAlignmentStretch
-)
-
 // CellConfig is the configuration of one cell. The variant selects which Pluto cell
 // component renders the cell.
 type CellConfig = versions.CellConfig
@@ -151,6 +137,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Groups matches the tables in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the tables in a group, or in no group when false.

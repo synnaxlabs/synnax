@@ -233,7 +233,7 @@ var _ = Describe("Source", func() {
 				return data
 			}, SatisfyAll(
 				MatchError(query.ErrNotFound),
-				MatchError(ContainSubstring("key 9 has a delete intent")),
+				MatchError(ContainSubstring("channel <9>: has a delete intent")),
 			)),
 		)
 

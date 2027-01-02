@@ -81,11 +81,11 @@ const BodyField = ({ payload, onChange, preview }: BodyFieldProps): ReactElement
     <Input.Item
       label="Body"
       padHelpText={false}
-      showHelpText={false}
       helpText={refused?.error}
       status={refused == null ? undefined : "error"}
     >
       <Input.Text
+        status={refused == null ? undefined : "error"}
         value={refused?.text ?? bodyText(payload) ?? ""}
         onChange={handleChange}
         placeholder="None"
@@ -167,11 +167,6 @@ export interface RequestFieldsProps {
   body?: boolean;
   /** Shows whether the server takes a request sent twice as one. */
   idempotent?: boolean;
-  /**
-   * Called before an edit that changes where the request goes: its method, its path,
-   * or the value of a path parameter.
-   */
-  onAddressChange?: () => void;
   /** Fields after the path and the body. */
   children?: ReactNode;
 }
@@ -192,7 +187,6 @@ export const RequestFields = ({
   methods,
   body = false,
   idempotent = false,
-  onAddressChange,
   children,
 }: RequestFieldsProps): ReactElement | null => {
   const ctx = Form.useContext();
@@ -215,7 +209,6 @@ export const RequestFields = ({
   };
   const edit = (): Edit => ({ http: request, bindings: write.bindings });
   const setLine = (next: Line) => {
-    onAddressChange?.();
     format.batch(() => {
       for (const [key, name] of renames(format.value().messages, message, next))
         format.set(PICD.formPath.messages[key].name, name);
@@ -321,7 +314,6 @@ export const RequestFields = ({
                 <Input.Text
                   value={entry.value ?? ""}
                   onChange={(next: string) => {
-                    onAddressChange?.();
                     const { value: bindings } = ctx.get(path.bindings);
                     ctx.set(path.bindings, typeValue(bindings, entry, next));
                   }}

@@ -17,6 +17,7 @@ import { Command } from "@/platform/command";
 const ConnectCommand = Command.create({
   key: "modbus_connect_server",
   name: "Connect Modbus server",
+  aliases: ["PLC"],
   icon: <Icon.Logo.Modbus />,
   useOnSelect: useConnectModal,
   useVisible: () => Access.useCreateGranted(modbus.server.TYPE_RESOURCE_ID),

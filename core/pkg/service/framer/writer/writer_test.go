@@ -48,9 +48,7 @@ var _ = Describe("Writer", func() {
 	createStored := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: dataType}
-		Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, mockNode.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -88,9 +86,7 @@ var _ = Describe("Writer", func() {
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
-		Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, mockNode.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -462,25 +458,32 @@ var _ = Describe("Writer", func() {
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
 		)
-		It("Should reject an out-of-bounds command", func(ctx SpecContext) {
-			ch := createVirtual(ctx)
-			s := MustSucceed(writerSvc.NewStream(ctx, writer.Config{
-				ControlSubject: testSubject,
-				Keys:           channel.Keys{ch.Key()},
-				Start:          10 * telem.SecondTS,
-			}))
-			sCtx, cancel := signal.WithCancel(ctx)
-			defer cancel()
-			inlet, outlet := confluencetestutil.Attach(s)
-			s.Flow(
-				sCtx,
-				confluence.CloseOutputInletsOnExit(),
-				confluence.CancelOnFail(),
-			)
-			inlet.Inlet() <- writer.Request{Command: writer.CommandEndDomain + 1}
-			Eventually(outlet.Outlet()).Should(BeClosed())
-			Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
-		})
+		DescribeTable(
+			"Should reject a request with a command that it does not take",
+			func(
+				ctx SpecContext, command writer.Command,
+			) {
+				ch := createVirtual(ctx)
+				s := MustSucceed(writerSvc.NewStream(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{ch.Key()},
+					Start:          10 * telem.SecondTS,
+				}))
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				inlet, outlet := confluencetestutil.Attach(s)
+				s.Flow(
+					sCtx,
+					confluence.CloseOutputInletsOnExit(),
+					confluence.CancelOnFail(),
+				)
+				inlet.Inlet() <- writer.Request{Command: command}
+				Eventually(outlet.Outlet()).Should(BeClosed())
+				Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
+			},
+			Entry("an open of an open writer", writer.CommandOpen),
+			Entry("an unknown command", writer.CommandEndDomain+1),
+		)
 	})
 
 	Describe("The clock of a written channel", func() {
@@ -495,9 +498,7 @@ var _ = Describe("Writer", func() {
 			GinkgoHelper()
 			n, channels, writers := openServices(ctx)
 			data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &data)
 			w := MustSucceed(writers.Open(ctx, writer.Config{
 				ControlSubject:   testSubject,
 				Keys:             channel.Keys{data.Key()},
@@ -523,9 +524,7 @@ var _ = Describe("Writer", func() {
 					Name:     UniqueChannelName(),
 					DataType: telem.Int64T,
 				}
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).Create(ctx, &free)
-				})).To(Succeed())
+				Create(ctx, n.DB, channels, &free)
 				w := MustSucceed(writers.Open(ctx, writer.Config{
 					ControlSubject:   testSubject,
 					Keys:             channel.Keys{free.Key()},
@@ -561,9 +560,7 @@ var _ = Describe("Writer", func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &free)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &free)
 			s, opened := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           channel.Keys{free.Key()},
@@ -586,9 +583,7 @@ var _ = Describe("Writer", func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &free)
-			})).To(Succeed())
+			Create(ctx, n.DB, channels, &free)
 			// write writes a sample to free on clock at each of two seconds.
 			write := func(w *writer.Writer, clock channel.Key, first telem.TimeStamp) {
 				GinkgoHelper()
@@ -937,6 +932,83 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		Describe("Named data types of virtual channels", func() {
+			open := func(
+				ctx SpecContext,
+				ch channel.Channel,
+				dt telem.DataType,
+			) (*writer.Writer, error) {
+				return writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{ch.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					DataTypes:      map[channel.Key]telem.DataType{ch.Key(): dt},
+				})
+			}
+			declare := func(ctx SpecContext, dt telem.DataType) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: dt,
+					Virtual:  true,
+				}
+				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Declare(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+
+			It("Should refuse another data type for a built-in channel", func(
+				ctx SpecContext,
+			) {
+				ch := declare(ctx, telem.JSONT)
+				Expect(open(ctx, ch, telem.Float64T)).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("data_types: ")),
+					MatchError(ContainSubstring(
+						"built-in channel %q holds json, not float64",
+						ch.Name,
+					)),
+				))
+			})
+
+			DescribeTable("Should say what is wrong with a name for a built-in channel",
+				func(ctx SpecContext, dt telem.DataType, message string) {
+					ch := declare(ctx, telem.JSONT)
+					Expect(open(ctx, ch, dt)).Error().To(And(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				},
+				Entry("empty", telem.DataType(""), "has an empty data type"),
+				Entry(
+					"unknown",
+					telem.DataType("float"),
+					`has an unknown data type "float"`,
+				),
+			)
+
+			It("Should open with the data type of a built-in channel", func(
+				ctx SpecContext,
+			) {
+				w := MustSucceed(
+					open(ctx, declare(ctx, telem.Float64T), telem.Float64T),
+				)
+				Expect(w.Close()).To(Succeed())
+			})
+
+			It("Should open with another data type for any other channel", func(
+				ctx SpecContext,
+			) {
+				ch := createVirtual(ctx)
+				w := MustSucceed(open(ctx, ch, telem.Float64T))
+				Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.5)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			})
+		})
+
 		It("Should keep the data type that it opened with after the data type of its "+
 			"channel changes",
 			func(ctx SpecContext) {
@@ -1132,9 +1204,7 @@ var _ = Describe("Writer", func() {
 					RawKey:   channel.FreeKey,
 					Virtual:  true,
 				}
-				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &dataCh)
-				})).To(Succeed())
+				Create(ctx, mockNode.DB, channelSvc, &dataCh)
 				keys := channel.Keys{dataCh.Key()}
 
 				out := openStreamer(ctx, keys)
@@ -1187,9 +1257,7 @@ var _ = Describe("Writer", func() {
 				RawKey:   channel.FreeKey,
 				Virtual:  true,
 			}
-			Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &outCh)
-			})).To(Succeed())
+			Create(ctx, mockNode.DB, channelSvc, &outCh)
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           channel.Keys{outCh.Key()},

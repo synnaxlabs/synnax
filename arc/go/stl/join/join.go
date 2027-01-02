@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtypes "github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/synnaxlabs/x/zyn"
 )
 
 // Type is the node type of a join. It holds U+0000, which no channel name or Arc
@@ -41,8 +40,8 @@ func arrivalParam(i int) string { return "arrival_" + strconv.Itoa(i) }
 // Symbol returns the symbol of a join of inputs of the given types. Its node takes
 // input i at in_<i> and gives the joined samples of input i at out_<i>, in input order.
 // arrival holds a flag for each input, true for an input with no clock, which holds its
-// newest sample in a live join. primary is the index of the input whose stamps time the
-// outputs, or join.Automatic.
+// newest sample. primary is the index of the input whose stamps time the outputs, or
+// join.Automatic.
 func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 	props := types.FunctionProperties{
 		Inputs:  make(types.Params, 0, 2*len(inputs)+1),
@@ -174,11 +173,6 @@ func NewHost(cfg Config) (*Host, error) {
 	return &Host{cfg: cfg}, nil
 }
 
-var (
-	primarySchema = zyn.Int64().Coerce()
-	arrivalSchema = zyn.Bool()
-)
-
 // Create returns a join node for a node of Type, or query.ErrNotFound for another type.
 // It returns a validation error when the join refuses the node's inputs.
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
@@ -186,13 +180,9 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		return nil, query.ErrNotFound
 	}
 	var (
-		values  = cfg.Node.Inputs.ValueMap()
 		count   = len(cfg.Node.Outputs)
-		primary int
+		primary = int(cfg.State.NumericInput[int64](primaryParam))
 	)
-	if err := primarySchema.Parse(values[primaryParam], &primary); err != nil {
-		return nil, err
-	}
 	n := &joinNode{
 		State:   cfg.State,
 		cfg:     h.cfg,
@@ -223,10 +213,7 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 				i,
 			)
 		}
-		var arrival bool
-		if err := arrivalSchema.Parse(values[arrivalParam(i)], &arrival); err != nil {
-			return nil, err
-		}
+		arrival := cfg.State.NumericInput[uint8](arrivalParam(i)) != 0
 		inputs[i] = join.Input{DataType: dataType, ArrivalTimed: arrival}
 		n.inputs[i], n.types[i], n.arrival[i] = idx, dataType, arrival
 		if h.cfg.Load != nil && i != primary && !arrival {

@@ -1028,7 +1028,7 @@ describe("Schematic.Node.BUILTINS", () => {
     describe("ISO set", () => {
       const ISO_BODY = ".pluto-iso__body";
 
-      // Gray l11 of the light theme, which the strokes of a symbol with no color take.
+      // Gray l10 of the light theme, which the strokes of a symbol with no color take.
       let ink: color.Color;
       const FILLS: [string, number, string][] = [
         ["iso_valve", 1, ISO_BODY],
@@ -1043,7 +1043,7 @@ describe("Schematic.Node.BUILTINS", () => {
 
       beforeAll(() => {
         const { result } = renderHook(() => Theming.use(), { wrapper });
-        ink = Custom.grayOf("key", result.current);
+        ink = Custom.grayOf("text", result.current);
       });
 
       it.each(FILLS)(
@@ -1060,7 +1060,7 @@ describe("Schematic.Node.BUILTINS", () => {
       );
 
       it.each(FILLS)(
-        "should fill %s at %d in the theme's ink with no node color",
+        "should fill %s at %d in the color of its strokes with no node color",
         async (name, value, part) => {
           const selectors = [part];
           await expectPaints(name, value, [

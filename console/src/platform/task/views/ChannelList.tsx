@@ -15,12 +15,12 @@ import type { ReactElement, ReactNode } from "react";
 
 import { Empty } from "@/platform/empty";
 import { Section } from "@/platform/section";
-import type { BindChannelsProps } from "@/platform/task/BindChannels";
 import {
   ChannelList as Base,
   type ChannelListProps as BaseProps,
 } from "@/platform/task/ChannelList";
 import type { Channel } from "@/platform/task/types";
+import { useAddChannels } from "@/platform/task/useAddChannels";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 
 interface HeaderProps {
@@ -49,14 +49,13 @@ interface FooterProps {
 const Footer = ({ label, onAdd }: FooterProps) => {
   const isPreview = useIsPreview();
   if (isPreview) return null;
-  return (
-    <Button.CreateListItem size="small" onClick={onAdd}>
-      {label}
-    </Button.CreateListItem>
-  );
+  return <Button.CreateListItem onClick={onAdd}>{label}</Button.CreateListItem>;
 };
 
-export interface UseAddProps<C extends Channel> {
+export interface UseAddProps<C extends Channel> extends Pick<
+  BaseProps<C>,
+  "foreignNames"
+> {
   path: deep.Path<C[]>;
   createChannel?: ChannelListProps<C>["createChannel"];
   /** The key of the channel that the new one copies. */
@@ -75,22 +74,26 @@ export const useAdd = <C extends Channel>({
   createChannel,
   onSelect,
   checkable = false,
+  foreignNames = false,
   copy,
 }: UseAddProps<C>): (() => void) | undefined => {
   const ctx = Form.useContext();
-  const { push } = Form.useFieldList(path);
+  const { push } = Form.useFieldListUtils(path);
+  const addChannels = useAddChannels(path);
   if (createChannel == null) return undefined;
   return () => {
-    const channel = createChannel(ctx.get(path).value, copy);
+    const channels = ctx.get(path).value;
+    const channel = createChannel(channels, copy);
     if (channel == null) return;
-    push(channel);
+    if (foreignNames) push(channel);
+    else addChannels([channel], copy);
     if (!checkable) onSelect([channel.key]);
   };
 };
 
 export interface ChannelListProps<C extends Channel> extends Omit<
   BaseProps<C>,
-  "data" | "header" | "emptyContent" | "footer" | "remove" | "onDuplicate" | "resolve"
+  "data" | "header" | "emptyContent" | "footer" | "remove" | "onDuplicate"
 > {
   /** Defaults to a "Channels" title; null when the enclosing frame titles the list. */
   header?: ReactNode;
@@ -100,7 +103,6 @@ export interface ChannelListProps<C extends Channel> extends Omit<
   addLabel?: string;
   /** Replaces the add action, for a list that adds through its own flow. */
   footer?: ReactNode;
-  resolve: BindChannelsProps<C>["resolve"] | null;
   /**
    * Creates what the add action adds, or returns null to add nothing. copy is the key
    * of the first selected channel.
@@ -127,12 +129,13 @@ export const ChannelList = <C extends Channel>({
   ...rest
 }: ChannelListProps<C>) => {
   const { data, push, remove } = Form.useFieldList(path);
-  const { onSelect, checkable = false } = rest;
+  const { onSelect, checkable = false, foreignNames } = rest;
   const handleAdd = useAdd({
     path,
     createChannel,
     onSelect,
     checkable,
+    foreignNames,
     copy: rest.selected[0],
   });
   const handleDuplicate =

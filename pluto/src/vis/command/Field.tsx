@@ -12,14 +12,16 @@ import "@/vis/command/Field.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { color, type CrudeTimeSpan, TimeSpan } from "@synnaxlabs/x";
-import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
+import type { CSSProperties, PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/css";
+import { BoxLight, WAITING_CLASS } from "@/vis/command/Light";
+import type { Draft } from "@/vis/command/useDraft";
 
 const COLOR = CSS.variable("symbol-color");
 const WIDTH = CSS.variable("command-field-width");
 
-/** The class of the input or select of a field, which takes the width of the field. */
+/** The class of the input or select of a field, which takes the width Set leaves. */
 export const FIELD_CONTROL_CLASS = CSS.BE("command-field", "control");
 
 export interface FieldProps extends PropsWithChildren {
@@ -27,9 +29,15 @@ export interface FieldProps extends PropsWithChildren {
   dirty: boolean;
   /** fillColor tints the field. */
   fillColor?: color.Crude;
-  /** width is the width of the field in px without its Set button. */
+  /** width is the width in px of the field, with its Set button and no step buttons. */
   width?: number;
   disabled?: boolean;
+  /** waiting is true while the device can still respond to what the field sent. */
+  waiting?: boolean;
+  /** before joins the left side of the field, as tall as all that stacks in it. */
+  before?: ReactNode;
+  /** after joins the right side of the field, as tall as all that stacks in it. */
+  after?: ReactNode;
   className?: string;
 }
 
@@ -42,6 +50,9 @@ export const Field = ({
   fillColor,
   width,
   disabled = false,
+  waiting = false,
+  before,
+  after,
   className,
   children,
 }: FieldProps): ReactElement => {
@@ -52,9 +63,9 @@ export const Field = ({
   };
   return (
     <Flex.Box
-      y
+      x
+      pack
       align="stretch"
-      gap={0}
       style={style}
       className={CSS.cls(
         CSS.B("command-field"),
@@ -62,10 +73,17 @@ export const Field = ({
         tint != null && CSS.M("colored"),
         dirty && CSS.M("dirty"),
         disabled && CSS.M("disabled"),
+        waiting && WAITING_CLASS,
+        width != null && CSS.BM("command-field", "sized"),
         className,
       )}
     >
-      {children}
+      {before}
+      <Flex.Box y align="stretch" gap={0} className={CSS.BE("command-field", "stack")}>
+        {children}
+        {waiting && <BoxLight color={fillColor} />}
+      </Flex.Box>
+      {after}
     </Flex.Box>
   );
 };
@@ -95,10 +113,12 @@ export const SetButton = ({
 
 /** What a field that sends a value takes for any kind of value. */
 export interface SendFieldProps<V>
-  extends Omit<FieldProps, "dirty">, Pick<Button.ButtonProps, "size" | "level"> {
+  extends
+    Omit<FieldProps, "dirty" | "before" | "after">,
+    Pick<Button.ButtonProps, "size" | "level"> {
   /** onSend returns false when the value did not go out, which leaves it an edit. */
   onSend: (value: V) => boolean | void;
   onClickDelay?: CrudeTimeSpan;
-  /** compact shows the Set button only while the field has an edit. */
-  compact?: boolean;
+  /** draft holds what the field shows, and takes its edits. */
+  draft: Draft<V>;
 }

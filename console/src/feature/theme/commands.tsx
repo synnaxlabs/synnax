@@ -15,6 +15,7 @@ import { Command } from "@/platform/command";
 export const SelectCommand = Command.create({
   key: "theme_select",
   name: "Change color theme",
+  aliases: ["toggle", "dark mode", "light mode"],
   useOnSelect: () => useModal(),
   icon: <Icon.DarkMode />,
 });

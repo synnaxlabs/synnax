@@ -74,6 +74,16 @@ class TestTree:
         assert f"  {file}\n" in out
         assert not (rig.root / file).exists()
 
+    def test_schema(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should write the schema of the files to a file in a new folder."""
+        file = rig.root / ".vscode" / "synnax.schema.json"
+        assert sy_command(monkeypatch, "schema", file) == (
+            0,
+            f"Wrote the schema to {file}.\n",
+            "",
+        )
+        assert file.read_text(encoding="utf-8") == rig.client.tree.schema()
+
     def test_export_unknown_project(
         self, rig: Rig, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -91,40 +101,40 @@ class TestTree:
         assert "(never applied)" in out
         assert "The Core matches the files." in out
         rig.apply()
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         code, out, _ = sy_command(monkeypatch, "plan", rig.folder)
         assert code == 3
         assert "  update  logs/events.json\n" in out
         assert "timestamp_precision" not in out
         code, out, _ = sy_command(monkeypatch, "plan", rig.folder, "--diff")
         assert code == 3
-        assert '      +  "timestamp_precision": 3' in out
-        assert rig.timestamp_precision == 0
+        assert '      +  "timestamp_precision": 1' in out
+        assert rig.timestamp_precision == 3
 
     def test_apply(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
         """Should ask before it applies a plan."""
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         argv = ["apply", rig.folder, "--take", "logs/events.json"]
         code, out, _ = sy_command(monkeypatch, *argv, answers=("n",))
         assert code == 1
         assert out.endswith("Applied nothing.\n")
-        assert rig.timestamp_precision == 0
+        assert rig.timestamp_precision == 3
         code, out, _ = sy_command(monkeypatch, *argv, answers=("y",))
         assert code == 0
         assert out.endswith(
             f"Applied the commit {git(rig.root, 'rev-parse', 'HEAD')[:7]}.\n"
         )
-        assert rig.timestamp_precision == 3
+        assert rig.timestamp_precision == 1
 
     def test_apply_from_script(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
         """Should need --yes when nobody can answer."""
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         code, _, err = sy_command(monkeypatch, "apply", rig.folder)
         assert (code, err) == (1, "No answer. To apply from a script, give --yes.\n")
-        assert rig.timestamp_precision == 0
+        assert rig.timestamp_precision == 3
         code, _, _ = sy_command(monkeypatch, "apply", rig.folder, "--yes")
         assert code == 0
-        assert rig.timestamp_precision == 3
+        assert rig.timestamp_precision == 1
 
     def test_conflict(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
         """Should show the edit in the Core that the file overwrites, and keep it when
@@ -132,7 +142,7 @@ class TestTree:
         """
         rig.apply()
         rig.edit_in_core(timestamp_precision=2)
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         code, out, _ = sy_command(monkeypatch, "plan", rig.folder)
         assert code == 3
         assert "CONFLICT" in out

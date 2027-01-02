@@ -12,7 +12,6 @@ package v0_test
 import (
 	"encoding/json/v2"
 	"io"
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -36,14 +35,6 @@ var _ = Describe("Cluster", func() {
 			Brokers:   []net.Address{{Host: "kafka.example.com"}},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-		}
-	}
-
-	read := func() v0.Read {
-		return v0.Read{
-			Topic:   "plant.temp",
-			Message: uuid.New(),
-			Channel: 2,
 		}
 	}
 
@@ -89,10 +80,6 @@ var _ = Describe("Cluster", func() {
 			ClientCertificate: new(uuid.New()),
 		}}}
 		c.Auth = v0.Auth{Variant: v0.ScramSha512Auth{Credentials: credentials()}}
-		r := read()
-		r.RecordKey = new("pump")
-		r.Pointer = "/temp"
-		c.Reads = []v0.Read{read(), r}
 		Expect(c.Validate()).To(Succeed())
 		var decoded v0.Cluster
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(c)), &decoded)).To(Succeed())
@@ -153,51 +140,6 @@ var _ = Describe("Cluster", func() {
 			cr.Password = uuid.Nil()
 			c.Auth = v0.Auth{Variant: v0.ScramSha256Auth{Credentials: cr}}
 		}, "password"),
-		Entry("a read with no topic", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = ""
-			c.Reads = []v0.Read{r}
-		}, "topic"),
-		Entry("a read topic with a slash", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = "plant/temp"
-			c.Reads = []v0.Read{r}
-		}, "topic"),
-		Entry("a read topic of one dot", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = "."
-			c.Reads = []v0.Read{r}
-		}, "topic"),
-		Entry("a read topic of two dots", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = ".."
-			c.Reads = []v0.Read{r}
-		}, "topic"),
-		Entry("a read topic over 249 characters", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = strings.Repeat("a", 250)
-			c.Reads = []v0.Read{r}
-		}, "topic"),
-		Entry("a read with an empty record key", func(c *v0.Cluster) {
-			r := read()
-			r.RecordKey = new("")
-			c.Reads = []v0.Read{r}
-		}, "record_key"),
-		Entry("a read with no message", func(c *v0.Cluster) {
-			r := read()
-			r.Message = uuid.Nil()
-			c.Reads = []v0.Read{r}
-		}, "message"),
-		Entry("a read pointer with no leading slash", func(c *v0.Cluster) {
-			r := read()
-			r.Pointer = "temp"
-			c.Reads = []v0.Read{r}
-		}, "pointer"),
-		Entry("a read with no channel", func(c *v0.Cluster) {
-			r := read()
-			r.Channel = 0
-			c.Reads = []v0.Read{r}
-		}, "channel"),
 	)
 
 	DescribeTable("Should accept a valid cluster",
@@ -227,29 +169,6 @@ var _ = Describe("Cluster", func() {
 		}),
 		Entry("a PLAIN auth", func(c *v0.Cluster) {
 			c.Auth = v0.Auth{Variant: v0.PlainAuth{Credentials: credentials()}}
-		}),
-		Entry("a read topic of 249 characters", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = strings.Repeat("a", 249)
-			c.Reads = []v0.Read{r}
-		}),
-		Entry("a read topic of three dots", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = "..."
-			c.Reads = []v0.Read{r}
-		}),
-		Entry("a read topic that starts with a dot", func(c *v0.Cluster) {
-			r := read()
-			r.Topic = ".plant_temp-1"
-			c.Reads = []v0.Read{r}
-		}),
-		Entry("a read of one record key", func(c *v0.Cluster) {
-			r := read()
-			r.RecordKey = new("pump")
-			c.Reads = []v0.Read{r}
-		}),
-		Entry("a read of the records with no key", func(c *v0.Cluster) {
-			c.Reads = []v0.Read{read()}
 		}),
 	)
 })
@@ -373,13 +292,6 @@ var _ = Describe("msgpack", func() {
 			},
 			Transport: v0.Transport{Variant: v0.TLSTransport{}},
 			Auth:      v0.Auth{Variant: v0.ScramSha256Auth{Credentials: credentials}},
-			Reads: []v0.Read{{
-				Topic:     "plant",
-				RecordKey: new("pump"),
-				Message:   uuid.New(),
-				Pointer:   "/temp",
-				Channel:   2,
-			}},
 		}
 		var decoded v0.Cluster
 		roundTrip(c, &decoded)

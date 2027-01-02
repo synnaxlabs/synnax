@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -30,6 +31,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/logix/connection/connection.h"
 #include "driver/logix/errors/errors.h"
@@ -213,8 +215,42 @@ TEST_F(LogixReadTest, Converts) {
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        narrow.name + " (Count): its value does not fit in a uint8 channel."
+        "Channel " + narrow.name +
+            " (Count): its value does not fit in a uint8 channel."
     );
+}
+
+/// @brief it should name an integer channel that drops the fraction of a REAL, in each
+/// read, and still write its value.
+TEST_F(LogixReadTest, NamesChannelsThatDropFractions) {
+    this->controller.set<float>("Rate", 2.75F);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT32_T);
+    const auto real = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    this->bind("Rate", whole);
+    this->bind("Rate", real);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    for (int i = 0; i < 2; i++) {
+        const auto res = source->read(this->breaker, fr);
+        ASSERT_NIL(res.error);
+        EXPECT_EQ(fr.at<std::int32_t>(whole.key, 0), 2);
+        EXPECT_TRUE(res.warning.empty());
+        EXPECT_EQ(res.truncated, std::set{whole.name + " (int32)"});
+    }
+}
+
+/// @brief it should not name an integer channel when the value does not fit in it.
+TEST_F(LogixReadTest, NamesNoChannelOfABadValue) {
+    this->controller.set<float>("Rate", 1e12F);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT32_T);
+    this->bind("Rate", whole);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    const auto res = source->read(this->breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_FALSE(fr.contains(whole.key));
+    EXPECT_EQ(res.warning.message, "Received bad values");
+    EXPECT_TRUE(res.truncated.empty());
 }
 
 /// @brief it should read a BOOL and one bit of an integer into boolean channels.
@@ -262,7 +298,7 @@ TEST_F(LogixReadTest, BadValueSkips) {
     EXPECT_EQ(fr.at<float>(live.key, 0), 2.5F);
     EXPECT_EQ(
         res.warning.description,
-        missing.name +
+        "Channel " + missing.name +
             " (Missing): the controller has no tag or array element of this name."
     );
 }
@@ -312,6 +348,28 @@ TEST_F(LogixReadTest, ReadsScaledTags) {
     EXPECT_EQ(fr.at<double>(narrow.key, 0), 300);
     EXPECT_TRUE(std::isnan(fr.at<double>(real.key, 0)));
     EXPECT_FALSE(fr.contains(whole.key));
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(LogixReadTest, TareEndsWithTheSettings) {
+    this->bind("Rate", create_virtual_channel(*this->client));
+    const auto other = ASSERT_NIL_P(
+        testutil::create_record(*this->client, this->rack.key, this->controller)
+    );
+    common::expect_tare_ends(
+        this->config,
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(this->client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {{"/channels/0/tag", "Speed"}, {"/device", other.key.to_string()}},
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 100}}
+    );
 }
 
 /// @brief it should refuse a channel whose scale the Core does not hold.
@@ -446,6 +504,17 @@ TEST_F(LogixReadTest, Interrupts) {
     other.join();
 }
 
+/// @brief it should accept the channel of another tag that is disabled.
+TEST_F(LogixReadTest, AcceptsADisabledEntryOnASharedChannel) {
+    const auto rate = create_stored_channel(*this->client);
+    this->bind("Rate", rate);
+    this->bind("Rate", rate);
+    this->config["channels"][1]["disabled"] = true;
+    x::json::Parser parser(this->config);
+    const ReadTaskConfig cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+}
+
 /// @brief it should name the field of each mistake in a config.
 TEST_F(LogixReadTest, ConfigErrors) {
     EXPECT_EQ(
@@ -464,7 +533,8 @@ TEST_F(LogixReadTest, ConfigErrors) {
     this->config["channels"][1]["channel"] = rate.key;
     EXPECT_EQ(
         this->config_error("channels.1.channel"),
-        "another channel in the task reads into it"
+        "Two entries for Rate use channel " + rate.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
     this->config["channels"][1]["channel"] = 0;
     EXPECT_EQ(this->config_error("channels.1.channel"), "channel must be specified");

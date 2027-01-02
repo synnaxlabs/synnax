@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -236,9 +236,7 @@ class TestEtherCATReadTask:
             with pytest.raises(ValidationError):
                 build()
 
-    def test_create_and_retrieve_read_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
+    def test_create_and_retrieve_read_task(self, task_targets: TaskTargets) -> None:
         """Test that ReadTask can be created and retrieved from the database."""
         task = sy.ethercat.ReadTask(
             name="test-ethercat-read-task",
@@ -265,11 +263,7 @@ class TestEtherCATReadTask:
                 ),
             ],
         )
-        created_task = task_targets.create(task, "test-ethercat-read-task")
-        retrieved = sy.ethercat.ReadTask(client.tasks.retrieve(key=created_task.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-ethercat-read-task")
 
 
 @pytest.mark.ethercat
@@ -394,9 +388,7 @@ class TestEtherCATWriteTask:
         )
         assert channel.state_channel == 0
 
-    def test_create_and_retrieve_write_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
+    def test_create_and_retrieve_write_task(self, task_targets: TaskTargets) -> None:
         """Test that WriteTask can be created and retrieved from the database."""
         task = sy.ethercat.WriteTask(
             name="test-ethercat-write-task",
@@ -416,14 +408,10 @@ class TestEtherCATWriteTask:
                 ),
             ],
         )
-        created_task = task_targets.create(task, "test-ethercat-write-task")
-        retrieved = sy.ethercat.WriteTask(client.tasks.retrieve(key=created_task.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-ethercat-write-task")
 
     def test_write_task_serialization_round_trip(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self, task_targets: TaskTargets
     ) -> None:
         """Test that task can be serialized and deserialized correctly."""
         original_task = sy.ethercat.WriteTask(
@@ -455,17 +443,7 @@ class TestEtherCATWriteTask:
                 ),
             ],
         )
-        created_task = task_targets.create(original_task, "test-round-trip")
-        retrieved_task = sy.ethercat.WriteTask(created_task)
-        assert retrieved_task.config.state_rate == original_task.config.state_rate
-        assert (
-            retrieved_task.config.execution_rate == original_task.config.execution_rate
-        )
-        assert len(retrieved_task.config.channels) == len(original_task.config.channels)
-        for orig_ch, retr_ch in zip(
-            original_task.config.channels, retrieved_task.config.channels, strict=True
-        ):
-            assert retr_ch == orig_ch
+        task_targets.assert_round_trip(original_task, "test-round-trip")
 
 
 def _create_el1008() -> sy.ethercat.slave.Slave:
@@ -639,13 +617,12 @@ class TestEtherCATSlaveResource:
     }
 
     def test_parses_an_unconfigured_slave(self) -> None:
-        """Should parse a slave with no identifier, PDOs, or bindings by default."""
+        """Should parse a slave with no identifier or PDOs by default."""
         slave = sy.ethercat.slave.Slave.model_validate(self.SLAVE)
         assert slave.serial == 0
         assert slave.identifier == ""
         assert not slave.disabled
         assert slave.pdos.inputs == []
-        assert slave.read_bindings == []
         assert slave.op_modes == []
         assert slave.op_mode is None
         assert slave.switched_at is None
@@ -724,13 +701,10 @@ class TestEtherCATSlaveResource:
                     {"index": 1, "sub_index": 0, "data_type": "bool", "value": 1}
                 ]
             },
-            {"read_bindings": [{"index": 0x6000, "sub_index": 1, "channel": 0}]},
-            {"write_bindings": [{"index": 0x7000, "sub_index": 1, "command": 0}]},
         ],
     )
     def test_rejects_an_invalid_slave(self, change: dict[str, object]) -> None:
         """Should reject a serial above 2^53 - 1 or below 0, an entry with no bits or
-        in the wrong PDO range, a bad startup value or type, and a zero binding
-        channel."""
+        in the wrong PDO range, and a bad startup value or type."""
         with pytest.raises(ValidationError):
             sy.ethercat.slave.Slave.model_validate({**self.SLAVE, **change})

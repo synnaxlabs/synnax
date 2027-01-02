@@ -145,6 +145,13 @@ func (t *Tree) unit(
 		return nil, err
 	}
 	files = append(files, header)
+	if owner.IsZero() && len(types) > 0 {
+		rule, err := of.coreRule()
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, rule...)
+	}
 	for i, f := range files {
 		for _, id := range f.Records {
 			rec, _, err := of.recs.get(id)

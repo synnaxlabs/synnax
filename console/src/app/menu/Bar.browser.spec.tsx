@@ -95,7 +95,7 @@ const Provides = ({ command, handler }: { command: string; handler: () => void }
 };
 
 const ZoomToFit = ({ handler = () => {} }: { handler?: () => void }): ReactElement => (
-  <Shortcut.Area active name="Schematic">
+  <Shortcut.Area active>
     <Provides command={Diagram.ZOOM_COMMANDS.fit} handler={handler} />
   </Shortcut.Area>
 );
@@ -116,7 +116,7 @@ describe("Menu.Bar", () => {
     const { created } = await renderWindow();
     const menu = created().find(({ kind }) => kind === "Menu");
     expect(menu?.items.map((s) => (typeof s === "string" ? s : s.text))).toEqual([
-      "Synnax",
+      "Synnax Console",
       "File",
       "Edit",
       "View",

@@ -10,18 +10,21 @@
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { deep, id, uuid } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { color, deep, id, uuid } from "@synnaxlabs/x";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { OffPageReference } from "@/schematic/node/general/offPageReference";
-import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 
 const path = deep.path<schematic.OffPageReferenceNodeConfig>();
 
 const CONFIG_Z = schematic.offPageReferenceNodeConfigZ;
+
+const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
@@ -78,13 +81,26 @@ describe("OffPageReferenceForm", () => {
     expect(getByText("Fill")).toBeDefined();
   });
 
-  it("should render label size field when level is provided", () => {
-    const { getByText } = render(
-      <FormWrapper>
-        <OffPageReference.spec.Form />
-      </FormWrapper>,
+  it.each([
+    { reads: "on the page", key: "", shown: LIGHT.colors.text },
+    { reads: "on the fill", key: uuid.create(), shown: LIGHT.colors.gray.l0 },
+  ])("should show an Auto label color that reads $reads", ({ key, shown }) => {
+    const { container } = renderForm(
+      <OffPageReference.spec.Form />,
+      Node.createConfig({
+        variant: "off_page_reference",
+        page: { type: "schematic", key },
+        fillColor: { type: "fixed", value: LIGHT.colors.primary.z },
+      }),
+      CONFIG_Z,
+      SynnaxWrapper,
     );
-    expect(getByText("Size")).toBeDefined();
+    const swatch = container.querySelector<HTMLElement>(
+      ".pluto-text-look__color .lyra-color-swatch",
+    );
+    expect(swatch?.style.getPropertyValue("--pluto-swatch-color")).toBe(
+      color.cssString(shown),
+    );
   });
 
   interface PageFormFixtureArgs {

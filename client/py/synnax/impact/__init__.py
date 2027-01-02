@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -17,6 +17,7 @@ from synnax.impact.client import (
     import_file,
     move_channels,
     move_groups,
+    move_to_tier,
     rename_channel,
     rename_group,
     ungroup_groups,
@@ -38,6 +39,8 @@ from synnax.impact.types_gen import (
     MoveChannelsResponse,
     MoveGroupsChange,
     MoveGroupsResponse,
+    MoveToTierChange,
+    MoveToTierResponse,
     Note,
     Plan,
     PlanRequest,
@@ -53,6 +56,7 @@ from synnax.impact.types_gen import (
     RestorePlan,
     RestorePlanRequest,
     TreeExportRequest,
+    TreeSchemaResponse,
     UngroupGroupsChange,
     UngroupGroupsResponse,
     UnitApplyParams,
@@ -87,6 +91,8 @@ __all__ = [
     "MoveChannelsResponse",
     "MoveGroupsChange",
     "MoveGroupsResponse",
+    "MoveToTierChange",
+    "MoveToTierResponse",
     "Note",
     "Pick",
     "Plan",
@@ -104,6 +110,7 @@ __all__ = [
     "RestorePlan",
     "RestorePlanRequest",
     "TreeExportRequest",
+    "TreeSchemaResponse",
     "UngroupGroupsChange",
     "UngroupGroupsResponse",
     "UnitApplyParams",
@@ -121,6 +128,7 @@ __all__ = [
     "import_file",
     "move_channels",
     "move_groups",
+    "move_to_tier",
     "rename_channel",
     "rename_group",
     "ungroup_groups",

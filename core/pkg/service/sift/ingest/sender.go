@@ -79,6 +79,7 @@ func (s *sender) send(ctx context.Context, in <-chan batch) (err error) {
 }
 
 func (s *sender) sendBatch(ctx context.Context, b batch) error {
+	b.back.lower(s.sent)
 	for _, req := range b.requests {
 		if err := s.sendRequest(ctx, req); err != nil {
 			return err
@@ -138,8 +139,9 @@ func (s *sender) confirm(ctx context.Context, cp checkpoint) error {
 	}
 	s.idle = cp.idle
 	s.engine.cfg.Fills.confirm(cp.filled)
+	s.engine.cfg.Fills.confirmBack(cp.back)
 	through := s.through()
-	if !cp.always && len(cp.filled) == 0 && s.pending == 0 &&
+	if !cp.always && len(cp.filled) == 0 && len(cp.back) == 0 && s.pending == 0 &&
 		maps.Equal(s.sent, s.confirmed) && through == s.reported {
 		return nil
 	}

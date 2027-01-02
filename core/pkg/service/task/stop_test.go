@@ -12,11 +12,11 @@ package task_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -181,6 +181,22 @@ var _ = Describe("Stopper", func() {
 			setRunning(ctx, t, running)
 			return t
 		}
+		It("Should name only the tasks that report running", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			s := withClock(&timetestutil.Clock{})
+			Expect(s.Running(ctx, []task.Key{on.Key, off.Key, uuid.New()})).
+				To(Equal([]task.Key{on.Key}))
+			Expect(s.Running(ctx, []task.Key{off.Key})).To(BeEmpty())
+		})
+		It("Should read the running tasks from a snapshot", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			keys := []task.Key{on.Key, off.Key, uuid.New()}
+			Expect(node.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				Expect(task.Running(ctx, snap, svc.Status, keys)).
+					To(Equal([]task.Key{on.Key}))
+				return nil
+			})).To(Succeed())
+		})
 		It("Should return when a running task reports that it stopped", func(
 			ctx SpecContext,
 		) {
@@ -195,8 +211,8 @@ var _ = Describe("Stopper", func() {
 			ctx SpecContext,
 		) {
 			holders := make(chan string, 10)
-			disconnect := node.Control.OnChange(
-				func(_ context.Context, u control.Update) {
+			disconnect := node.Framer.OnControlUpdate(
+				func(_ context.Context, u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To == nil {
 							continue
@@ -254,18 +270,17 @@ var _ = Describe("Stopper", func() {
 		It("Should return the tasks that report running", func(ctx SpecContext) {
 			on, off := createTask(ctx, true), createTask(ctx, false)
 			other := createTask(ctx, true)
-			s := withClock(&timetestutil.Clock{})
-			Expect(s.Running(ctx, node.DB, []task.Key{on.Key, off.Key})).
+			Expect(task.Running(ctx, node.DB, svc.Status, []task.Key{on.Key, off.Key})).
 				To(Equal([]task.Key{on.Key}))
-			Expect(s.Running(ctx, node.DB, []task.Key{on.Key, other.Key})).
+			Expect(
+				task.Running(ctx, node.DB, svc.Status, []task.Key{on.Key, other.Key}),
+			).
 				To(ConsistOf(on.Key, other.Key))
-			Expect(s.Running(ctx, node.DB, nil)).To(BeEmpty())
 		})
 		It("Should read the statuses as the snapshot holds them", func(
 			ctx SpecContext,
 		) {
 			t := createTask(ctx, true)
-			s := withClock(&timetestutil.Clock{})
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				Expect(svc.Status.NewWriter(tx).Set(ctx, &task.Status{
 					Owner:   new(t.ResourceID()),
@@ -274,8 +289,10 @@ var _ = Describe("Stopper", func() {
 					Time:    telem.Now(),
 					Details: task.StatusDetails{Running: false},
 				})).To(Succeed())
-				Expect(s.Running(ctx, tx, []task.Key{t.Key})).To(BeEmpty())
-				Expect(s.Running(ctx, node.DB, []task.Key{t.Key})).
+				Expect(
+					task.Running(ctx, tx, svc.Status, []task.Key{t.Key}),
+				).To(BeEmpty())
+				Expect(task.Running(ctx, node.DB, svc.Status, []task.Key{t.Key})).
 					To(Equal([]task.Key{t.Key}))
 				return nil
 			})).To(Succeed())

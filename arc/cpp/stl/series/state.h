@@ -9,13 +9,36 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 
 #include "x/cpp/telem/series.h"
 
 namespace arc::stl::series {
+
+/// @brief the most bytes by which the series that a node gives in one cycle can pass
+/// the series that it takes.
+constexpr size_t MAX_BYTES = size_t{64} << 20;
+
+/// @brief returns a series of data_type that holds a copy of the samples in bytes, one
+/// sample of an edge that carries series.
+inline x::telem::Series
+unpack(const x::telem::DataType &data_type, const std::string_view bytes) {
+    if (data_type.is_variable())
+        return x::telem::Series::from_bytes(
+            data_type,
+            bytes.size(),
+            {reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size()}
+        );
+    x::telem::Series series(data_type, bytes.size() / data_type.density());
+    series.resize(series.cap());
+    if (!bytes.empty()) std::memcpy(series.data(), bytes.data(), bytes.size());
+    return series;
+}
 
 /// Transient handle store for series created during a single execution cycle.
 /// Handles are uint32_t keys that WASM code uses to reference series objects.
@@ -43,6 +66,15 @@ public:
         const auto it = this->handles.find(handle);
         if (it == this->handles.end()) return nullptr;
         return &it->second;
+    }
+
+    /// Returns the current point in the handles, for a later release.
+    [[nodiscard]] uint32_t mark() const { return this->counter; }
+
+    /// Deletes each handle made since mark, a point after the last clear.
+    void release(const uint32_t mark) {
+        while (this->counter > mark)
+            this->handles.erase(--this->counter);
     }
 
     /// Clears all transient handles. Called at end of each execution cycle.

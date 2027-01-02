@@ -10,6 +10,10 @@
  */
 
 .lyra-menu-context {
+    /* A search spans the menu, so the menu and the options in it keep no room for a
+       scroll bar. */
+    --pluto-scrollbar-overflow: auto;
+
     position: fixed;
 
     /* The menu keeps its width while it filters. */

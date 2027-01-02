@@ -19,6 +19,7 @@
     right: 0;
     z-index: 2;
     flex-shrink: 0;
+    margin-left: auto;
     align-self: stretch;
     background: var(--surface);
     box-shadow: var(--spill) 0 0 var(--spill) var(--surface);
@@ -86,6 +87,7 @@
 
 .pluto-panel-mosaic__overlaid-exit {
     align-self: flex-end;
+    margin-left: auto;
     margin-bottom: calc((var(--pluto-tabs-tab-height) - var(--pluto-height)) / 2);
 }
 
@@ -128,11 +130,9 @@
     --pluto-tabs-tab-align: flex-end;
     --pluto-tabs-selected-text-color: var(--pluto-gray-l10);
 
-    /* Unselected tabs shrink-wrap their content and compress to a sliver before
-       the strip scrolls; the selected tab holds its full content and never pads
-       past it. */
-    --pluto-tabs-selected-min-width: min-content;
-    --pluto-tabs-tab-min-width: 11rem;
+    /* With its icon and margins, a tab is 100 to 200 px wide. */
+    --pluto-tabs-tab-min-width: round(16.6667rem, 1px);
+    --pluto-tabs-name-max-width: round(26.6667rem, 1px);
 }
 
 .pluto-panel-mosaic__overlaid-leaf > .lyra-tabs__selector--default.lyra--direction-x {
@@ -157,5 +157,49 @@
         > .lyra-icon {
             color: var(--pluto-gray-l11);
         }
+    }
+}
+
+/* Holds at full strength, then fades. A stop's timing function runs to the next stop. */
+@keyframes pluto-panel-mosaic-flash {
+    0%,
+    13% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+.pluto-panel-mosaic__flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    animation: pluto-panel-mosaic-flash 0.7s ease-out forwards;
+}
+
+.pluto-panel-mosaic__flash--tab {
+    border-radius: inherit;
+    background: var(--pluto-primary-z-35);
+    box-shadow: inset 0 0 0 1.5px var(--pluto-primary-z);
+}
+
+.pluto-panel-mosaic__flash--leaf {
+    /* Over the content of a leaf and its shield, and under a hovering drawer (200). */
+    z-index: 160;
+    border-radius: var(--pluto-border-radius-large);
+    box-shadow: inset 0 0 0 1px var(--pluto-primary-z-40);
+}
+
+/* A mark holds the look of a flash while the user points at the tab's resource. */
+.pluto-panel-mosaic__flash--held {
+    animation: none;
+}
+
+/* The flash is the only sign that an open worked, so it stays, with no fade. */
+@media (prefers-reduced-motion: reduce) {
+    .pluto-panel-mosaic__flash {
+        animation-timing-function: step-end;
     }
 }

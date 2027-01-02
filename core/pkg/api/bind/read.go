@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/filter"
 )
 
@@ -55,39 +54,63 @@ func Keys[K any](set *filter.Set[K], id func(K) resource.ID) []resource.ID {
 // subject of the request.
 type Snapshot struct {
 	gorp.Snapshot
-	subject resource.ID
-	allowed func(resource.ID) bool
+	service *Service
+	// granted reports whether the subject can retrieve a record.
+	granted func(resource.ID) bool
 	rights  rbac.Rights
-	holders *taskconfig.Holders
 }
 
 // Rights returns the rights of the subject of the request.
 func (s Snapshot) Rights() rbac.Rights { return s.rights }
 
 // Allowed reports whether the subject of the request can retrieve the record with id.
-func (s Snapshot) Allowed(id resource.ID) bool { return s.allowed(id) }
+func (s Snapshot) Allowed(id resource.ID) bool {
+	return s.granted(id)
+}
 
 // Seq returns the number of the last commit that the snapshot reads. Each action batch
 // with a Seq at or below it is in what the snapshot reads, and no later one is.
 func (s Snapshot) Seq() uint64 { return gorp.SeqOf(s.Snapshot) }
 
-// Visible returns the records of ids that the subject of the request can retrieve. A
+// visible returns the records of ids that the subject of the request can retrieve. A
 // config record of a task appears as its task.
-func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
+func (s Snapshot) visible(ids []resource.ID) []resource.ID {
 	return lo.FilterMap(ids, func(id resource.ID, _ int) (resource.ID, bool) {
-		if task, ok := s.holders.TaskOf(
+		if task, ok := s.service.cfg.Holders.TaskOf(
 			gorp.Target{Table: string(id.Type), Key: id.Key},
 		); ok {
 			id = task
 		}
-		return id, s.allowed(id)
+		return id, s.Allowed(id)
 	})
+}
+
+// FillUses gives each of entries, through set, the records that use it and that the
+// subject of the request can retrieve. A config record of a task appears as its task.
+// usesOf returns the records that use the entry with a key. An entry with no readable
+// uses gets empty uses, not nil, so a response tells it apart from one whose uses were
+// not asked for.
+func FillUses[K gorp.Key, E gorp.Entry[K]](
+	ctx context.Context,
+	snap Snapshot,
+	entries []E,
+	usesOf func(context.Context, gorp.Snapshot, K) ([]resource.ID, error),
+	set func(*E, []resource.ID),
+) error {
+	for i := range entries {
+		uses, err := usesOf(ctx, snap, entries[i].GorpKey())
+		if err != nil {
+			return err
+		}
+		set(&entries[i], snap.visible(uses))
+	}
+	return nil
 }
 
 // Enforce returns an error that wraps access.ErrDenied and names the first of ids that
 // the subject of the request cannot retrieve.
 func (s Snapshot) Enforce(ids ...resource.ID) error {
-	return deny(s.subject, s.allowed, ids)
+	return deny(s.rights.Subject(), s.Allowed, ids)
 }
 
 // deny returns an error that wraps access.ErrDenied and names the first of ids that
@@ -112,7 +135,7 @@ func Filter[R any, E interface{ ResourceID() resource.ID }, F any](
 	match func(func(gorp.Context, R, *E) (bool, error)) F,
 ) F {
 	return match(func(_ gorp.Context, _ R, e *E) (bool, error) {
-		return snap.allowed((*e).ResourceID()), nil
+		return snap.Allowed((*e).ResourceID()), nil
 	})
 }
 
@@ -138,10 +161,9 @@ func Read[RQ, RS freighter.Payload](
 			}
 			rs := Snapshot{
 				Snapshot: snap,
-				subject:  subject,
-				allowed:  rights.Allowed(access.ActionRetrieve),
+				service:  s,
+				granted:  rights.Allowed(access.ActionRetrieve),
 				rights:   rights,
-				holders:  s.cfg.Holders,
 			}
 			if n, ok := any(req).(Named); ok {
 				if err = rs.Enforce(n.Named()...); err != nil {

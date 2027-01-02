@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,21 +38,36 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeChannel,
-		Version: versions.Latest,
-		Links:   versions.Links,
-		List:    "channels",
+		Type:       resource.TypeChannel,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Absent:     []string{"unit", "units"},
+		Added: map[string]*jsonschema.Schema{"unit": {
+			Description: "unit is the unit of new samples and of reads, such as psi. " +
+				"Empty means no unit.",
+			Types: jsonschema.Types{jsonschema.TypeString},
+		}},
+		Links: versions.Links,
+		List:  "channels",
 		Part: &imex.Part{
 			Field:  "calculation",
 			Type:   resource.TypeCalculation,
-			Shared: []string{"data_type"},
+			Shared: []string{"name", "data_type"},
 		},
 	}
 }
 
+// file is a channel as a file holds it: with the text of its unit, in place of the
+// entry of Units that it names.
+type file struct {
+	Channel
+	Unit string `json:"unit"`
+}
+
 // Export retrieves the channel identified by id from snap and serializes it, stamping
-// versions.Latest. The file leaves out the group and the project. Export returns
-// query.ErrNotFound if no channel has id.Key.
+// versions.Latest. The file leaves out the group, the project, and the units that the
+// channel has had, which only its stored samples need. Export returns query.ErrNotFound
+// if no channel has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -76,18 +92,30 @@ func (s *Service) Lift(
 	ctx context.Context,
 	env imex.Envelope,
 ) (imex.Envelope, error) {
-	c, err := versions.DecodeImExEnvelope(ctx, env)
+	c, err := decode(ctx, env)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
 	return s.envelopeOf(c)
 }
 
+// decode decodes env into a Channel that has the unit of the file as the Core stores
+// it.
+func decode(ctx context.Context, env imex.Envelope) (Channel, error) {
+	c, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return Channel{}, err
+	}
+	return LabelUnit(c, UnlabeledUnit, c.UnitText())
+}
+
 func (s *Service) envelopeOf(c Channel) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: c.Name,
 	}
-	if err := env.Encode(c, "group", "project"); err != nil {
+	if err := env.Encode(
+		file{Channel: c, Unit: c.UnitText()}, "group", "project", "units",
+	); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -99,7 +127,7 @@ func (s *Service) envelopeOf(c Channel) (imex.Envelope, error) {
 // opts.Record virtual or stored. It changes the data type of a calculated channel too,
 // so the caller checks it against the calculation.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	c, err := versions.DecodeImExEnvelope(ctx, env)
+	c, err := decode(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -130,8 +158,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// update writes the name, the place, the description, and the data type of next to the
-// stored channel id, and returns its key. It sends only what differs.
+// update writes the name, the place, the description, the unit, and the data type of
+// next to the stored channel id, and returns its key. It sends only what differs.
 func (w Writer) update(
 	ctx context.Context,
 	id resource.ID,
@@ -169,8 +197,8 @@ func (w Writer) update(
 	return key, nil
 }
 
-// changes returns the actions that give prev the name, the place, and the description
-// of next.
+// changes returns the actions that give prev the name, the place, the description, and
+// the unit of next.
 func changes(prev, next Channel) []Action {
 	var acts []Action
 	if normalizeName(next.Name) != prev.Name {
@@ -191,6 +219,9 @@ func changes(prev, next Channel) []Action {
 		acts = append(acts, newSetAction(patch.Set{
 			Path: []string{"description"}, Value: next.Description,
 		}))
+	}
+	if text := next.UnitText(); text != prev.UnitText() {
+		acts = append(acts, NewSetUnitAction(SetUnitPayload{Unit: text}))
 	}
 	return acts
 }

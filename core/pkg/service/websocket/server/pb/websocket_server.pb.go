@@ -107,33 +107,36 @@ type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the server.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack whose Driver connects to the server.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the server.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// transport is how the Driver connects to the server: over TLS with wss://, or in
 	// plain text with ws://.
-	Transport *pb.Transport `protobuf:"bytes,4,opt,name=transport,proto3" json:"transport,omitempty"`
+	Transport *pb.Transport `protobuf:"bytes,5,opt,name=transport,proto3" json:"transport,omitempty"`
 	// address is the address of the server. An absent port takes 443 over TLS and 80 in
 	// plain text.
-	Address *pb1.Address `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"`
+	Address *pb1.Address `protobuf:"bytes,6,opt,name=address,proto3" json:"address,omitempty"`
 	// path is the path of the URL that the Driver connects to. Empty requests /.
-	Path string `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,7,opt,name=path,proto3" json:"path,omitempty"`
 	// query are the query parameters of the URL that the Driver connects to.
-	Query []*pb2.QueryParam `protobuf:"bytes,7,rep,name=query,proto3" json:"query,omitempty"`
+	Query []*pb2.QueryParam `protobuf:"bytes,8,rep,name=query,proto3" json:"query,omitempty"`
 	// auth holds the credentials that the Driver sends when it connects.
-	Auth *pb3.Auth `protobuf:"bytes,8,opt,name=auth,proto3" json:"auth,omitempty"`
+	Auth *pb3.Auth `protobuf:"bytes,9,opt,name=auth,proto3" json:"auth,omitempty"`
 	// headers are the headers that the Driver sends when it connects, such as
 	// Sec-WebSocket-Protocol for a subprotocol.
-	Headers []*pb2.Header `protobuf:"bytes,9,rep,name=headers,proto3" json:"headers,omitempty"`
+	Headers []*pb2.Header `protobuf:"bytes,10,rep,name=headers,proto3" json:"headers,omitempty"`
 	// max_message_size is the largest message, in bytes, that the Driver reads from the
 	// server. It also bounds the messages that wait to be read. The Driver drops a larger
 	// message and warns.
-	MaxMessageSize uint32 `protobuf:"varint,10,opt,name=max_message_size,json=maxMessageSize,proto3" json:"max_message_size,omitempty"`
+	MaxMessageSize uint32 `protobuf:"varint,11,opt,name=max_message_size,json=maxMessageSize,proto3" json:"max_message_size,omitempty"`
 	// status is the current connection status of the server.
-	Status *pb4.Status `protobuf:"bytes,13,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb4.Status `protobuf:"bytes,12,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the server sits in, if any.
-	Group         *string `protobuf:"bytes,14,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,13,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -171,6 +174,13 @@ func (*Server) Descriptor() ([]byte, []int) {
 func (x *Server) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Server) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -551,14 +561,16 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb5.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb5.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb5.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// groups matches the servers in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the servers in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -621,6 +633,13 @@ func (x *Where) GetKey() *UuidSet {
 	return nil
 }
 
+func (x *Where) GetHandle() *pb5.String {
+	if x != nil {
+		return x.Handle
+	}
+	return nil
+}
+
 func (x *Where) GetName() *pb5.String {
 	if x != nil {
 		return x.Name
@@ -657,23 +676,24 @@ const file_core_pkg_service_websocket_server_pb_websocket_server_proto_rawDesc =
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xea\x03\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xf6\x03\n" +
 	"\x06Server\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x127\n" +
-	"\ttransport\x18\x04 \x01(\v2\x19.service.tls.pb.TransportR\ttransport\x12+\n" +
-	"\aaddress\x18\x05 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x12\n" +
-	"\x04path\x18\x06 \x01(\tR\x04path\x12+\n" +
-	"\x05query\x18\a \x03(\v2\x15.x.http.pb.QueryParamR\x05query\x12.\n" +
-	"\x04auth\x18\b \x01(\v2\x1a.service.http_auth.pb.AuthR\x04auth\x12+\n" +
-	"\aheaders\x18\t \x03(\v2\x11.x.http.pb.HeaderR\aheaders\x12(\n" +
-	"\x10max_message_size\x18\n" +
-	" \x01(\rR\x0emaxMessageSize\x126\n" +
-	"\x06status\x18\r \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\x0e \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x127\n" +
+	"\ttransport\x18\x05 \x01(\v2\x19.service.tls.pb.TransportR\ttransport\x12+\n" +
+	"\aaddress\x18\x06 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x12\n" +
+	"\x04path\x18\a \x01(\tR\x04path\x12+\n" +
+	"\x05query\x18\b \x03(\v2\x15.x.http.pb.QueryParamR\x05query\x12.\n" +
+	"\x04auth\x18\t \x01(\v2\x1a.service.http_auth.pb.AuthR\x04auth\x12+\n" +
+	"\aheaders\x18\n" +
+	" \x03(\v2\x11.x.http.pb.HeaderR\aheaders\x12(\n" +
+	"\x10max_message_size\x18\v \x01(\rR\x0emaxMessageSize\x126\n" +
+	"\x06status\x18\f \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\r \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x0f\x10\x10\"G\n" +
+	"\x06_groupJ\x04\b\x0e\x10\x0f\"G\n" +
 	"\tWhereList\x12:\n" +
 	"\x06values\x18\x01 \x03(\v2\".service.websocket_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -690,23 +710,25 @@ const file_core_pkg_service_websocket_server_pb_websocket_server_proto_rawDesc =
 	"\x02in\x18\x02 \x01(\v2(.service.websocket_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xf7\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xb4\x04\n" +
 	"\x05Where\x128\n" +
 	"\x03and\x18\x01 \x01(\v2&.service.websocket_server.pb.WhereListR\x03and\x126\n" +
 	"\x02or\x18\x02 \x01(\v2&.service.websocket_server.pb.WhereListR\x02or\x129\n" +
 	"\x03not\x18\x03 \x01(\v2\".service.websocket_server.pb.WhereH\x00R\x03not\x88\x01\x01\x12;\n" +
-	"\x03key\x18\x04 \x01(\v2$.service.websocket_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12@\n" +
-	"\x04rack\x18\x06 \x01(\v2'.service.websocket_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12A\n" +
-	"\x06groups\x18\a \x01(\v2).service.websocket_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2$.service.websocket_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12@\n" +
+	"\x04rack\x18\a \x01(\v2'.service.websocket_server.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12A\n" +
+	"\x06groups\x18\b \x01(\v2).service.websocket_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\t\x10\n" +
-	"B\xff\x01\n" +
+	"\b_groupedJ\x04\b\n" +
+	"\x10\vB\xff\x01\n" +
 	"\x1fcom.service.websocket_server.pbB\x14WebsocketServerProtoP\x01Z<github.com/synnaxlabs/synnax/pkg/service/websocket/server/pb\xa2\x02\x03SWP\xaa\x02\x1aService.WebsocketServer.Pb\xca\x02\x1aService\\WebsocketServer\\Pb\xe2\x02&Service\\WebsocketServer\\Pb\\GPBMetadata\xea\x02\x1cService::WebsocketServer::Pbb\x06proto3"
 
 var (
@@ -754,14 +776,15 @@ var file_core_pkg_service_websocket_server_pb_websocket_server_proto_depIdxs = [
 	2,  // 10: service.websocket_server.pb.Where.or:type_name -> service.websocket_server.pb.WhereList
 	8,  // 11: service.websocket_server.pb.Where.not:type_name -> service.websocket_server.pb.Where
 	4,  // 12: service.websocket_server.pb.Where.key:type_name -> service.websocket_server.pb.UuidSet
-	15, // 13: service.websocket_server.pb.Where.name:type_name -> x.filter.pb.String
-	6,  // 14: service.websocket_server.pb.Where.rack:type_name -> service.websocket_server.pb.RackKeySet
-	7,  // 15: service.websocket_server.pb.Where.groups:type_name -> service.websocket_server.pb.GroupKeyList
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	15, // 13: service.websocket_server.pb.Where.handle:type_name -> x.filter.pb.String
+	15, // 14: service.websocket_server.pb.Where.name:type_name -> x.filter.pb.String
+	6,  // 15: service.websocket_server.pb.Where.rack:type_name -> service.websocket_server.pb.RackKeySet
+	7,  // 16: service.websocket_server.pb.Where.groups:type_name -> service.websocket_server.pb.GroupKeyList
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_websocket_server_pb_websocket_server_proto_init() }

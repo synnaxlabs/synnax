@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -42,7 +42,6 @@ def _create_task(
                 serial=random.randint(1, 2**32 - 1),
                 connection=sy.labjack.device.CONNECTION_USB,
                 model=sy.labjack.device.MODEL_T7,
-                ports=sy.labjack.device.T7Ports(),
             )
         ).key,
         channels=[channel],
@@ -70,8 +69,8 @@ class TestScaleClient:
         created = client.scales.create(
             name=f"PT-104 {uuid4()}",
             serial_number="88213",
-            input_unit="V",
-            output_unit="psi",
+            raw_unit="V",
+            scaled_unit="psi",
             curve=curve,
             calibrated=date(2026, 3, 3),
             due=date(2027, 3, 3),
@@ -80,7 +79,7 @@ class TestScaleClient:
         assert stored == created
         assert stored.curve == curve
         assert stored.serial_number == "88213"
-        assert (stored.input_unit, stored.output_unit) == ("V", "psi")
+        assert (stored.raw_unit, stored.scaled_unit) == ("V", "psi")
         assert stored.calibrated == _midnight_utc(2026, 3, 3)
         assert stored.due == _midnight_utc(2027, 3, 3)
 
@@ -91,8 +90,15 @@ class TestScaleClient:
             datetime.fromisoformat("2027-03-03T23:30"),
             datetime(2027, 3, 3, 23, 30, tzinfo=timezone(timedelta(hours=-7))),
             sy.Timestamp(datetime(2027, 3, 3, 23, 30, tzinfo=UTC)),
+            _midnight_utc(2027, 3, 4) - sy.TimeSpan.NANOSECOND,
         ],
-        ids=["date", "naive datetime", "aware datetime", "timestamp"],
+        ids=[
+            "date",
+            "naive datetime",
+            "aware datetime",
+            "timestamp",
+            "last nanosecond of the day",
+        ],
     )
     def test_create_keeps_the_day_of_a_date(
         self, client: sy.Synnax, day: date | sy.Timestamp

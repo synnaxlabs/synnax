@@ -56,20 +56,22 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Scale{
 				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:         "test_2",
-				InputUnit:    "test_3",
-				OutputUnit:   "test_4",
-				Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 6.5, Offset: 7.5}},
-				SerialNumber: "test_8",
-				Calibrated:   new(telem.TimeStamp(10)),
-				Due:          new(telem.TimeStamp(11)),
-				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Handle:       "test_2",
+				Name:         "test_3",
+				RawUnit:      "test_4",
+				ScaledUnit:   "test_5",
+				Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 7.5, Offset: 8.5}},
+				SerialNumber: "test_9",
+				Calibrated:   new(telem.TimeStamp(11)),
+				Due:          new(telem.TimeStamp(12)),
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 			Entry("zero values", v0.Scale{
 				Key:          uuid.Nil(),
+				Handle:       "",
 				Name:         "",
-				InputUnit:    "",
-				OutputUnit:   "",
+				RawUnit:      "",
+				ScaledUnit:   "",
 				Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 0, Offset: 0}},
 				SerialNumber: "",
 				Calibrated:   nil,
@@ -78,14 +80,15 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("empty collections", v0.Scale{
 				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:         "test_2",
-				InputUnit:    "test_3",
-				OutputUnit:   "test_4",
-				Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 6.5, Offset: 7.5}},
-				SerialNumber: "test_8",
-				Calibrated:   new(telem.TimeStamp(10)),
-				Due:          new(telem.TimeStamp(11)),
-				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Handle:       "test_2",
+				Name:         "test_3",
+				RawUnit:      "test_4",
+				ScaledUnit:   "test_5",
+				Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 7.5, Offset: 8.5}},
+				SerialNumber: "test_9",
+				Calibrated:   new(telem.TimeStamp(11)),
+				Due:          new(telem.TimeStamp(12)),
+				Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -115,14 +118,15 @@ func BenchmarkEncodeDecodeRawReadings(b *testing.B) {
 func BenchmarkEncodeDecodeScale(b *testing.B) {
 	seed := v0.Scale{
 		Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name:         "test_2",
-		InputUnit:    "test_3",
-		OutputUnit:   "test_4",
-		Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 6.5, Offset: 7.5}},
-		SerialNumber: "test_8",
-		Calibrated:   new(telem.TimeStamp(10)),
-		Due:          new(telem.TimeStamp(11)),
-		Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+		Handle:       "test_2",
+		Name:         "test_3",
+		RawUnit:      "test_4",
+		ScaledUnit:   "test_5",
+		Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 7.5, Offset: 8.5}},
+		SerialNumber: "test_9",
+		Calibrated:   new(telem.TimeStamp(11)),
+		Due:          new(telem.TimeStamp(12)),
+		Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -182,14 +186,15 @@ func FuzzDecodeScale(f *testing.F) {
 	{
 		seed := v0.Scale{
 			Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:         "test_2",
-			InputUnit:    "test_3",
-			OutputUnit:   "test_4",
-			Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 6.5, Offset: 7.5}},
-			SerialNumber: "test_8",
-			Calibrated:   new(telem.TimeStamp(10)),
-			Due:          new(telem.TimeStamp(11)),
-			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+			Handle:       "test_2",
+			Name:         "test_3",
+			RawUnit:      "test_4",
+			ScaledUnit:   "test_5",
+			Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 7.5, Offset: 8.5}},
+			SerialNumber: "test_9",
+			Calibrated:   new(telem.TimeStamp(11)),
+			Due:          new(telem.TimeStamp(12)),
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -200,9 +205,10 @@ func FuzzDecodeScale(f *testing.F) {
 	{
 		seed := v0.Scale{
 			Key:          uuid.Nil(),
+			Handle:       "",
 			Name:         "",
-			InputUnit:    "",
-			OutputUnit:   "",
+			RawUnit:      "",
+			ScaledUnit:   "",
 			Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 0, Offset: 0}},
 			SerialNumber: "",
 			Calibrated:   nil,
@@ -218,14 +224,15 @@ func FuzzDecodeScale(f *testing.F) {
 	{
 		seed := v0.Scale{
 			Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:         "test_2",
-			InputUnit:    "test_3",
-			OutputUnit:   "test_4",
-			Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 6.5, Offset: 7.5}},
-			SerialNumber: "test_8",
-			Calibrated:   new(telem.TimeStamp(10)),
-			Due:          new(telem.TimeStamp(11)),
-			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+			Handle:       "test_2",
+			Name:         "test_3",
+			RawUnit:      "test_4",
+			ScaledUnit:   "test_5",
+			Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 7.5, Offset: 8.5}},
+			SerialNumber: "test_9",
+			Calibrated:   new(telem.TimeStamp(11)),
+			Due:          new(telem.TimeStamp(12)),
+			Project:      new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

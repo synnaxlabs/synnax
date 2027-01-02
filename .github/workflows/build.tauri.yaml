@@ -46,6 +46,10 @@ on:
       use_simple_artifact_names:
         type: boolean
         default: false
+      artifact_label:
+        description: Label in the artifact name of the Core that Desktop bundles
+        type: string
+        default: ""
       updater_channel:
         description: Updater channel the app polls, stable or next
         type: string
@@ -90,11 +94,14 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VITE_DESKTOP: ${{ inputs.desktop }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      APP: ${{ inputs.desktop && 'Synnax Desktop' || 'Synnax' }}
+      # The name that Tauri gives the bundles. On macOS, the Console keeps Synnax.app.
+      APP:
+        ${{ inputs.desktop && 'Synnax Desktop' || startsWith(matrix.os, 'windows') &&
+        'Synnax Console' || 'Synnax' }}
       PRODUCT: ${{ inputs.desktop && 'desktop' || 'console' }}
       OS_NAME: ${{ startsWith(matrix.os, 'macos') && 'macos' || 'windows' }}
       EXECUTABLE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      POSTHOG_CLI_VERSION: 0.18.9
+      HOG_VERSION: 1.3.4
       BINARY_DIR: console/src-tauri/target/release
       BUNDLE_DIR: console/src-tauri/target/release/bundle
       # The bundle stage has the compiled app, so it only bundles. tauri bundle takes no
@@ -176,9 +183,9 @@ jobs:
           # stacks with them. The chunk IDs go in after the frontend builds and before
           # tauri build bundles it.
           if [ "$RELEASE" = true ]; then
-            BUILD="$BUILD && posthog-cli --host https://us.posthog.com sourcemap process"
-            BUILD="$BUILD --directory dist --release-name synnax-desktop"
-            BUILD="$BUILD --release-version $APP_VERSION"
+            BUILD="$BUILD && hog --host https://us.posthog.com error-tracking process"
+            BUILD="$BUILD dist --kind js --release-name synnax-desktop"
+            BUILD="$BUILD --release-version $APP_VERSION -o text"
           fi
           jq -n --argjson base "$BASE" --arg version "$APP_VERSION" \
             --arg endpoint "$ENDPOINT" --arg build "$BUILD" \
@@ -203,10 +210,7 @@ jobs:
         if: inputs.desktop && inputs.stage != 'compile'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            env.OS_NAME) || format('synnax-core-v{0}-{1}', inputs.version, env.OS_NAME)
-            }}
+          name: ${{ format('synnax-core-{0}{1}', inputs.artifact_label, env.OS_NAME) }}
           path: core-artifact
 
       - name: Install Core as the Desktop sidecar
@@ -244,54 +248,57 @@ jobs:
         if: inputs.stage != 'bundle'
         run: pnpm exec turbo build --filter "@synnaxlabs/console^..."
 
-      - name: Install PostHog CLI (macOS)
+      # hog runs hog-worker from its own folder, so both files stay together.
+      - name: Install hog (macOS)
         if:
           inputs.stage != 'bundle' && steps.config.outputs.release == 'true' &&
           startsWith(matrix.os, 'macos')
         env:
-          ASSET: posthog-cli-aarch64-apple-darwin
-          SHA256: 831d3a8f16f95fc7cdbff7c9e83a32f012e8bd5af983646582f52e3ca4221d01
+          ASSET: hog-darwin-arm64.tar.gz
+          SHA256: 5d8d6d86d5345b71a4cb1ed2ce93bcf2d65554f1aceeb18824f4fc81a842ff72
         run: |
-          base=https://github.com/PostHog/posthog/releases/download
-          curl -fsSLo "$RUNNER_TEMP/$ASSET.tar.gz" \
-            "$base/posthog-cli/v$POSTHOG_CLI_VERSION/$ASSET.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/$ASSET.tar.gz" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP/$ASSET.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/$ASSET" >> "$GITHUB_PATH"
+          base=https://github.com/PostHog/hog/releases/download
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$ASSET" \
+            "$base/v$HOG_VERSION/$ASSET"
+          echo "$SHA256  $RUNNER_TEMP/$ASSET" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/hog"
+          tar -xzf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP/hog"
+          echo "$RUNNER_TEMP/hog" >> "$GITHUB_PATH"
 
-      - name: Install PostHog CLI (Windows)
+      - name: Install hog (Windows)
         if:
           inputs.stage != 'bundle' && steps.config.outputs.release == 'true' &&
           startsWith(matrix.os, 'windows')
         shell: powershell
         env:
-          ASSET: posthog-cli-x86_64-pc-windows-msvc
-          SHA256: fec1624f8a8d232ae314a9391e266884e8cacb238719262e652696a1f96708b2
+          ASSET: hog-windows-x64.zip
+          SHA256: 0a73573ef897b91634aad81d88c26b4e11edf1e9f872bc25f94bbfd0d430dd5b
         run: |
-          $base = "https://github.com/PostHog/posthog/releases/download"
-          $zip = "$env:RUNNER_TEMP\$env:ASSET.zip"
-          $url = "$base/posthog-cli/v$env:POSTHOG_CLI_VERSION/$env:ASSET.zip"
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+          $base = "https://github.com/PostHog/hog/releases/download"
+          $zip = "$env:RUNNER_TEMP\$env:ASSET"
+          $url = "$base/v$env:HOG_VERSION/$env:ASSET"
+          curl.exe -fsSL --retry 5 --retry-all-errors -o $zip $url
+          if ($LASTEXITCODE -ne 0) { throw "curl exited with code $LASTEXITCODE" }
           if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:SHA256) {
             throw "$zip does not match its checksum"
           }
-          $dir = "$env:RUNNER_TEMP\posthog-cli"
+          $dir = "$env:RUNNER_TEMP\hog"
           Expand-Archive -Force $zip $dir
           Add-Content $env:GITHUB_PATH $dir
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
         if:
           matrix.os == 'windows-latest' && inputs.sign_binaries && inputs.stage !=
           'compile'
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       # The compile stage signs nothing, so it gets no signing key.
       - name: Compile app
         if: inputs.stage == 'compile'
         env:
-          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-          POSTHOG_CLI_PROJECT_ID: "621680"
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          HOG_PROJECT_ID: "621680"
           VITE_RELEASE: ${{ steps.config.outputs.release }}
         working-directory: console
         run: pnpm build --config src-tauri/release.tauri.conf.json --no-bundle
@@ -349,8 +356,8 @@ jobs:
           SIGNER: ${{ steps.signer.outputs.path }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
           TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/throwaway-updater.key
-          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-          POSTHOG_CLI_PROJECT_ID: "621680"
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          HOG_PROJECT_ID: "621680"
           # Only a release reports to analytics as production.
           VITE_RELEASE: ${{ steps.config.outputs.release }}
         working-directory: console
@@ -359,8 +366,8 @@ jobs:
       - name: Build app (unsigned)
         if: ${{ !inputs.sign_binaries && inputs.stage != 'compile' }}
         env:
-          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-          POSTHOG_CLI_PROJECT_ID: "621680"
+          HOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          HOG_PROJECT_ID: "621680"
           VITE_RELEASE: ${{ steps.config.outputs.release }}
         working-directory: console
         run: $TAURI --config src-tauri/release.tauri.conf.json --no-sign
@@ -377,15 +384,31 @@ jobs:
             exit 1
           fi
 
+      # The name of the Console comes from InfoPlist.strings, which Tauri only copies.
+      - name: Check the name (macOS)
+        if: startsWith(matrix.os, 'macos') && inputs.stage != 'compile'
+        env:
+          EXPECTED: ${{ inputs.desktop && 'Synnax Desktop' || 'Synnax Console' }}
+        run: |
+          SHOWN=$(osascript -l JavaScript -e 'ObjC.import("Foundation")' -e \
+            'function run(argv) {
+              return $.NSFileManager.defaultManager.displayNameAtPath(argv[0]).js
+            }' "$PWD/$BUNDLE_DIR/macos/${APP}.app")
+          if [ "$SHOWN" != "$EXPECTED" ]; then
+            echo "::error::macOS shows the app as \"$SHOWN\", not \"$EXPECTED\"."
+            exit 1
+          fi
+
       - name: Stage bundles
         if: inputs.stage != 'compile'
         env:
           APP_VERSION: ${{ steps.config.outputs.app_version }}
         run: |
           # GitHub rewrites a space in a release asset name, so the staged names have
-          # none. The updater manifest points at these names. The .sig files of the
-          # throwaway key stay out.
-          NAME="${APP// /-}"
+          # none. The updater manifest and the download page point at these names, so
+          # the files of the Console stay Synnax_*. The .sig files of the throwaway key
+          # stay out.
+          if [ "$PRODUCT" = desktop ]; then NAME=Synnax-Desktop; else NAME=Synnax; fi
           mkdir -p bundles
           stage() { cp "$BUNDLE_DIR/$1" "bundles/$2"; }
           if [ "$OS_NAME" = "macos" ]; then

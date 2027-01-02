@@ -210,7 +210,7 @@ single specification that can encapsulate every automated flow a user may want t
 This is beneficial for a number of reasons:
 
 1. **Single source of truth**: A single specification format allows for a single source
-   of truth for all automations, regardless of the underlying runtime or superlying
+   of truth for all automations, regardless of the underlying runtime or overlying
    interface (graphical, table, text, etc.).
 2. **Validation**: A single specification format allows for validation of all common
    expressions, control flow primitives, and other fundamental building blocks of the

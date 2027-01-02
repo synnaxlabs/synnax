@@ -254,65 +254,34 @@ func (s *Source) add(
 	rd := sourceRead{first: len(s.groups)}
 	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
 	fields := fieldsOf(msg.Payload)
-	// write adds the codec binding that reads the field of b as dt, converts it, and
-	// writes it to ch, the channel with key.
-	write := func(
-		b icd.ReadBinding,
-		key channel.Key,
-		ch icdv0.Channel,
-		dt telem.DataType,
-		converter *scale.Converter,
-	) {
-		g := s.groupOf(rd.first, group{
-			Read:      r,
-			Message:   msg.Name,
-			Virtual:   ch.Virtual,
-			selection: selectionIn(msg.Payload, b.Field),
-			stamp:     -1,
-		})
-		grp := &s.groups[g]
-		grp.Channels = append(grp.Channels, key)
-		grp.DataTypes = append(grp.DataTypes, ch.DataType)
-		grp.bindings = append(grp.bindings, len(bindings))
-		rd.groups = append(rd.groups, g)
-		rd.converters = append(rd.converters, converter)
-		bindings = append(bindings, codec.Binding{Field: b.Field, DataType: dt})
-	}
 	// timeAt is the position of the first codec binding of the time field, or -1.
 	timeAt := -1
 	for i, b := range rm.Bindings {
-		at := func(err error, segments ...string) error {
-			return validate.PathedError(
-				err, slices.Concat([]string{"bindings", strconv.Itoa(i)}, segments)...,
-			)
-		}
-		name := "field " + fields[b.Field].name
-		ch, err := boundChannel(b.Channel, name, channels)
+		outputs, err := outputsOf(b, "field "+fields[b.Field].name, channels, scaler)
 		if err != nil {
-			return nil, at(err, "channel")
+			return nil, validate.PathedError(err, "bindings", strconv.Itoa(i))
 		}
 		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
 			timeAt = len(bindings)
 		}
-		dt := ch.DataType
-		var converter *scale.Converter
-		if b.Scale != nil {
-			// A scaled field decodes as a float, whatever its channel holds.
-			dt = telem.Float64T
-			converter, err = scaler.Converter(*b.Scale, ch.Name, ch.DataType)
-			if err != nil {
-				return nil, at(err, "scale")
-			}
+		for _, o := range outputs {
+			g := s.groupOf(rd.first, group{
+				Read:      r,
+				Message:   msg.Name,
+				Virtual:   o.channel.Virtual,
+				selection: selectionIn(msg.Payload, b.Field),
+				stamp:     -1,
+			})
+			grp := &s.groups[g]
+			grp.Channels = append(grp.Channels, o.key)
+			grp.DataTypes = append(grp.DataTypes, o.channel.DataType)
+			grp.bindings = append(grp.bindings, len(bindings))
+			rd.groups = append(rd.groups, g)
+			rd.converters = append(rd.converters, o.converter)
+			bindings = append(
+				bindings, codec.Binding{Field: b.Field, DataType: o.dataType},
+			)
 		}
-		write(b, b.Channel, ch, dt, converter)
-		if b.Raw == nil {
-			continue
-		}
-		raw, err := rawChannel(*b.Raw, name, channels)
-		if err != nil {
-			return nil, at(err, "raw", "channel")
-		}
-		write(b, b.Raw.Channel, raw, raw.DataType, nil)
 	}
 	rd.end = len(s.groups)
 	if rm.Time != nil {
@@ -323,6 +292,51 @@ func (s *Source) add(
 	}
 	s.reads[r] = rd
 	return bindings, nil
+}
+
+// output is a channel that a binding writes to.
+type output struct {
+	channel icdv0.Channel
+	// dataType is the data type that the field decodes as.
+	dataType telem.DataType
+	// converter converts the decoded values, or is nil for values with no scale.
+	converter *scale.Converter
+	key       channel.Key
+}
+
+// outputsOf returns the outputs of b, a binding of the field that name names: the
+// channel of its values, then the channel of its raw readings when it saves them. It
+// returns a validation error at the path of the channel or scale that does not exist.
+func outputsOf(
+	b icd.ReadBinding,
+	name string,
+	channels map[channel.Key]icdv0.Channel,
+	scaler *scale.Scaler,
+) ([]output, error) {
+	ch, err := boundChannel(b.Channel, name, channels)
+	if err != nil {
+		return nil, validate.PathedError(err, "channel")
+	}
+	values := output{key: b.Channel, channel: ch, dataType: ch.DataType}
+	if b.Scale != nil {
+		// A scaled field decodes as a float, whatever its channel holds.
+		values.dataType = telem.Float64T
+		values.converter, err = scaler.Converter(*b.Scale, ch.Name, ch.DataType)
+		if err != nil {
+			return nil, validate.PathedError(err, "scale")
+		}
+	}
+	if b.Raw == nil {
+		return []output{values}, nil
+	}
+	raw, err := rawChannel(*b.Raw, name, channels)
+	if err != nil {
+		return nil, validate.PathedError(err, "raw", "channel")
+	}
+	return []output{
+		values,
+		{key: b.Raw.Channel, channel: raw, dataType: raw.DataType},
+	}, nil
 }
 
 // stampGroups makes the time field of rd time each stored group of rd. timeAt is the

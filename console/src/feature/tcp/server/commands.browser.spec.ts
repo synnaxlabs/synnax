@@ -27,7 +27,7 @@ describe("TCP.Server commands", () => {
     });
     await openCommandPalette("Connect TCP");
     await selectCommand("Connect TCP device");
-    expect(await screen.findByPlaceholderText("192.168.1.20")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Host/)).toBeTruthy();
   });
 
   it("should offer the connect command to an engineer", async () => {

@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -88,11 +89,13 @@ func (t ThermocoupleType) IsValid() bool {
 type BaseReadChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Channel is the Synnax channel that raw samples are written to.
+	// Channel is the Synnax channel that samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
 	Port string `json:"port" msgpack:"port"`
@@ -362,9 +365,13 @@ type BaseWriteChannel struct {
 	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
 	// StateChannel is the Synnax channel the output state is written to.
 	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// CmdChannelName is the human-readable name of the command channel.
+	// CmdChannelName is the path of the command channel that a deploy creates, such as
+	// engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in
+	// a dot, gives the channel its default name.
 	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
-	// StateChannelName is the human-readable name of the state channel.
+	// StateChannelName is the path of the state channel that a deploy creates, such as
+	// engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends
+	// in a dot, gives the channel its default name.
 	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4').
 	Port string `json:"port" msgpack:"port"`
@@ -551,21 +558,45 @@ func (r *ReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (r *ReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return dec.Decode((*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := dec.Decode((*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

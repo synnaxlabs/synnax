@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { record } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Command } from "@/platform/command";
 import { CSS } from "@/platform/css";
@@ -29,13 +29,18 @@ export const COMMANDS = [
     icon: <Icon.Selection />,
     useVisible: Command.useHidden,
     keys: ["Mod+A"],
+    job: "Selection",
+    requires: "Click the channel explorer",
   }),
   Command.create({
     key: CLEAR_SELECTION_COMMAND,
     name: "Clear explorer selection",
-    icon: <Icon.Close />,
+    aliases: ["deselect", "unselect"],
+    icon: <Icon.ClearSelection />,
     useVisible: Command.useHidden,
     keys: ["Escape"],
+    job: "Selection",
+    requires: "Click an explorer that has selected items",
   }),
 ];
 
@@ -75,11 +80,16 @@ const ClearKeys = ({ onClear }: ClearKeysProps): null => {
   return null;
 };
 
+export interface SelectionProps {
+  /** What the selected items add up to, after their count. */
+  detail?: ReactNode;
+}
+
 /**
  * Says how many items of an explorer are selected, those that a scroll or a search
  * hides included, since a menu acts on them all. A click clears the selection.
  */
-export const Selection = (): ReactElement | null => {
+export const Selection = ({ detail }: SelectionProps): ReactElement | null => {
   const { length: count } = Select.useSelected();
   const clear = Select.useClear();
   if (count === 0) return null;
@@ -98,6 +108,7 @@ export const Selection = (): ReactElement | null => {
         onClick={clear}
       >
         {count.toLocaleString()} selected
+        {detail}
         <Icon.Close />
       </Button.Button>
     </>

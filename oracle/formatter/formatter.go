@@ -12,8 +12,8 @@
 package formatter
 
 import (
+	"cmp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -35,24 +35,13 @@ const (
 // Format formats Oracle source code in the canonical style. It returns source unchanged
 // when source does not parse.
 func Format(source string) (string, error) {
-	input := antlr.NewInputStream(source)
-	lexer := parser.NewOracleLexer(input)
-	stream := antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel)
-	p := parser.NewOracleParser(stream)
-
-	errListener := &errorListener{}
-	lexer.RemoveErrorListeners()
-	lexer.AddErrorListener(errListener)
-	p.RemoveErrorListeners()
-	p.AddErrorListener(errListener)
-
-	tree := p.Schema()
-	if errListener.hasErrors {
+	tree, diags := parser.Parse(source)
+	if diags != nil && !diags.Ok() {
 		return source, nil
 	}
 
 	f := &formatter{
-		tokens:  stream,
+		tokens:  tree.GetParser().GetTokenStream(),
 		sb:      &strings.Builder{},
 		emitted: make(set.Set[int]),
 	}
@@ -61,24 +50,8 @@ func Format(source string) (string, error) {
 	return f.sb.String(), nil
 }
 
-// errorListener tracks whether any syntax errors occurred.
-type errorListener struct {
-	*antlr.DefaultErrorListener
-	hasErrors bool
-}
-
-func (e *errorListener) SyntaxError(
-	_ antlr.Recognizer,
-	_ any,
-	_, _ int,
-	_ string,
-	_ antlr.RecognitionException,
-) {
-	e.hasErrors = true
-}
-
 type formatter struct {
-	tokens *antlr.CommonTokenStream
+	tokens antlr.TokenStream
 	sb     *strings.Builder
 	// emitted holds the token indices of the comments already written.
 	emitted       set.Set[int]
@@ -141,11 +114,10 @@ func (f *formatter) unwrittenLineComments(from, to antlr.Token) []antlr.Token {
 // emitLeadingComments emits any comments at the very start of the file. Returns true if
 // any comments were emitted.
 func (f *formatter) emitLeadingComments() bool {
-	f.tokens.Fill()
-	allTokens := f.tokens.GetAllTokens()
 	var emitted bool
 	prevEndLine := 0
-	for _, tok := range allTokens {
+	for i := range f.tokens.Size() {
+		tok := f.tokens.Get(i)
 		if tok.GetChannel() == hiddenChan {
 			if tok.GetTokenType() == commentLine || tok.GetTokenType() == commentBlk {
 				prevEndLine = f.emitLeadingComment(tok, emitted, prevEndLine)
@@ -281,11 +253,12 @@ func (f *formatter) formatSchema(ctx parser.ISchemaContext) {
 
 	imports := ctx.AllImportStmt()
 	if len(imports) > 0 {
-		sorted := make([]parser.IImportStmtContext, len(imports))
-		copy(sorted, imports)
-		sort.Slice(sorted, func(i, j int) bool {
-			return sorted[i].STRING_LIT().GetText() < sorted[j].STRING_LIT().GetText()
-		})
+		sorted := slices.SortedFunc(
+			slices.Values(imports),
+			func(a, b parser.IImportStmtContext) int {
+				return cmp.Compare(a.STRING_LIT().GetText(), b.STRING_LIT().GetText())
+			},
+		)
 		for _, imp := range sorted {
 			f.formatImport(imp)
 		}
@@ -454,6 +427,8 @@ func (f *formatter) formatDefinition(ctx parser.IDefinitionContext) {
 		f.formatUnionDef(ctx.UnionDef())
 	case ctx.FilterDef() != nil:
 		f.formatFilterDef(ctx.FilterDef())
+	case ctx.ConstDef() != nil:
+		f.formatConstDef(ctx.ConstDef())
 	}
 }
 
@@ -746,6 +721,20 @@ func (f *formatter) formatFilterDef(ctx parser.IFilterDefContext) {
 	f.currentIndent--
 	f.write("}")
 	f.endLine(ctx.GetStart(), ctx.GetStop())
+}
+
+func (f *formatter) formatConstDef(ctx parser.IConstDefContext) {
+	idents := ctx.AllIDENT()
+	head := idents[0].GetText() + " " + idents[1].GetText() + " " +
+		f.formatTypeRefToString(ctx.TypeRef()) + " = "
+	f.write(head + f.formatArrayDefaultPretty(
+		ctx.ArrayDefault(), len(head), f.currentIndent,
+	))
+	if body := ctx.AliasBody(); body != nil {
+		f.formatAliasBody(ctx, body)
+	} else {
+		f.endLine(ctx.GetStart(), ctx.GetStop())
+	}
 }
 
 func (f *formatter) formatFieldsAndDomains(
@@ -1724,7 +1713,7 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 
 	maxNameLen := 0
 	for _, val := range values {
-		nameLen := len(val.IDENT().GetText())
+		nameLen := len(val.VariantName().GetText())
 		if nameLen > maxNameLen {
 			maxNameLen = nameLen
 		}
@@ -1749,7 +1738,7 @@ func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
 
 func (f *formatter) formatEnumValue(ctx parser.IEnumValueContext, alignTo int) {
 	f.writeIndent()
-	name := ctx.IDENT().GetText()
+	name := ctx.VariantName().GetText()
 	f.write(name)
 
 	if ctx.EQUALS() != nil {

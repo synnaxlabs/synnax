@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"path"
 	"reflect"
 	"runtime"
 	"strings"
@@ -25,33 +24,11 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
-
-// holdDirSyncFS holds each sync of the directory dir of the file system that it wraps
-// with h.
-type holdDirSyncFS struct {
-	xfs.FS
-	dir string
-	h   *syncHold
-}
-
-func (f holdDirSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || path.Clean(name) != "." {
-		return sub, err
-	}
-	return holdDirSyncFS{FS: sub, dir: f.dir, h: f.h}, nil
-}
-
-func (f holdDirSyncFS) SyncDir(name string) error {
-	if path.Clean(name) == f.dir {
-		f.h.wait()
-	}
-	return f.FS.SyncDir(name)
-}
 
 // stateStepHold is an executor that holds each step of the owner of the state from its
 // arm until its release, and runs every other function at once.
@@ -81,17 +58,15 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 		var (
 			idx, data = cesium.ChannelKey(1), cesium.ChannelKey(2)
 			mem       = xfs.NewMem()
-			frames    = &holdFS{FS: mem}
-			dirSync   = &syncHold{
+			disk      = fstestutil.Intercept(mem)
+			steps     = &stateStepHold{
 				held:    make(chan struct{}),
 				release: make(chan struct{}),
 			}
-			steps = &stateStepHold{
-				held:    make(chan struct{}),
-				release: make(chan struct{}),
-			}
-			clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			mu    sync.Mutex
+			clock = timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
+			mu sync.Mutex
 			// reported holds each error that the error handler of the first DB got.
 			reported []error
 		)
@@ -111,7 +86,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			return db, shut
 		}
 		db, shut := open(
-			holdDirSyncFS{FS: frames, dir: channelKeyToPath(data), h: dirSync},
+			disk,
 			cesium.WithExecutor(steps.exec),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
@@ -119,13 +94,8 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 				reported = append(reported, err)
 			}),
 		)
-		releaseDir := sync.OnceFunc(func() { close(dirSync.release) })
 		releaseSteps := sync.OnceFunc(func() { close(steps.release) })
-		DeferCleanup(func() {
-			releaseDir()
-			releaseSteps()
-			frames.unhold()
-		})
+		DeferCleanup(releaseSteps)
 		Expect(commitOn(
 			ctx, db, idx, telem.SecondTS,
 			testutil.Types(withIndex(idx, data, telem.Int64T)...),
@@ -140,14 +110,16 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 
 		// The removal of data asks the state for the claims, then waits in the sync of
 		// the directory, before it logs the Drop.
-		dirSync.armed.Store(true)
+		dirSync := disk.Hold(func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpSyncDir && c.Path == channelKeyToPath(data)
+		})
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(dirSync.held).Should(BeClosed())
+		Eventually(dirSync.Held).Should(BeClosed())
 
 		// The log switches to log 2 while the state waits to take the switch.
 		var drop log.Entry
 		drop.Add(&log.Drop{Key: data})
-		frames.hold(drop.Bytes())
+		held := disk.Hold(logWriteOf(drop.Bytes()))
 		steps.armed.Store(true)
 		clock.Advance(25 * time.Hour)
 		Eventually(steps.held).Should(BeClosed())
@@ -155,10 +127,10 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			Should(BeTrue())
 
 		// The log takes the Drop into log 2, and only then the state takes the switch.
-		releaseDir()
-		Eventually(frames.waiting).Should(Receive())
+		dirSync.Release()
+		Eventually(held.Held).Should(BeClosed())
 		releaseSteps()
-		frames.unhold()
+		held.Release()
 		Eventually(func() (bool, error) {
 			mu.Lock()
 			defer mu.Unlock()

@@ -162,6 +162,16 @@ describe("Selector.create", () => {
       expect(cat.onSelect).not.toHaveBeenCalled();
     });
 
+    it("should pick the first match of a text typed after the arrow keys", async () => {
+      const { cat, camel, search, press } = await renderAnimals();
+      press("ArrowDown");
+      press("ArrowDown");
+      fireEvent.change(search, { target: { value: "ca" } });
+      press("Enter");
+      expect(cat.onSelect).toHaveBeenCalledOnce();
+      expect(camel.onSelect).not.toHaveBeenCalled();
+    });
+
     it("should move the mark off the pointer item with the down arrow", async () => {
       const { press } = await renderAnimals();
       const cat = screen.getByRole("button", { name: "Cat" });

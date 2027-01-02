@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
@@ -23,13 +24,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 )
 
 var _ = Describe("Readouts that core/v0.62.0 stored", func() {
@@ -46,27 +48,32 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 	blue := paint(0x37, 0x74, 0xd0)
 	readout := func(set func(*schematic.ReadoutNodeConfig)) schematic.ReadoutNodeConfig {
 		cfg := defaults.Fill(schematic.ReadoutNodeConfig{})
+		cfg.TextStyle = texttestutil.Fixed(16, 400)
+		cfg.Label.TextStyle = texttestutil.Fixed(14, 450)
 		cfg.Places = noPlaces()
 		set(&cfg)
 		return cfg
 	}
 	indicator := func(
-		level text.Level,
+		style text.Ref,
 		set func(*schematic.ReadoutNodeConfig),
 	) schematic.ReadoutNodeConfig {
 		return readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Channel = states
-			c.Level = level
+			c.TextStyle = style
 			c.InlineSize = new(uint16(98))
 			set(c)
 		})
 	}
 	// outlined is an indicator of the fixture that differs from the next only in size.
-	outlined := func(level text.Level) schematic.ReadoutNodeConfig {
-		return indicator(level, func(c *schematic.ReadoutNodeConfig) {
-			c.StrokeColor = blue
-			c.StalenessTimeout = 6 * telem.Second
-		})
+	outlined := func(size uint8, weight uint16) schematic.ReadoutNodeConfig {
+		return indicator(
+			texttestutil.Fixed(size, weight),
+			func(c *schematic.ReadoutNodeConfig) {
+				c.StrokeColor = blue
+				c.StalenessTimeout = 6 * telem.Second
+			},
+		)
 	}
 	placed := func(side spatial.Location) schematic.Places {
 		p := noPlaces()
@@ -76,11 +83,12 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		)
 		return p
 	}
+	medium := texttestutil.Fixed(16, 500)
 	// expected holds the readout of each node of the fixture, with no enumeration.
 	expected := map[string]schematic.ReadoutNodeConfig{
 		"value-full": readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Places = placed(spatial.LocationBottom)
-			c.Label.Level = text.LevelP
+			c.Label.TextStyle = texttestutil.Fixed(13, 400)
 			c.Label.MaxInlineSize = 90
 			c.Label.Align = schematic.FlexAlignmentStart
 			c.Orientation = spatial.OuterLocationRight
@@ -93,7 +101,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.TextColor = paint(0xd0, 0x37, 0x2f)
 			c.Units = "kPa"
 			c.InlineSize = new(uint16(161))
-			c.Level = text.LevelH3
+			c.TextStyle = texttestutil.Fixed(21, 400)
 			c.Redline = color.Scale{Smooth: true, Bands: []color.Band{
 				{Key: "low", Threshold: 0, Color: color.Color{G: 255, A: 0x40}},
 				{
@@ -113,7 +121,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		"value-narrow": readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Channel = number
 			c.InlineSize = new(uint16(1))
-			c.Level = text.LevelSmall
+			c.TextStyle = texttestutil.Fixed(12, 400)
 		}),
 		"text-full": readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Places = placed(spatial.LocationLeft)
@@ -124,7 +132,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.StrokeColor = paint(0x1a, 0x7f, 0x37)
 			c.TextColor = paint(0x82, 0x50, 0xdf)
 			c.InlineSize = new(uint16(158))
-			c.Level = text.LevelH2
+			c.TextStyle = texttestutil.Fixed(27, 400)
 		}),
 		"text-plain": readout(func(c *schematic.ReadoutNodeConfig) {
 			c.InlineSize = new(uint16(98))
@@ -137,16 +145,16 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.Channel = words
 			c.InlineSize = new(uint16(1))
 		}),
-		"state-tiny":   outlined(text.LevelSmall),
-		"state-small":  outlined(text.LevelH5),
-		"state-medium": outlined(text.LevelH4),
-		"state-large":  outlined(text.LevelH3),
-		"state-huge":   outlined(text.LevelH2),
-		"state-turned": indicator(text.LevelH4, func(c *schematic.ReadoutNodeConfig) {
+		"state-tiny":   outlined(12, 400),
+		"state-small":  outlined(14, 450),
+		"state-medium": outlined(16, 500),
+		"state-large":  outlined(21, 500),
+		"state-huge":   outlined(27, 500),
+		"state-turned": indicator(medium, func(c *schematic.ReadoutNodeConfig) {
 			c.InlineSize = new(uint16(138))
 		}),
-		"state-empty": indicator(text.LevelH4, func(*schematic.ReadoutNodeConfig) {}),
-		"state-narrow": indicator(text.LevelH4, func(c *schematic.ReadoutNodeConfig) {
+		"state-empty": indicator(medium, func(*schematic.ReadoutNodeConfig) {}),
+		"state-narrow": indicator(medium, func(c *schematic.ReadoutNodeConfig) {
 			c.InlineSize = new(uint16(1))
 		}),
 	}
@@ -196,6 +204,49 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		return keys
 	}
 
+	// expectGauges asserts that s holds the gauge and the scale of the fixture, which
+	// stored no colors. The bar of the scale was 34 by 160 at (220, 480).
+	expectGauges := func(s schematic.Schematic) {
+		GinkgoHelper()
+		at := func(key string) schematic.Node {
+			GinkgoHelper()
+			n, ok := lo.Find(
+				s.Nodes,
+				func(n schematic.Node) bool { return n.Key == key },
+			)
+			Expect(ok).To(BeTrue(), key)
+			return n
+		}
+		pink := &servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: servicecolor.Builtins()[0].Key,
+		}}
+		label := func(c *schematic.LabeledConfig) {
+			c.Label.TextStyle = texttestutil.Fixed(14, 450)
+			c.Places = noPlaces()
+		}
+		node := at("gauge")
+		Expect(node.Position).To(Equal(spatial.XY{X: 0, Y: 480}))
+		gauge := as[schematic.GaugeNodeConfig](node.Config.Variant)
+		wantGauge := defaults.Fill(schematic.GaugeNodeConfig{})
+		label(&wantGauge.LabeledConfig)
+		wantGauge.Channel, wantGauge.Units = gauge.Channel, "%"
+		wantGauge.Shape = schematic.GaugeShapeThreeQuarters
+		wantGauge.Size = schematic.ComponentSizeSmall
+		wantGauge.BarWidth, wantGauge.BarColor = new(uint16(10)), pink
+		Expect(gauge).To(Equal(wantGauge))
+		node = at("scale")
+		Expect(node.Position).To(Equal(spatial.XY{X: 172, Y: 450}))
+		scale := as[schematic.ScaleNodeConfig](node.Config.Variant)
+		wantScale := defaults.Fill(schematic.ScaleNodeConfig{})
+		label(&wantScale.LabeledConfig)
+		wantScale.Channel = scale.Channel
+		wantScale.BarWidth, wantScale.BarColor = new(uint16(34)), pink
+		wantScale.Length = 160
+		Expect(scale).To(Equal(wantScale))
+		Expect([]channel.Key{gauge.Channel, scale.Channel}).
+			To(HaveEach(BeElementOf(channel.Key(number), channel.Key(0))))
+	}
+
 	It("Should turn each value, string display, and state indicator into a readout",
 		func(ctx SpecContext) {
 			db := openShipped(ctx)
@@ -206,6 +257,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			openService(ctx, db)
 			s := retrieveSchematic(ctx, db, stored.Key)
 			keys := expectReadouts(s, false)
+			expectGauges(s)
 			for node, count := range options {
 				var e enumeration.Enumeration
 				Expect(gorp.BindValue(
@@ -239,9 +291,8 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 				)
 				return err
 			})).To(Succeed())
-			expectReadouts(
-				retrieveSchematic(ctx, db, MustSucceed(uuid.Parse(id.Key))),
-				true,
-			)
+			s := retrieveSchematic(ctx, db, MustSucceed(uuid.Parse(id.Key)))
+			expectReadouts(s, true)
+			expectGauges(s)
 		})
 })

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,22 +34,27 @@ import (
 // unit applied last, the files to apply, or the records of the Core.
 type unitRecord struct {
 	fileRecord
+	// rule is the retention rule of the record, or nil. Its folders are nil, since it
+	// goes where its record goes.
+	rule *unitRecord
 	// id is the stored record, for a record of the Core, and partID the stored part of
 	// one that has a part.
 	id, partID resource.ID
 	// filePath is the path of the file of the record from the folder of its unit.
 	filePath string
-	// path is filePath, and for a record in a list also "#" and the name of the record.
+	// path is filePath, for a retention rule in the file of its target also ":" and the
+	// field of the rule, and for a record in a list also "#" and the name of the
+	// record.
 	path string
-	// content is the canonical form of the record without its name and folder.
-	content string
+	// content is what the record holds, without its name and folder.
+	content fileContent
 	// origin is the dotted path of the record in its own tree. A plan moves the record
 	// to the folder that its folder became.
 	origin string
 }
 
 // newUnitRecord returns rec, a record of unit. The text of a record with a part holds
-// the part too.
+// the part too, but not the retention rule of the record.
 func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	r := &unitRecord{fileRecord: rec, origin: rec.path()}
 	if rec.part != nil {
@@ -64,33 +69,116 @@ func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 		r.path += "#" + rec.env.Name
 	}
 	var err error
-	if r.content, err = contentOf(r.text, r.beside); err != nil {
+	if r.content, err = contentOf(rec.typ, r.text, r.beside); err != nil {
 		return nil, rec.at(err)
+	}
+	if rec.rule != nil {
+		rule := *rec.rule
+		rule.folders = nil
+		if r.rule, err = newUnitRecord(unit, rule); err != nil {
+			return nil, err
+		}
+		r.rule.path = r.rulePath()
 	}
 	return r, nil
 }
 
-// contentOf returns the canonical form, without its name, of the record whose file
-// holds text, with the text beside the file. sameContent compares two of them.
-func contentOf(text string, beside *string) (string, error) {
+// fileContent is what two files of one record are compared by.
+type fileContent struct {
+	// fields is the canonical form of the file without its name and its units.
+	fields string
+	// beside is the text beside the file.
+	beside string
+	// units holds the unit of each channel that the file names one for.
+	units map[string]string
+}
+
+// contentOf returns the content of a record of type t whose file holds text, with the
+// text beside the file.
+func contentOf(t resource.Type, text string, beside *string) (fileContent, error) {
 	var fields map[string]jsontext.Value
 	if err := json.Unmarshal([]byte(text), &fields); err != nil {
-		return "", err
+		return fileContent{}, err
 	}
 	delete(fields, "name")
-	encoded, err := json.Marshal(fields)
+	units, err := takeUnits(t, fields)
+	if err != nil {
+		return fileContent{}, err
+	}
+	canonical, err := canonicalOf(fields)
+	if err != nil {
+		return fileContent{}, err
+	}
+	c := fileContent{fields: canonical, units: units}
+	if beside != nil {
+		// The files of a copy can have the line breaks of Windows.
+		c.beside = strings.ReplaceAll(*beside, "\r\n", "\n")
+	}
+	return c, nil
+}
+
+func canonicalOf(v any) (string, error) {
+	encoded, err := json.Marshal(v)
 	if err != nil {
 		return "", err
 	}
-	content := jsontext.Value(encoded)
-	if err = content.Canonicalize(jsontext.CanonicalizeRawInts(false)); err != nil {
-		return "", err
+	value := jsontext.Value(encoded)
+	err = value.Canonicalize(jsontext.CanonicalizeRawInts(false))
+	return string(value), err
+}
+
+const (
+	// unitsField holds the units of the channels of an Arc or a calculation.
+	unitsField = "units"
+	// calculationField is the field of a channel that holds its calculation.
+	calculationField = string(resource.TypeCalculation)
+)
+
+// takeUnits removes the units from fields, the file of a record of type t, and returns
+// the text of each one by its channel. It leaves a field that it cannot read for the
+// decode of the file, which names the path of the error.
+func takeUnits(
+	t resource.Type,
+	fields map[string]jsontext.Value,
+) (map[string]string, error) {
+	if t == resource.TypeChannel {
+		var calc map[string]jsontext.Value
+		if !decodes(fields[calculationField], &calc) {
+			return nil, nil
+		}
+		units, err := takeUnits(resource.TypeCalculation, calc)
+		if err != nil || units == nil {
+			return nil, err
+		}
+		fields[calculationField], err = json.Marshal(calc)
+		return units, err
 	}
-	if beside == nil {
-		return string(content), nil
+	var list []struct {
+		Channel jsontext.Value `json:"channel"`
+		Unit    string         `json:"unit"`
 	}
-	// The files of a copy can have the line breaks of Windows.
-	return string(content) + "\n" + strings.ReplaceAll(*beside, "\r\n", "\n"), nil
+	if (t != resource.TypeArc && t != resource.TypeCalculation) ||
+		!decodes(fields[unitsField], &list) {
+		return nil, nil
+	}
+	delete(fields, unitsField)
+	units := make(map[string]string, len(list))
+	for _, u := range list {
+		channel, err := canonicalOf(u.Channel)
+		if err != nil {
+			return nil, err
+		}
+		units[channel] = u.Unit
+	}
+	return units, nil
+}
+
+// decodes reads value into v, and reports whether it could.
+func decodes(
+	value jsontext.Value,
+	v any,
+) bool {
+	return json.Unmarshal(value, v) == nil
 }
 
 // same reports whether r and other hold the same record at the same place. An item of
@@ -98,15 +186,30 @@ func contentOf(text string, beside *string) (string, error) {
 // can be nil.
 func (r *unitRecord) same(other *unitRecord) bool {
 	return r != nil && other != nil && r.env.Name == other.env.Name &&
-		slices.Equal(r.folders, other.folders) && sameContent(r.content, other.content)
+		slices.Equal(r.folders, other.folders) && r.content.same(other.content)
 }
 
-func sameContent(a, b string) bool {
-	aFields, aBeside, _ := strings.Cut(a, "\n")
-	bFields, bBeside, _ := strings.Cut(b, "\n")
-	return aBeside == bBeside &&
-		sameValue(jsontext.Value(aFields), jsontext.Value(bFields))
+// equal reports whether r and other are the same and have the same retention rule.
+func (r *unitRecord) equal(other *unitRecord) bool {
+	return r.same(other) &&
+		(r.rule == nil && other.rule == nil || r.rule.same(other.rule))
 }
+
+// same reports whether c and other hold the same. A channel that only one of them names
+// a unit for does not differ: an apply keeps the unit that it has.
+func (c fileContent) same(other fileContent) bool {
+	for channel, unit := range c.units {
+		if text, ok := other.units[channel]; ok && text != unit {
+			return false
+		}
+	}
+	return c.beside == other.beside &&
+		sameValue(jsontext.Value(c.fields), jsontext.Value(other.fields))
+}
+
+// trait returns a text that is equal for contents that are equal apart from their
+// units.
+func (c fileContent) trait() string { return c.fields + "\n" + c.beside }
 
 // sameValue reports whether the canonical JSON values a and b are equal, except that
 // an item of a list can lack the key that the other one has.
@@ -144,13 +247,13 @@ func sameItem(a, b jsontext.Value) bool {
 }
 
 // folderScope returns the type that tells apart the folders of records of type t, or
-// the zero type when no folder holds one. All views share their folders, and a
-// calculation is in the folder of its channel.
+// the zero type when no folder holds one. All views share their folders, a calculation
+// is in the folder of its channel, and only a folder of channels has a retention rule.
 func folderScope(t resource.Type) resource.Type {
 	if t == resource.TypeArc {
 		return t
 	}
-	if t == resource.TypeCalculation {
+	if t == resource.TypeCalculation || t == resource.TypeRetentionRule {
 		t = resource.TypeChannel
 	}
 	return group.ScopeOf(t)
@@ -236,14 +339,15 @@ func (m folderMove) follow(recs []*unitRecord) {
 }
 
 // moveFolders returns the folders of core that target holds under another name, from
-// the top down, and puts the records of base and core below each one in its new place.
-// A folder moved when one folder of base is gone and one new folder has the same path
-// on disk, or holds the same records. A folder did not move when core holds both.
-func moveFolders(base, target, core []*unitRecord) []folderMove {
+// the top down, and puts the records of base and core below each one, and the retention
+// rules of its folders, in its new place. A folder moved when one folder of base is
+// gone and one new folder has the same path on disk, or holds the same records. A
+// folder did not move when core holds both.
+func moveFolders(base, target, core unitRecords) []folderMove {
 	var moves []folderMove
-	is := foldersOf(target)
+	is := foldersOf(target.records)
 	for depth := 1; ; depth++ {
-		was := foldersOf(base)
+		was := foldersOf(base.records)
 		if !lo.SomeBy(lo.Values(was), func(f *unitFolder) bool {
 			return len(f.names) >= depth
 		}) {
@@ -258,16 +362,18 @@ func moveFolders(base, target, core []*unitRecord) []folderMove {
 			if to == nil {
 				continue
 			}
-			stored := foldersOf(core)
+			stored := foldersOf(core.records)
 			_, old := stored[folderKey(f.scope, f.names)]
 			_, moved := stored[folderKey(f.scope, to.names)]
 			if old && moved {
 				continue
 			}
 			m := newFolderMove(f, to)
-			m.follow(base)
+			m.follow(base.records)
+			m.follow(base.rules)
 			if old {
-				m.follow(core)
+				m.follow(core.records)
+				m.follow(core.rules)
 				moves = append(moves, m)
 			}
 		}
@@ -318,6 +424,9 @@ type match struct {
 	// fits are the records that target is most likely a rename of: a record of base
 	// with no file now, or a record of the Core with no file.
 	fits []*unitRecord
+	// of is the match of the channel or the project whose retention rule the match is,
+	// or nil.
+	of *match
 }
 
 // matcher pairs the records of three trees of one unit.
@@ -378,7 +487,7 @@ func (m *matcher) renameKeyOf(
 	if r.entry == nil {
 		return key, nil
 	}
-	key.content = r.content
+	key.content = r.content.fields
 	if r.part == nil {
 		return key, nil
 	}
@@ -387,7 +496,7 @@ func (m *matcher) renameKeyOf(
 		return renameKey{}, err
 	}
 	var fields map[string]jsontext.Value
-	if err = json.Unmarshal([]byte(r.content), &fields); err != nil {
+	if err = json.Unmarshal([]byte(r.content.fields), &fields); err != nil {
 		return renameKey{}, err
 	}
 	fields[r.part.in.Field] = calc
@@ -395,7 +504,8 @@ func (m *matcher) renameKeyOf(
 	if err != nil {
 		return renameKey{}, err
 	}
-	key.content, err = contentOf(string(encoded), nil)
+	named, err := contentOf(r.typ, string(encoded), nil)
+	key.content = named.fields
 	return key, err
 }
 
@@ -545,9 +655,9 @@ func (m *matcher) findFits() {
 	add := func(recs map[string]*unitRecord) {
 		for _, at := range slices.Sorted(maps.Keys(recs)) {
 			r := recs[at]
-			name, content := trait{r.typ, r.env.Name}, trait{r.typ, r.content}
+			name, held := trait{r.typ, r.env.Name}, trait{r.typ, r.content.trait()}
 			named[name] = append(named[name], r)
-			holding[content] = append(holding[content], r)
+			holding[held] = append(holding[held], r)
 		}
 	}
 	add(m.lone)
@@ -563,10 +673,10 @@ func (m *matcher) findFits() {
 		}
 		t := c.target
 		c.fits = slices.Concat(
-			named[trait{t.typ, t.env.Name}], holding[trait{t.typ, t.content}],
+			named[trait{t.typ, t.env.Name}], holding[trait{t.typ, t.content.trait()}],
 		)
 		if c.base != nil {
-			c.fits = append(c.fits, holding[trait{t.typ, c.base.content}]...)
+			c.fits = append(c.fits, holding[trait{t.typ, c.base.content.trait()}]...)
 		}
 		c.fits = lo.Uniq(c.fits)
 	}

@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
 	"regexp"
-	"strconv"
 )
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
@@ -28,21 +27,6 @@ type Device = versions.Device
 
 // Key uniquely identifies an NI device.
 type Key = versions.Key
-
-// AnalogInputPorts holds the channels that a device reads analog input into.
-type AnalogInputPorts = versions.AnalogInputPorts
-
-// AnalogOutputChannels holds the channels of one analog output port.
-type AnalogOutputChannels = versions.AnalogOutputChannels
-
-// CounterInputChannels holds the channels of one counter input.
-type CounterInputChannels = versions.CounterInputChannels
-
-// DigitalInputChannels holds the channels of one digital input port.
-type DigitalInputChannels = versions.DigitalInputChannels
-
-// DigitalOutputChannels holds the channels of one digital output port.
-type DigitalOutputChannels = versions.DigitalOutputChannels
 
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
@@ -147,6 +131,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Serial selects by serial.
@@ -213,16 +199,6 @@ type Configuration struct {
 	// Identifier is the prefix of the device's channel names. Absent while the device
 	// is unconfigured.
 	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
-	// AnalogInput are the channels of the analog input ports.
-	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
-	// AnalogOutput maps an analog output port number to its channels.
-	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output" msgpack:"analog_output"`
-	// CounterInput maps a counter number to its channels.
-	CounterInput map[uint16]CounterInputChannels `json:"counter_input" msgpack:"counter_input"`
-	// DigitalInput maps a digital port number to its input channels.
-	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input" msgpack:"digital_input"`
-	// DigitalOutput maps a digital port number to its output channels.
-	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -232,11 +208,6 @@ func (c Configuration) Validate() error {
 	v.NotEmptyString("name", c.Name)
 	if c.Identifier != nil {
 		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
-	}
-	for key, value := range c.DigitalOutput {
-		v.Exec(func() error {
-			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
-		})
 	}
 	return v.Error()
 }

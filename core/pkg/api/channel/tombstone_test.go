@@ -199,7 +199,7 @@ var _ = Describe("Tombstone", func() {
 					Expect(take(ctx)).Error().To(SatisfyAll(
 						MatchError(access.ErrDenied),
 						MatchError(fmt.Sprintf(
-							"%s cannot update a record that it cannot retrieve: %s",
+							"subject %s cannot update a record that it cannot retrieve: %s",
 							u.ResourceID(),
 							access.ErrDenied,
 						)),

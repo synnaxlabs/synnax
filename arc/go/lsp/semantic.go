@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -112,6 +112,7 @@ func extractSemanticTokens(
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
+	structFields := structIdents(allTokens)
 	var tokens []lsp.Token
 	for i, t := range allTokens {
 		if t.GetTokenType() == antlr.TokenEOF {
@@ -123,6 +124,10 @@ func extractSemanticTokens(
 			continue
 		}
 		if isRoutingKey(allTokens, i) {
+			continue
+		}
+		if _, isField := structFields[i]; isField {
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeParameter)
 			continue
 		}
 		if _, argument := text.ArgumentCallee(allTokens, i); argument {
@@ -153,7 +158,7 @@ func extractSemanticTokens(
 }
 
 // classifyTokenIn returns the semantic type of token i of allTokens, or nil when it has
-// none. It passes the types of the tokens around i to classifyToken, which needs them
+// none. It passes the types of the tokens around i to classifyTokenAt, which needs them
 // for a qualified name such as control.set_authority.
 func classifyTokenIn(
 	ctx context.Context,
@@ -381,26 +386,15 @@ func classifyTokenAt(
 			prevTokenType == parser.ArcLexerFLOAT_LITERAL) {
 		return nil
 	}
-	// IDENTIFIER after DOT is the member part of a qualified name (e.g.,
-	// "set_authority" in "control.set_authority"). Color it by its symbol
-	// kind only when the qualifier resolves to an imported module that
-	// actually has this member. An unimported or unknown qualifier yields no
-	// token, so the highlight matches the analyzer's "undefined" view rather
-	// than implying a valid reference.
-	if antlrType == parser.ArcLexerIDENTIFIER && prevTokenType == parser.ArcLexerDOT {
+	// IDENTIFIER (or FOR, in "stable.for") after DOT is the member part of a
+	// qualified name (e.g., "set_authority" in "control.set_authority").
+	if prevTokenType == parser.ArcLexerDOT &&
+		(antlrType == parser.ArcLexerIDENTIFIER || antlrType == parser.ArcLexerFOR) {
 		if docIR.Symbols == nil || qualifier == "" {
 			return nil
 		}
-		scope := symbol.ScopeAt(docIR.Symbols, line1, col0)
-		mod, err := scope.Resolve(ctx, qualifier, symbol.WithoutUsageTracking)
-		if err != nil {
-			return nil
-		}
-		member, err := mod.Resolve(ctx, t.GetText(), symbol.WithoutUsageTracking)
-		if err != nil {
-			return nil
-		}
-		return mapSymbolKind(member.Kind)
+		name := parser.Name{Head: qualifier, Tail: t.GetText()}
+		return classifyMember(ctx, symbol.ScopeAt(docIR.Symbols, line1, col0), name)
 	}
 	// IDENTIFIER followed by DOT is a qualifier; if it names an imported
 	// module (directly or via alias), color it as a namespace so callers can
@@ -421,6 +415,31 @@ func classifyTokenAt(
 		)
 	}
 	return mapLexerTokenType(antlrType)
+}
+
+// classifyMember returns the semantic type of the tail of name in scope: a field of a
+// struct variable or a member of an imported module. An unimported or unknown head
+// yields nil, so the highlight matches the "undefined" view of the analyzer.
+func classifyMember(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	name parser.Name,
+) *uint32 {
+	if field := structMember(ctx, scope, name); field != nil {
+		if tokenType := classifyVarKind(field); tokenType != nil {
+			return tokenType
+		}
+		return mapSymbolKind(field.Kind)
+	}
+	mod, err := scope.Resolve(ctx, name.Head, symbol.WithoutUsageTracking)
+	if err != nil {
+		return nil
+	}
+	member, err := mod.Resolve(ctx, name.Tail, symbol.WithoutUsageTracking)
+	if err != nil {
+		return nil
+	}
+	return mapSymbolKind(member.Kind)
 }
 
 func classifyIdentifierAt(
@@ -474,6 +493,8 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 		tokenType = semanticTokenTypeStage
 	case symbol.KindBlock, symbol.KindLoop:
 		tokenType = semanticTokenTypeBlock
+	case symbol.KindStruct:
+		tokenType = SemanticTokenTypeType
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
 		tokenType = SemanticTokenTypeVariable
@@ -489,7 +510,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF,
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
-		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
+		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE, parser.ArcLexerSTRUCT,
 		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
@@ -547,7 +568,7 @@ func expandStringToken(
 		cfg:     cfg,
 		text:    lit,
 		bodyOff: prefixLen + fmtStrDelimLen,
-		at:      tokenPositions(t),
+		at:      textPositions(diagnostics.TokenStart(t), lit),
 	}
 	e.emit(0, prefixLen, SemanticTokenTypeFunction)
 	e.emit(prefixLen, e.bodyOff, SemanticTokenTypeString)
@@ -593,11 +614,6 @@ func fmtStrSegments(text string) (int, []literal.FmtStrSegment, bool) {
 		return prefixLen, nil, false
 	}
 	return prefixLen, segs, true
-}
-
-// tokenPositions returns the position of each byte of the text of t, and of its end.
-func tokenPositions(t antlr.Token) []protocol.Position {
-	return textPositions(diagnostics.TokenStart(t), t.GetText())
 }
 
 // plainStringTokens colors the prefix of t as a function and the rest as a string.

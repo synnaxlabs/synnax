@@ -44,9 +44,6 @@ type NoneAuth = versions.NoneAuth
 // UsernameAuth sends a user name and an optional password.
 type UsernameAuth = versions.UsernameAuth
 
-// Read binds a stream of a camera to a channel.
-type Read = versions.Read
-
 // StatusDetails identifies the camera and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -66,6 +63,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.

@@ -389,9 +389,7 @@ var _ = Describe("RetireIndexes", func() {
 					gone,
 				)
 			})).To(Succeed())
-			var got channel.Channel
-			Expect(svc.NewRetrieve().Where(channel.MatchKeys(kept.Key())).Entry(&got).
-				Exec(ctx, node.DB)).To(Succeed())
+			got := retrieveChannel(ctx, svc, node.DB, kept.Key())
 			Expect(got.Name).To(Equal(want))
 			Expect(retired(ctx)[index.Key()].Path).To(Equal(name))
 		},
@@ -468,9 +466,7 @@ var _ = Describe("RetireIndexes", func() {
 				return w.RetireIndexes(ctx, keys, kept, nil, nil, gone)
 			})).To(Succeed())
 			for i, key := range got {
-				var ch channel.Channel
-				Expect(svc.NewRetrieve().Where(channel.MatchKeys(key)).Entry(&ch).
-					Exec(ctx, node.DB)).To(Succeed())
+				ch := retrieveChannel(ctx, svc, node.DB, key)
 				Expect(ch.Name).To(Equal(want[i%2]))
 			}
 		},
@@ -498,9 +494,7 @@ var _ = Describe("RetireIndexes", func() {
 					ctx, nil, nil, nil, nil, map[channel.Key]string{index.Key(): name},
 				)
 			})).To(Succeed())
-			var got channel.Channel
-			Expect(svc.NewRetrieve().Where(channel.MatchKeys(index.Key())).Entry(&got).
-				Exec(ctx, node.DB)).To(Succeed())
+			got := retrieveChannel(ctx, svc, node.DB, index.Key())
 			Expect(got.Name).To(Equal(index.Name + "_3"))
 		},
 	)
@@ -682,9 +676,7 @@ var _ = Describe("RetireIndexes", func() {
 		It("Should copy the stamps that no channel uses to a channel beside the index",
 			func(ctx SpecContext) {
 				extra := keep(ctx, index.Key())
-				var stored channel.Channel
-				Expect(svc.NewRetrieve().Where(channel.MatchKeys(extra.Key())).
-					Entry(&stored).Exec(ctx, node.DB)).To(Succeed())
+				stored := retrieveChannel(ctx, svc, node.DB, extra.Key())
 				Expect(stored).To(Equal(extra))
 				Expect(stored).To(SatisfyAll(
 					HaveField("Name", "clock_extra"),

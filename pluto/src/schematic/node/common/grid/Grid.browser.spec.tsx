@@ -339,19 +339,18 @@ describe("Grid resize controls", () => {
   describe("control rendering", () => {
     it("should render each edge as a line-variant control at its position", () => {
       const { container } = render(<ResizableHost onResize={vi.fn()} />);
-      EDGES.forEach((edge) =>
-        expect(hasControl(container, edge, ResizeControlVariant.Line)).toBe(true),
-      );
+      for (const edge of EDGES)
+        expect(hasControl(container, edge, ResizeControlVariant.Line)).toBe(true);
     });
 
     it("should render each corner as a handle-variant control at its position", () => {
       const { container } = render(<ResizableHost onResize={vi.fn()} />);
-      CORNERS.forEach((corner) => {
+      for (const corner of CORNERS) {
         const [vertical, horizontal] = corner.split("-");
         expect(
           hasControl(container, vertical, horizontal, ResizeControlVariant.Handle),
         ).toBe(true);
-      });
+      }
     });
   });
 });

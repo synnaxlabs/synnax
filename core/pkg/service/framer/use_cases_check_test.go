@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -100,9 +101,7 @@ func (c *useCore) stored(
 
 func (c *useCore) create(ctx context.Context, ch channel.Channel) channel.Channel {
 	GinkgoHelper()
-	Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return c.cfg.Channel.NewWriter(tx).Create(ctx, &ch)
-	})).To(Succeed())
+	channeltestutil.Create(ctx, c.node.DB, c.cfg.Channel, &ch)
 	return ch
 }
 

@@ -27,7 +27,7 @@ import (
 )
 
 var _ = Describe("Password hashes", func() {
-	root := auth.Credentials{Username: "root", Password: "seldon"}
+	root := auth.Credentials{Username: "root", Password: "synnax-password"}
 	rootHash := func(ctx context.Context, l *service.Layer, n testutil.Node) string {
 		GinkgoHelper()
 		var ps []password.Password

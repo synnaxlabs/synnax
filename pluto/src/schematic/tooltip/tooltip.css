@@ -17,7 +17,7 @@
     column-gap: 2rem;
 }
 
-.pluto-schematic-tooltip .lyra-icon {
+.pluto-schematic-tooltip__list .lyra-icon {
     color: var(--pluto-gray-l9);
 }
 

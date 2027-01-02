@@ -389,7 +389,9 @@ class Symbol(ABC):
         picker = self._enumeration_picker()
         click_past(picker)
         click_past(
-            self.layout.dialog.get_by_role("option", name="New enumeration", exact=True)
+            self.layout.dialog.get_by_role(
+                "option", name="Create enumeration", exact=True
+            )
         )
         modal = self.page.locator(self.layout.MODAL_SELECTOR)
         modal.wait_for(state="visible", timeout=5000)

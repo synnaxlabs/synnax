@@ -187,18 +187,134 @@ describe("useStaticData", () => {
       expect(result.current.data).toEqual(["4", "1", "3", "5", "2"]);
     });
 
-    it("should maintain sorting when searching", () => {
-      const sortByName = compare.by((v: TestItem) => v.name);
-
+    it("should keep the sort between equal matches of a search", () => {
+      const sort = (a: TestItem, b: TestItem) => b.value - a.value;
       const { result } = renderHook(() =>
-        List.useStaticData<string, TestItem>({ data: mockData, sort: sortByName }),
+        List.useStaticData<string, TestItem>({ data: mockData, sort }),
       );
-
       act(() => {
         result.current.search("Ap");
       });
-
       expect(result.current.data).toEqual(["1", "5"]);
+      act(() => {
+        result.current.search("fruit");
+      });
+      expect(result.current.data).toEqual(["1", "5", "2"]);
+    });
+
+    it("should treat a search of only spaces as a search", () => {
+      const { result } = renderHook(() =>
+        List.useStaticData<string, TestItem>({ data: mockData }),
+      );
+      act(() => {
+        result.current.search(" ");
+      });
+      expect(result.current.data).toEqual([]);
+    });
+
+    it("should put the closest match of a search before the sort order", () => {
+      const data = [
+        { key: "calculated", name: "Create calculated channel" },
+        { key: "plain", name: "Create channel" },
+      ];
+      const sort = compare.by((v: (typeof data)[number]) => v.name);
+      const { result } = renderHook(() => List.useStaticData({ data, sort }));
+      expect(result.current.data).toEqual(["calculated", "plain"]);
+      act(() => {
+        result.current.search("Create channel");
+      });
+      expect(result.current.data).toEqual(["plain", "calculated"]);
+      act(() => {
+        result.current.search("");
+      });
+      expect(result.current.data).toEqual(["calculated", "plain"]);
+    });
+
+    describe("texts", () => {
+      interface Command {
+        key: string;
+        name: string;
+        aliases: string[];
+      }
+      const COMMANDS: Command[] = [
+        { key: "theme_dark", name: "Change theme", aliases: ["toggle", "exit"] },
+        { key: "labels", name: "Edit labels", aliases: ["tags"] },
+        { key: "toolbar", name: "Toggle channel toolbar", aliases: ["sidebar"] },
+      ];
+      const texts = ({ name, aliases }: Command): [string, ...string[]] => [
+        name,
+        ...aliases,
+      ];
+      const find = (term: string): string[] => {
+        const { result } = renderHook(() =>
+          List.useStaticData<string, Command>({ data: COMMANDS, texts }),
+        );
+        act(() => result.current.search(term));
+        return result.current.data;
+      };
+
+      it("should put a match on the name before a match on another text", () => {
+        expect(find("toggle")).toEqual(["toolbar", "theme_dark"]);
+      });
+
+      it("should put the start of a name before a match on another text", () => {
+        expect(find("t")).toEqual(["theme_dark", "toolbar", "labels"]);
+      });
+
+      it("should rank names as if the items had no other texts", () => {
+        const data: Command[] = [
+          { key: "align", name: "Align center", aliases: [] },
+          { key: "channel", name: "Create channel", aliases: ["new", "tag", "signal"] },
+          { key: "calculated", name: "Create calculated channel", aliases: ["new"] },
+        ];
+        const { result } = renderHook(() => {
+          const named = List.useStaticData<string, Command>({ data, texts });
+          const plain = List.useStaticData({
+            data: data.map(({ key, name }) => ({ key, name })),
+          });
+          return { named, plain };
+        });
+        for (const term of ["c", "ch", "create", "create channel"]) {
+          act(() => {
+            result.current.named.search(term);
+            result.current.plain.search(term);
+          });
+          expect(result.current.named.data).toEqual(result.current.plain.data);
+        }
+      });
+
+      it("should keep the order of the data between matches on another text", () => {
+        const data: Command[] = [
+          { key: "arc", name: "Create Arc", aliases: ["new", "sequence", "script"] },
+          { key: "log", name: "Create log", aliases: ["new"] },
+          { key: "table", name: "Create table", aliases: ["new", "grid"] },
+        ];
+        const { result } = renderHook(() =>
+          List.useStaticData<string, Command>({ data, texts }),
+        );
+        act(() => result.current.search("new"));
+        expect(result.current.data).toEqual(["arc", "log", "table"]);
+      });
+
+      it("should put an exact other text before a name with a typo", () => {
+        expect(find("exit")).toEqual(["theme_dark", "labels"]);
+      });
+
+      it("should put a name with a typo before another text with one", () => {
+        expect(find("toggles")).toEqual(["toolbar", "theme_dark"]);
+      });
+
+      it("should put a name first when no item matches the whole term", () => {
+        expect(find("exit toolbar")).toEqual(["toolbar", "labels", "theme_dark"]);
+      });
+
+      it("should match a term across the name and another text", () => {
+        expect(find("toggle theme")).toEqual(["theme_dark"]);
+      });
+
+      it("should not search a field that texts leaves out", () => {
+        expect(find("dark")).toEqual([]);
+      });
     });
 
     it("should combine filter and sort", () => {

@@ -20,7 +20,8 @@
    keeps insets from the node's edges. An item beside the body centers on the body above
    its foot. */
 .pluto-grid__item,
-.pluto-grid__rotate {
+.pluto-grid__rotate,
+.pluto-node-indicator--beside-body {
     --pluto-grid-center-x: calc(
         50% + (var(--pluto-grid-inset-left, 0px) - var(--pluto-grid-inset-right, 0px)) /
             2
@@ -38,7 +39,6 @@
 .pluto-grid__item {
     border: var(--pluto-border);
     border-color: transparent;
-    border-width: 1px;
     width: max-content;
     height: max-content;
     position: absolute;
@@ -54,7 +54,7 @@
 
     /* The padding and the border of a slot, which an item at the start or the end of a
        side reaches past to line up with the edge of the body. */
-    --frame: calc(0.5rem + 1px);
+    --frame: calc(0.5rem + var(--pluto-border-width));
 
     outline: none;
     padding: 0.5rem;
@@ -129,7 +129,7 @@
 
     /* The alignment of a label places it on a side that nobody laid out. On another,
        the side places it. */
-    &.pluto-grid__item--laid-out > .pluto-symbol__label {
+    &.pluto-grid__item--laid-out > .pluto-symbol__label-item {
         align-self: auto;
     }
 
@@ -157,9 +157,12 @@
     }
 
     /* A name that a person edits takes the caret and a selection, as any text. */
-    &[contenteditable="true"] {
-        cursor: text;
+    &:has(> [contenteditable="true"]) {
         outline: none;
+    }
+
+    & > [contenteditable="true"] {
+        cursor: text;
         -webkit-user-select: text;
         user-select: text;
     }
@@ -188,6 +191,18 @@
 
     & line {
         stroke: var(--pluto-primary-z);
+    }
+}
+
+/* Holds the name and its indicator, in the writing mode of the name. */
+.pluto-symbol__label-item {
+    position: relative;
+    pointer-events: none;
+    width: max-content;
+    height: max-content;
+
+    &.lyra--direction-y {
+        writing-mode: vertical-rl;
     }
 }
 

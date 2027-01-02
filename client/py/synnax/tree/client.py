@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -14,12 +14,13 @@ import zipfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from freighter import HTTPClient, RequestTooLarge, UnaryClient
+from freighter import Empty, HTTPClient, RequestTooLarge, UnaryClient
 from synnax import impact, project
 from synnax.exceptions import TooLargeError, ValidationError, _too_large
 from synnax.imex import ExportedFiles, UnnamedLink
 from synnax.impact import (
     TreeExportRequest,
+    TreeSchemaResponse,
     UnitApplyParams,
     UnitFindRequest,
     UnitFindResponse,
@@ -108,7 +109,7 @@ class Client:
         projects: project.Client,
     ) -> None:
         """
-        :param client: Finds the project of a unit.
+        :param client: Finds the project of a unit, and retrieves the schemas.
         :param files: Moves the files of a tree. The Core can need long for a large
             tree, so it must have no read timeout.
         :param projects: Retrieves projects by name.
@@ -170,6 +171,15 @@ class Client:
             for path in gone:
                 _delete(root, path)
         return Export(not_written=gone, unnamed=res.unnamed)
+
+    def schema(self) -> str:
+        """Returns the text of one JSON Schema for every JSON file of a tree, in the
+        form that :meth:`export` writes with this version of the Core. An editor can use
+        it to check a file as a person types.
+        """
+        return self._client.send(
+            "/impact/tree/schema", Empty(), TreeSchemaResponse
+        ).text
 
     def plan(
         self,

@@ -15,6 +15,7 @@ import { actions } from "@/actions";
 import { lineplot } from "@/lineplot";
 import { query } from "@/query";
 import type { ranger } from "@/ranger";
+import type { text } from "@/text";
 
 const PLOT = "11111111-2222-4333-8444-555555555555";
 
@@ -55,6 +56,8 @@ const fixed = (hex: string): NonNullable<lineplot.Line["color"]> => ({
 const createLine = (key: string, hex: string): lineplot.Line =>
   lineplot.lineZ.parse({ key, color: fixed(hex), yAxis: "y1", yChannel: 1 });
 
+const LARGE: text.Ref = { type: "fixed", size: 27, weight: 600 };
+
 const setName = (name: string): lineplot.Action =>
   lineplot.set({ path: ["name"], value: name });
 
@@ -91,10 +94,10 @@ describe("lineplot reducer", () => {
   });
 
   describe("setTitleVisible", () => {
-    it("should set title visibility, leaving level unchanged", () => {
+    it("should set title visibility, leaving the text style unchanged", () => {
       const out = apply(createEmpty(), lineplot.setTitleVisible({ visible: true }));
       expect(out.title.visible).toEqual(true);
-      expect(out.title.level).toEqual(createEmpty().title.level);
+      expect(out.title.textStyle).toEqual(createEmpty().title.textStyle);
     });
     it("should round-trip the previous visibility through its inverse", () => {
       const state = createEmpty();
@@ -104,17 +107,34 @@ describe("lineplot reducer", () => {
     });
   });
 
-  describe("setTitleLevel", () => {
-    it("should set title level, leaving visibility unchanged", () => {
-      const out = apply(createEmpty(), lineplot.setTitleLevel({ level: "h2" }));
-      expect(out.title.level).toEqual("h2");
+  describe("setTitleStyle", () => {
+    it("should set the text style, leaving visibility unchanged", () => {
+      const out = apply(createEmpty(), lineplot.setTitleStyle({ textStyle: LARGE }));
+      expect(out.title.textStyle).toEqual(LARGE);
       expect(out.title.visible).toEqual(createEmpty().title.visible);
     });
-    it("should round-trip the previous level through its inverse", () => {
-      const state = createEmpty({ title: { level: "h4", visible: false } });
-      expect(roundTrip(state, lineplot.setTitleLevel({ level: "h1" })).title).toEqual(
-        state.title,
+    it("should round-trip the previous text style through its inverse", () => {
+      const state = createEmpty();
+      expect(
+        roundTrip(state, lineplot.setTitleStyle({ textStyle: LARGE })).title,
+      ).toEqual(state.title);
+    });
+  });
+
+  describe("setTitleColor", () => {
+    it("should set the color", () => {
+      const out = apply(
+        createEmpty(),
+        lineplot.setTitleColor({ textColor: fixed("#ff0000") }),
       );
+      expect(out.title.textColor).toEqual(fixed("#ff0000"));
+    });
+    it("should round-trip a title with no color through its inverse", () => {
+      const state = createEmpty();
+      expect(
+        roundTrip(state, lineplot.setTitleColor({ textColor: fixed("#ff0000") })).title
+          .textColor,
+      ).toBeUndefined();
     });
   });
 
@@ -210,6 +230,14 @@ describe("lineplot reducer", () => {
       });
       const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 99 }));
       expect(out.channels.y1).toEqual([1]);
+    });
+    it("should drop each copy of a channel bound twice, as the Core does", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2, 2], y2: [], y3: [], y4: [] },
+      });
+      const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 2 }));
+      expect(out.channels.y1).toEqual([1]);
+      expect(out.lines.map((l) => l.yChannel)).toEqual([1]);
     });
     it("should round-trip through addChannel as its inverse", () => {
       const state = createEmpty({
@@ -425,9 +453,14 @@ describe("lineplot reducer", () => {
           lineplot.setAxisLabelDirection({ key: k, labelDirection: "y" }),
       ],
       [
-        "label level",
+        "label style",
         (k: lineplot.AxisKey) =>
-          lineplot.setAxisLabelLevel({ key: k, labelLevel: "h2" }),
+          lineplot.setAxisLabelStyle({ key: k, labelStyle: LARGE }),
+      ],
+      [
+        "label color",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisLabelColor({ key: k, labelColor: fixed("#ff0000") }),
       ],
       [
         "bounds",
@@ -439,9 +472,13 @@ describe("lineplot reducer", () => {
           }),
       ],
       [
+        "units",
+        (k: lineplot.AxisKey) => lineplot.setAxisUnits({ key: k, units: "bar" }),
+      ],
+      [
         "tick spacing",
         (k: lineplot.AxisKey) =>
-          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 9 }),
+          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 60 }),
       ],
     ])("should coalesce %s edits to one axis, and not across axes", (_, edit) => {
       const kind = (k: lineplot.AxisKey): string => lineplot.kindOf([edit(k)]);
@@ -892,9 +929,22 @@ describe("lineplot reducer", () => {
         expected: { labelDirection: "x" },
       },
       {
-        label: "setAxisLabelLevel",
-        action: lineplot.setAxisLabelLevel({ key: "y1", labelLevel: "h5" }),
-        expected: { labelLevel: "h5" },
+        label: "setAxisLabelStyle",
+        action: lineplot.setAxisLabelStyle({ key: "y1", labelStyle: LARGE }),
+        expected: { labelStyle: LARGE },
+      },
+      {
+        label: "setAxisLabelColor",
+        action: lineplot.setAxisLabelColor({
+          key: "y1",
+          labelColor: fixed("#ff0000"),
+        }),
+        expected: { labelColor: fixed("#ff0000") },
+      },
+      {
+        label: "setAxisUnits",
+        action: lineplot.setAxisUnits({ key: "y1", units: "bar" }),
+        expected: { units: "bar" },
       },
       {
         label: "setAxisTickSpacing",

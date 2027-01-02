@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type certificate, TimeSpan, TimeStamp } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -22,11 +22,11 @@ await vi.hoisted(async () => {
 });
 
 import { Command } from "@/platform/command";
-import { createRunningRack } from "@/platform/device/testutil";
 import { FileBrowser } from "@/platform/file-browser";
 import {
   createFileRack,
   createListing,
+  type Entry,
   serveListings,
 } from "@/platform/file-browser/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
@@ -194,7 +194,7 @@ describe("FileBrowser.useModal", () => {
       await findEntry("secrets");
       fireEvent.click(findButton("Cancel"));
       await expect(result()).resolves.toBeNull();
-      const extra: FileBrowser.Entry = {
+      const extra: Entry = {
         name: "extra",
         path: "/extra",
         kind: "directory",
@@ -693,7 +693,7 @@ describe("FileBrowser.useModal", () => {
     });
 
     it("should open a typed Windows file in another case", async () => {
-      const file = (name: string): FileBrowser.Entry => ({
+      const file = (name: string): Entry => ({
         name,
         path: `C:\\certs\\${name}`,
         kind: "file",
@@ -714,7 +714,7 @@ describe("FileBrowser.useModal", () => {
       const listings = [...LISTINGS];
       await openBrowser(listings);
       await openEtc();
-      const added: FileBrowser.Entry = {
+      const added: Entry = {
         name: "new.crt",
         path: "/etc/new.crt",
         kind: "file",
@@ -1065,7 +1065,7 @@ describe("FileBrowser.useModal", () => {
       "should sort by %s, with ties in the order of their names",
       async (heading) => {
         const start = TimeStamp.now();
-        const file = (name: string, value: number): FileBrowser.Entry => ({
+        const file = (name: string, value: number): Entry => ({
           name,
           path: `/${name}`,
           kind: "file",
@@ -1147,7 +1147,7 @@ describe("FileBrowser.useModal", () => {
     it("should round a size up to the next unit", async () => {
       await openBrowser([TOP, FILES]);
       await openFolder("/");
-      expect(treatment(await screen.findByText("1.0 MB"))).toBe("numeric");
+      expect(treatment(await screen.findByText("1 MB"))).toBe("numeric");
     });
 
     it("should count the entries of a folder", async () => {
@@ -1174,7 +1174,7 @@ describe("FileBrowser.useModal", () => {
     it("should list a folder that failed again on Try again", async () => {
       const listings = [TOP, ROOT];
       await openBrowser(listings, "/etc/client.crt");
-      await screen.findByText("/etc does not exist.");
+      await screen.findByText("The folder /etc does not exist.");
       expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
       listings.push(ETC);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -1183,14 +1183,15 @@ describe("FileBrowser.useModal", () => {
 
     it("should show code in the description of a failed folder as code", async () => {
       await openBrowser([TOP, ROOT], "/etc/client.crt", (p) => `Check \`${p}\`.`);
-      const code = await screen.findByText("/etc", { selector: "code" });
+      const code = await screen.findByRole("code");
+      expect(code.textContent).toBe("/etc");
       expect(code.parentElement?.textContent).toBe("Check /etc.");
     });
 
     it("should list the places that failed again on Try again", async () => {
       const listings = [ROOT];
       await openBrowser(listings, "/etc/client.crt");
-      await screen.findByText("/etc does not exist.");
+      await screen.findByText("The folder /etc does not exist.");
       listings.push(TOP, ETC);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByText("Secrets folder")).toBeDefined();
@@ -1210,7 +1211,7 @@ describe("FileBrowser.useModal", () => {
       await openBrowser(LISTINGS);
       await openEtc();
       await openFolder("ssl");
-      await screen.findByText("/etc/ssl does not exist.");
+      await screen.findByText("The folder /etc/ssl does not exist.");
       expect(screen.getByText("Failed to list files")).toBeDefined();
       expect(screen.queryByRole("listbox", { name: "Files" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Go back" }));

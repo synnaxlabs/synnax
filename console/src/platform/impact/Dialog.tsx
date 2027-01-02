@@ -12,11 +12,14 @@ import "@/platform/impact/Dialog.css";
 import {
   AccessDeniedError,
   channel,
+  CrossedLinkError,
+  GlobalLinkError,
   group,
   impact,
   isConnectionError,
   PathError,
   PlanChangedError,
+  project,
   resource,
   type Synnax as Client,
   TooLargeError,
@@ -67,13 +70,6 @@ export interface DialogParams {
   names: string[];
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
   to?: string;
-  /**
-   * beforeApply runs right before the change applies, such as the save of a form's
-   * other edits: once the user confirms, or at once for a first plan that touches
-   * nothing. When it resolves false, the change does not apply and the dialog closes as
-   * on Cancel.
-   */
-  beforeApply?: () => Promise<boolean>;
   /**
    * onRefused runs when a plan or the apply fails, with its error. When it returns
    * true, the caller shows the error, such as at the field that holds a refused name,
@@ -157,7 +153,10 @@ interface ChangeSpec {
   verb: string;
   /** destructive is true when the apply button warns. */
   destructive: boolean;
-  /** message is the title. to is the new name of a rename, or the group of a move. */
+  /**
+   * message is the title. to is the new name of a rename, or the group, the project, or
+   * Global of a move.
+   */
   message: (names: string[], to?: string) => string;
   /**
    * description says what the change does. empty is true for a plan with no entry, and
@@ -214,7 +213,7 @@ const CHANGES_BELOW = "The records below change to match.";
 
 const destinationOf = (to: string | undefined, plural: boolean): string => {
   if (to != null) return `to ${to}`;
-  return plural ? "out of their groups" : "out of its group";
+  return plural ? "out of their folders" : "out of its folder";
 };
 
 interface PathSubject {
@@ -282,6 +281,11 @@ const renameDescription = (change: Change): string =>
     ? `Renames the channel, and changes its data type to ${change.dataType.toString()}.`
     : "Renames the channel.";
 
+const tierDescription = (change: Change): string =>
+  change.type === "move_to_tier" && change.project != null
+    ? "Only the records of a project can use its channels."
+    : "Every project can use global channels.";
+
 /** Says what an import does with the time channels whose replacements it lists. */
 const replacedNote = (one: boolean): string =>
   one
@@ -339,17 +343,17 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   delete_groups: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Delete",
+    breadcrumb: "Folder.Delete",
     noun: "delete",
     verb: "Delete",
     destructive: true,
-    message: (names) => nameOrCount(names, "Delete group", "Delete", "groups"),
+    message: (names) => nameOrCount(names, "Delete folder", "Delete", "folders"),
     description: (names) =>
-      `${names.length === 1 ? "Deletes the group." : "Deletes the groups."} ${PERMANENT}`,
+      `${names.length === 1 ? "Deletes the folder." : "Deletes the folders."} ${PERMANENT}`,
     failure: (names) =>
-      names.length === 1 ? "Failed to delete group" : "Failed to delete groups",
+      names.length === 1 ? "Failed to delete folder" : "Failed to delete folders",
     denied: (names) =>
-      nameOrCount(names, "Cannot delete group", "Cannot delete", "groups"),
+      nameOrCount(names, "Cannot delete folder", "Cannot delete", "folders"),
     groups: (_, countOf) => {
       const one = countOf("delete") === 1;
       return [
@@ -365,21 +369,22 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   ungroup_groups: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Ungroup",
-    noun: "ungroup",
-    verb: "Ungroup",
+    breadcrumb: "Folder.Delete",
+    noun: "delete",
+    verb: "Delete",
     destructive: false,
-    message: (names) => nameOrCount(names, "Ungroup", "Ungroup", "groups"),
+    message: (names) => nameOrCount(names, "Delete folder", "Delete", "folders"),
     description: (names, _, changes) =>
       pathDescription(
         names.length === 1
-          ? "Moves what the group holds to its parent, then deletes the group."
-          : "Moves what the groups hold to their parents, then deletes the groups.",
+          ? "Moves what the folder holds to its parent, then deletes the folder."
+          : "Moves what the folders hold to their parents, then deletes the folders.",
         changes,
       ),
     failure: (names) =>
-      names.length === 1 ? "Failed to ungroup group" : "Failed to ungroup groups",
-    denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
+      names.length === 1 ? "Failed to delete folder" : "Failed to delete folders",
+    denied: (names) =>
+      nameOrCount(names, "Cannot delete folder", "Cannot delete", "folders"),
     groups: (_, countOf) => {
       const oneDrop = countOf("drop") === 1;
       const oneRetarget = countOf("retarget") === 1;
@@ -392,8 +397,8 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
             ? "Older deleted channel that cannot move"
             : "Older deleted channels that cannot move",
           note: oneDrop
-            ? `The parent already holds its name, so the ungroup deletes it. ${NO_RECONNECT_ONE}`
-            : `The parent already holds each name, so the ungroup deletes them. ${NO_RECONNECT}`,
+            ? `The parent already holds its name, so the move deletes it. ${NO_RECONNECT_ONE}`
+            : `The parent already holds each name, so the move deletes them. ${NO_RECONNECT}`,
         },
         {
           effect: "retarget",
@@ -471,18 +476,18 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   rename_group: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Rename",
+    breadcrumb: "Folder.Rename",
     noun: "rename",
     verb: "Rename",
     destructive: false,
-    message: (names, to) => `Rename group ${names[0]} to ${to}`,
+    message: (names, to) => `Rename folder ${names[0]} to ${to}`,
     description: (_, __, changes) =>
       pathDescription(
-        "Renames the group, which changes the path of each channel in it.",
+        "Renames the folder, which changes the path of each channel in it.",
         changes,
       ),
-    failure: () => "Failed to rename group",
-    denied: (names) => `Cannot rename group ${names[0]}`,
+    failure: () => "Failed to rename folder",
+    denied: (names) => `Cannot rename folder ${names[0]}`,
     groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
     kept: (count) => keptOf(count, true),
     applyEmpty: true,
@@ -490,22 +495,40 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   },
   move_groups: {
     icon: GROUP_ICON,
-    breadcrumb: "Group.Move",
+    breadcrumb: "Folder.Move",
     noun: "move",
     verb: "Move",
     destructive: false,
     message: (names, to) =>
-      `${nameOrCount(names, "Move group", "Move", "groups")} ${destinationOf(to, names.length > 1)}`,
+      `${nameOrCount(names, "Move folder", "Move", "folders")} ${destinationOf(to, names.length > 1)}`,
     description: (names, _, changes) =>
       pathDescription(
         names.length === 1
-          ? "Moves the group, which changes the path of each channel in it."
-          : "Moves the groups, which changes the path of each channel in them.",
+          ? "Moves the folder, which changes the path of each channel in it."
+          : "Moves the folders, which changes the path of each channel in them.",
         changes,
       ),
     failure: (names) =>
-      names.length === 1 ? "Failed to move group" : "Failed to move groups",
-    denied: (names) => nameOrCount(names, "Cannot move group", "Cannot move", "groups"),
+      names.length === 1 ? "Failed to move folder" : "Failed to move folders",
+    denied: (names) =>
+      nameOrCount(names, "Cannot move folder", "Cannot move", "folders"),
+    groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
+    kept: (count) => keptOf(count, true),
+    applyEmpty: true,
+    toggle: RECONNECT,
+  },
+  move_to_tier: {
+    icon: <Icon.Channel />,
+    breadcrumb: "Channel.Move",
+    noun: "move",
+    verb: "Move",
+    destructive: false,
+    message: (names, to) => `${nameOrCount(names, "Move", "Move", "records")} to ${to}`,
+    description: (_, __, changes, change) =>
+      pathDescription(tierDescription(change), changes),
+    failure: (names) =>
+      nameOrCount(names, "Failed to move", "Failed to move", "records"),
+    denied: (names) => nameOrCount(names, "Cannot move", "Cannot move", "records"),
     groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
     kept: (count) => keptOf(count, true),
     applyEmpty: true,
@@ -592,7 +615,7 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
 const toOf = (change: Change, to: string | undefined): string | undefined =>
   "name" in change ? change.name : to;
 
-/** The names that the title gives the records of a change and the group of a move. */
+/** The names that the title gives the records of a change and where a move goes. */
 interface Heading {
   names: string[];
   to?: string;
@@ -614,18 +637,16 @@ const subjectsOf = (change: Change): resource.ID[] => {
       return change.groups.map((key) => group.resourceID(key));
     case "move_channels":
       return change.channels.map((key) => channel.resourceID(key));
+    case "move_to_tier":
+      return [
+        ...change.groups.map((key) => group.resourceID(key)),
+        ...change.channels.map((key) => channel.resourceID(key)),
+      ];
     case "rename_channel":
       return [channel.resourceID(change.channel)];
     case "rename_group":
       return [group.resourceID(change.group)];
   }
-};
-
-/** Returns the group that change moves its records into, when it is a move into one. */
-const intoOf = (change: Change): group.Key | undefined => {
-  if (change.type === "move_channels") return change.group;
-  if (change.type === "move_groups") return change.parent;
-  return undefined;
 };
 
 // The reads below skip the client cache for channels and groups, since the change
@@ -687,6 +708,24 @@ const retrievePath = async (
 };
 
 /**
+ * Returns the path of the group, or the name of the project, that change moves its
+ * records into, as the Core holds it now. Any other change returns undefined.
+ */
+const retrieveInto = async (
+  client: Client,
+  change: Change,
+): Promise<string | undefined> => {
+  let into: group.Key | undefined;
+  if (change.type === "move_channels") into = change.group;
+  else if (change.type === "move_groups") into = change.parent;
+  else if (change.type === "move_to_tier" && change.project != null) {
+    const id = project.resourceID(change.project);
+    return (await retrieveNames(client, [id])).get(resource.idToString(id));
+  }
+  return into == null ? undefined : await retrievePath(client, into);
+};
+
+/**
  * Returns the names of the records of change as the Core holds them now, and the path
  * of the group that a move goes to. A record or a path that the Core no longer finds
  * keeps its text from opened, the heading that the dialog opened with. An import keeps
@@ -698,11 +737,10 @@ const retrieveHeading = async (
   opened: Heading,
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
-  const into = intoOf(change);
-  if (ids.length === 0 && into == null) return opened;
+  if (ids.length === 0) return opened;
   const [names, to] = await Promise.all([
     retrieveNames(client, ids),
-    into == null ? undefined : retrievePath(client, into),
+    retrieveInto(client, change),
   ]);
   return {
     names: ids.map((id, i) => names.get(resource.idToString(id)) ?? opened.names[i]),
@@ -764,19 +802,9 @@ const picksOf = (picks: Picks): impact.Pick[] =>
 const blockedOf = (count: number, { noun }: ChangeSpec): string =>
   count === 1 ? `1 record blocks the ${noun}` : `${count} records block the ${noun}`;
 
-/**
- * Returns what to do about count blockers, of which the dialog can clear pickable. The
- * user removes the channel from each other one.
- */
-const blockedNextOf = (count: number, pickable: number, plural: boolean): string => {
-  const channel = plural ? "channels" : "channel";
-  if (pickable === 0)
-    return count === 1
-      ? `Remove the ${channel} from it, or cancel.`
-      : `Remove the ${channel} from each one, or cancel.`;
+/** Returns what to do about count blockers. Each is a task, which the user can pick. */
+const blockedNextOf = (count: number): string => {
   const pick = `Select "${CHOICE_NAMES.drop}" or "${CHOICE_NAMES.delete}"`;
-  if (pickable < count)
-    return `${pick} where it shows, remove the ${channel} from the rest, or cancel.`;
   return count === 1 ? `${pick}, or cancel.` : `${pick} on each one, or cancel.`;
 };
 
@@ -850,7 +878,7 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
     // The text of any other path keeps it, since it can point into an imported file.
     const path = err.path.join(".");
     const { message } = err.error;
-    if (/^\d+$/.test(path)) return strings.capitalize(message);
+    if (/^\d+$/.test(path)) return strings.startSentence(message);
     if (/^(\d+\.)?name$/.test(path)) return Flux.refusalText("name", message);
   }
   const { description } = Status.fromException(err, "");
@@ -944,6 +972,23 @@ const ENTRY_ORDER = compare.chain<ResolvedEntry>(
   compare.by((r) => r.key),
 );
 
+/** Returns the rule that a write breaks when it leaves a link between projects. */
+const brokenRule = (err: unknown): string | null => {
+  const cause = PathError.matchExact(err) ? err.error : err;
+  if (GlobalLinkError.matches(cause))
+    return "A global record can use only global records.";
+  if (CrossedLinkError.matches(cause))
+    return "A project cannot use another project's records.";
+  return null;
+};
+
+/** Says that an apply of the records with names failed. */
+const failureOf = (err: unknown, names: string[], spec: ChangeSpec): string => {
+  if (AccessDeniedError.matches(err)) return spec.denied(names);
+  if (unanswered(err)) return "No answer from the Core";
+  return brokenRule(err) ?? spec.failure(names);
+};
+
 interface FooterStatus {
   variant: "error" | "loading";
   message: string;
@@ -987,7 +1032,7 @@ const noteTextOf = (note: impact.Note, noun: string): string => {
       );
     case "bare_rebind":
       return (
-        "The text names a channel without its group, so its next compile can bind " +
+        "The text names a channel without its folder, so its next compile can bind " +
         "another channel with that name."
       );
     case "unparsed":
@@ -1332,7 +1377,6 @@ const Group = ({
   const pickCount = checkable.length;
   const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
   const scrolls = entries.length > DISPLAY_ITEMS;
-  const scrollsClass = scrolls && CSS.M("scrolls");
   const choices = pickable && entries.some((e) => isPickable(e.entry));
   const toggled = entries.filter((e) => toggles(toggle, e.entry));
   const checkedCount =
@@ -1356,7 +1400,12 @@ const Group = ({
       className={CSS.cls(CSS.BE("impact", "group"), choices && CSS.M("choices"))}
       aria-label={title}
     >
-      <Header.Group size="large" open={open} onOpenChange={setOpen}>
+      <Header.Group
+        size="large"
+        open={open}
+        onOpenChange={setOpen}
+        className={CSS.BE("impact", "heading")}
+      >
         {title}
         <Text.Text level="tiny" color={9}>
           {entries.length}
@@ -1368,7 +1417,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label="Delete all too"
@@ -1390,7 +1439,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label={`${toggle.label} all`}
@@ -1611,7 +1660,6 @@ const Dialog = ({
   change,
   names,
   to,
-  beforeApply,
   onRefused,
   close,
 }: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
@@ -1663,23 +1711,12 @@ const Dialog = ({
   }, [done, unseenSlow, listing, close]);
   // The modal stays pending until the first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size, and a change that
-  // touches nothing draws no modal at all. Lyra places a modal by its size, so it shows
-  // two frames later, once that place settles. Once shown, it stays shown, also while a
+  // touches nothing draws no modal at all. Once shown, it stays shown, also while a
   // retry plans again.
   const ready = (view != null && !unseen) || planError != null || listing || unseenSlow;
-  const [painted, setPainted] = useState(false);
-  useEffect(() => {
-    if (!ready || painted) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setPainted(true));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [ready, painted]);
-  const drawn = Modals.usePending(!painted);
+  const [opened, setOpened] = useState(false);
+  if (ready && !opened) setOpened(true);
+  const drawn = Modals.usePending(!opened);
   const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
   // After the Core refused a stale plan, the text names the records as they are now.
@@ -1698,11 +1735,7 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: blockedOf(blockers.length, spec),
-        description: blockedNextOf(
-          blockers.length,
-          blockers.filter(isPickable).length,
-          plural,
-        ),
+        description: blockedNextOf(blockers.length),
       });
       return;
     }
@@ -1715,22 +1748,15 @@ const Dialog = ({
     setFooter(null);
     let applied: impact.Plan | null = null;
     let failure: unknown = null;
-    let prepared = true;
     try {
-      if (beforeApply != null) prepared = await beforeApply();
-      if (prepared)
-        applied = await client.impact.apply(change, {
-          token: v.plan.token,
-          picks: picksOf(picks),
-        });
+      applied = await client.impact.apply(change, {
+        token: v.plan.token,
+        picks: picksOf(picks),
+      });
     } catch (e) {
       failure = e;
     }
     setApplying(false);
-    if (!prepared) {
-      close();
-      return;
-    }
     if (applied != null) {
       for (const e of v.plan.entries)
         if (e.record.type === "task" && picks[recordKey(e)] === "drop")
@@ -1752,11 +1778,7 @@ const Dialog = ({
     if (!(failure instanceof PlanChangedError)) {
       setFooter({
         variant: "error",
-        message: AccessDeniedError.matches(failure)
-          ? spec.denied(named)
-          : unanswered(failure)
-            ? "No answer from the Core"
-            : spec.failure(named),
+        message: failureOf(failure, named, spec),
         description: reasonOf(failure, "apply", spec),
       });
       return;
@@ -1995,7 +2017,6 @@ const Dialog = ({
  * Opens a dialog that plans a change, shows every record that it touches, takes the
  * user's picks, and applies it. A change other than a channel delete applies with no
  * dialog when its first plan touches nothing. Resolves the applied plan once the change
- * applies, or null when the user cancels it, beforeApply resolves false, or onRefused
- * takes the error.
+ * applies, or null when the user cancels it or onRefused takes the error.
  */
 export const useDialog = Modals.createPrompt<impact.Plan, DialogParams>(Dialog);

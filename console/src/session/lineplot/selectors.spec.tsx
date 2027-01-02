@@ -23,7 +23,7 @@ const ZERO = LinePlot.ZERO_STATE;
 const customState: LinePlot.State = {
   ...ZERO,
   control: { ...ZERO.control, hold: true, enableTooltip: false, clickMode: "measure" },
-  toolbar: { ...ZERO.toolbar, activeTab: "annotations" },
+  toolbar: { ...ZERO.toolbar, activeTab: "rules" },
   mode: "pan",
   measure: { ...ZERO.measure, mode: "two" },
   annotations: { ...ZERO.annotations, visible: false },
@@ -74,7 +74,7 @@ describe("lineplot selector hooks", () => {
     const { result } = renderHook(() => LinePlot.useSelectActiveToolbarTab(), {
       wrapper: wrapperFor(createCustomStore(), KEY),
     });
-    expect(result.current).toBe("annotations");
+    expect(result.current).toBe("rules");
   });
 
   it("should read the control state", () => {
@@ -155,7 +155,7 @@ describe("lineplot selector stability under dispatch", () => {
       ({ key }: { key: string }) => LinePlot.useSelectActiveToolbarTab({ key }),
       { wrapper: wrapperFor(store, KEY), initialProps: { key: KEY } },
     );
-    expect(result.current).toBe("annotations");
+    expect(result.current).toBe("rules");
     rerender({ key: "plot-2" });
     expect(result.current).toBe("axes");
   });

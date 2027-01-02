@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { type color, lineplot, type text } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
-import { LinePlot } from "@synnaxlabs/pluto";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { LinePlot, Text } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -20,13 +21,23 @@ export const Properties = (): ReactElement => {
   const title = LinePlot.useTitle();
   const legend = LinePlot.useLegend();
   const name = LinePlot.useName();
+  const textColor = Theming.use().colors.text;
   const dispatch = LinePlot.useSingleDispatch();
   const { update: rename } = LinePlot.useRename({});
 
-  const handleTitleRename = (name: string): void => rename({ key, name });
+  const handleTitleRename = (name: string): void => rename({ key, name: name.trim() });
 
   const handleTitleVisibilityChange = (visible: boolean): void =>
     dispatch(lineplot.setTitleVisible({ visible }));
+
+  const handleTitleStyleChange = (textStyle: text.Ref, color?: color.Ref): void =>
+    dispatch([
+      lineplot.setTitleStyle({ textStyle }),
+      ...(color == null ? [] : [lineplot.setTitleColor({ textColor: color })]),
+    ]);
+
+  const handleTitleColorChange = (textColor?: color.Ref): void =>
+    dispatch(lineplot.setTitleColor({ textColor }));
 
   const handleLegendVisibilityChange = (visible: boolean): void =>
     dispatch(lineplot.setLegendHidden({ hidden: !visible }));
@@ -42,6 +53,14 @@ export const Properties = (): ReactElement => {
           onlyChangeOnBlur
         />
       </Input.Item>
+      <Text.LookFields
+        name="Title"
+        value={title.textStyle}
+        color={title.textColor}
+        fallback={textColor}
+        onChange={handleTitleStyleChange}
+        onColorChange={handleTitleColorChange}
+      />
       <Input.Item label="Show title">
         <Input.Switch value={title.visible} onChange={handleTitleVisibilityChange} />
       </Input.Item>

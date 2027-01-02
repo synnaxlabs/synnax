@@ -125,11 +125,41 @@ func (s *BaseArcParserListener) EnterInput(ctx *InputContext) {}
 // ExitInput is called when production input is exited.
 func (s *BaseArcParserListener) ExitInput(ctx *InputContext) {}
 
+// EnterStructType is called when production structType is entered.
+func (s *BaseArcParserListener) EnterStructType(ctx *StructTypeContext) {}
+
+// ExitStructType is called when production structType is exited.
+func (s *BaseArcParserListener) ExitStructType(ctx *StructTypeContext) {}
+
 // EnterBodyType is called when production bodyType is entered.
 func (s *BaseArcParserListener) EnterBodyType(ctx *BodyTypeContext) {}
 
 // ExitBodyType is called when production bodyType is exited.
 func (s *BaseArcParserListener) ExitBodyType(ctx *BodyTypeContext) {}
+
+// EnterStructDeclaration is called when production structDeclaration is entered.
+func (s *BaseArcParserListener) EnterStructDeclaration(ctx *StructDeclarationContext) {}
+
+// ExitStructDeclaration is called when production structDeclaration is exited.
+func (s *BaseArcParserListener) ExitStructDeclaration(ctx *StructDeclarationContext) {}
+
+// EnterStructField is called when production structField is entered.
+func (s *BaseArcParserListener) EnterStructField(ctx *StructFieldContext) {}
+
+// ExitStructField is called when production structField is exited.
+func (s *BaseArcParserListener) ExitStructField(ctx *StructFieldContext) {}
+
+// EnterStructValue is called when production structValue is entered.
+func (s *BaseArcParserListener) EnterStructValue(ctx *StructValueContext) {}
+
+// ExitStructValue is called when production structValue is exited.
+func (s *BaseArcParserListener) ExitStructValue(ctx *StructValueContext) {}
+
+// EnterStructFieldValue is called when production structFieldValue is entered.
+func (s *BaseArcParserListener) EnterStructFieldValue(ctx *StructFieldValueContext) {}
+
+// ExitStructFieldValue is called when production structFieldValue is exited.
+func (s *BaseArcParserListener) ExitStructFieldValue(ctx *StructFieldValueContext) {}
 
 // EnterSequenceDeclaration is called when production sequenceDeclaration is entered.
 func (s *BaseArcParserListener) EnterSequenceDeclaration(ctx *SequenceDeclarationContext) {}

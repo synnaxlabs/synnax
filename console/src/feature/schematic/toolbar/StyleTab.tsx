@@ -11,7 +11,7 @@ import type { color, schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Color, Schematic } from "@synnaxlabs/pluto";
+import { Color, Schematic, Text } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
@@ -24,7 +24,6 @@ type Config = Schematic.ElementConfig;
 const SECONDARY_COLORS: Array<[Schematic.MainColorField, string]> = [
   ["strokeColor", "Stroke"],
   ["fillColor", "Fill"],
-  ["textColor", "Text"],
 ];
 
 const filter = (
@@ -96,10 +95,11 @@ export const hasStyle = (
   outerContainerOf(configs, parentOf) != null;
 
 /**
- * The wall of a container, the valve parts, the colors, the symbol size, the pipe ends,
- * and the line style of several elements. The wall shows when one container of the
- * selection holds the others. One Color field sets the main color of each element.
- * Stroke, Fill, and Text show for the elements where they are not the main color.
+ * The wall of a container, the valve parts, the colors, the text, the symbol size, the
+ * pipe ends, and the line style of several elements. The wall shows when one container
+ * of the selection holds the others. One Color field sets the main color of each
+ * element. Stroke, Fill, and the color of the text show for the elements where they are
+ * not the main color.
  */
 export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const theme = Theming.use();
@@ -115,10 +115,17 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       onChange,
     });
   const selection = over(() => true);
-  const fallbackOf = (field: Schematic.MainColorField, config: Config) =>
-    field === "color"
-      ? Schematic.Node.Form.defaultFallback(theme)
-      : Schematic.colorFallback(field, config.variant, theme, seriesColors);
+  const resolveText = Text.useResolve();
+  const fallbackOf = (field: Schematic.MainColorField, config: Config) => {
+    if (field === "color") return Schematic.Node.Form.defaultFallback(theme);
+    const styleColor =
+      field === "textColor" && "textStyle" in config
+        ? resolveText(config.textStyle).color
+        : undefined;
+    return (
+      styleColor ?? Schematic.colorFallback(field, config.variant, theme, seriesColors)
+    );
+  };
 
   const mainColors = Schematic.MAIN_COLOR_FIELDS.map((field) => ({
     field,
@@ -128,9 +135,8 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   // One pick writes the main color of each element, as one edit.
   const handleMainColor = (value?: color.Ref): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    mainColors.forEach(({ field, of }) =>
-      of((u) => updates.push(...u)).setColor(field, value),
-    );
+    for (const { field, of } of mainColors)
+      of((u) => updates.push(...u)).setColor(field, value);
     handleChange(updates);
   };
   // Kinds differ in their Auto color, so elements all on Auto share one fallback and
@@ -170,6 +176,28 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       })),
     );
   };
+  const texted = MultiEdit.textedOf(configs);
+  // The main Color field sets the text color where it is the main color.
+  const textColored = texted.filter(
+    ({ config }) => Category.mainColorOf(config) !== "textColor",
+  );
+  const textFieldProps = (
+    items: MultiEdit.Texted<Config>[],
+  ): MultiEdit.TextFieldsProps => ({
+    values: items.map(({ config }) => ({
+      ...config,
+      fallback: Schematic.colorFallback(
+        "textColor",
+        config.variant,
+        theme,
+        seriesColors,
+      ),
+    })),
+    onChange: (edit) =>
+      handleChange(
+        items.map(({ key, config }) => ({ key, base: config, next: edit(config) })),
+      ),
+  });
   const lines = linesOf(configs);
   const valves = gridValvesOf(configs);
   const changeSymbol = Schematic.useChangeSymbol();
@@ -237,6 +265,17 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           ))}
           <MultiEdit.SelectionColors refs={refs} onChange={selection.setColors} />
         </MultiEdit.ColorsSection>
+      )}
+      {texted.length > 0 && (
+        <Form.Section
+          title="Text"
+          actions={<MultiEdit.Reach count={texted.length} total={total} />}
+        >
+          <MultiEdit.TextStyleField {...textFieldProps(texted)} />
+          {textColored.length > 0 && (
+            <MultiEdit.TextColorField {...textFieldProps(textColored)} />
+          )}
+        </Form.Section>
       )}
       {scalable.length > 0 && (
         <Form.Section

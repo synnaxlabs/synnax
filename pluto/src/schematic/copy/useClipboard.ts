@@ -7,17 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  color,
-  DisconnectedError,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { type reference, schematic } from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
-import { type record, strings, xy } from "@synnaxlabs/x";
+import { strings, xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, RefObject } from "react";
+import * as z from "zod";
 
+import { Clipboard } from "@/clipboard";
 import {
   containerOf,
   type Items,
@@ -26,16 +23,14 @@ import {
   take,
 } from "@/schematic/copy/items";
 import { Group } from "@/schematic/group";
-import { useEdit, useRead, useSingleDispatch } from "@/schematic/queries";
+import { useEdit, useInsert, useRead } from "@/schematic/queries";
 import { Synnax } from "@/synnax";
 import type { Diagram } from "@/vis/diagram";
 
-// The "web " prefix is required: Chrome silently drops custom MIME types from
-// the clipboard without it.
-const MIME = "web application/synnax-schematic+json";
+const MIME = `${Clipboard.MIME_PREFIX}schematic+json`;
 const VERSION = 2;
 
-interface Payload extends Items {
+interface Payload extends Items, Partial<reference.Carried> {
   version: number;
   /** anchor is the mean position of the nodes, which a paste puts at the cursor. */
   anchor: xy.XY;
@@ -43,12 +38,18 @@ interface Payload extends Items {
   configs: Record<string, never>;
 }
 
-const createPayload = (items: Items): Payload => {
+const itemsZ: z.ZodType<Items> = z.object({
+  nodes: schematic.nodeZ.array(),
+  edges: schematic.edgeZ.array(),
+});
+
+const createPayload = (items: Items, carried: reference.Carried): Payload => {
   const { nodes } = items;
   const sum = nodes.reduce((at, n) => xy.translate(at, n.position), xy.ZERO);
   return {
     version: VERSION,
     ...items,
+    ...carried,
     configs: {},
     anchor: xy.scale(sum, 1 / Math.max(nodes.length, 1)),
   };
@@ -62,49 +63,6 @@ const parsePayload = (raw: string): Payload | null => {
   } catch {
     return null;
   }
-};
-
-const namedKey = (value: unknown): color.Key | null => {
-  const ref = color.namedRefZ.safeParse(value);
-  return ref.success ? ref.data.key : null;
-};
-
-/**
- * @returns the items without each named color that the Core does not hold, as when they
- * come from another Core. A symbol paints its fallback in its place.
- * @throws {ZodError} if the config of an item is not valid.
- */
-const dropMissingColors = async (
-  client: Client,
-  { nodes, edges }: Items,
-): Promise<Items> => {
-  const keys = [...nodes, ...edges].flatMap(({ config }) =>
-    Object.values(config).flatMap((v) => namedKey(v) ?? []),
-  );
-  const held = new Set(
-    keys.length === 0
-      ? []
-      : (await client.colors.retrieve({ where: { key: { in: keys } } })).map(
-          (c) => c.key,
-        ),
-  );
-  const drop = (config: record.Unknown): record.Unknown =>
-    Object.fromEntries(
-      Object.entries(config).filter(([, v]) => {
-        const key = namedKey(v);
-        return key == null || held.has(key);
-      }),
-    );
-  return {
-    nodes: nodes.map((n) => ({
-      ...n,
-      config: schematic.nodeConfigZ.parse(drop(n.config)),
-    })),
-    edges: edges.map((e) => ({
-      ...e,
-      config: schematic.edgeConfigZ.parse(drop(e.config)),
-    })),
-  };
 };
 
 export interface UseClipboardParams extends SelectionParams {
@@ -129,13 +87,15 @@ export const useClipboard = ({
   selected,
   onSelect,
   sizeOf,
+  boxOf,
   container,
 }: UseClipboardParams): UseClipboardReturn => {
   const client = Synnax.use();
   const read = useRead();
   const edit = useEdit();
-  const dispatch = useSingleDispatch();
+  const insert = useInsert();
   const handleError = Status.useErrorHandler();
+  const fit = Clipboard.useFit();
   const { remember, isCutting, ...triggers } = clipboard.useTriggers({
     mime: MIME,
     container,
@@ -145,18 +105,19 @@ export const useClipboard = ({
   // the person selects text.
   const write = (e: ClipboardEvent<HTMLDivElement>): string[] | null => {
     const s = read();
-    if (s == null || (window.getSelection()?.toString() ?? "") !== "") return null;
+    if (client == null || s == null) return null;
+    if ((window.getSelection()?.toString() ?? "") !== "") return null;
     const items = take(s, selected.current, "selected");
     const { nodes, edges } = items;
     if (nodes.length === 0 && edges.length === 0) return null;
     e.preventDefault();
-    const json = JSON.stringify(createPayload(items));
-    e.clipboardData.setData(MIME, json);
-    e.clipboardData.setData(
-      "text/plain",
-      `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`,
+    const json = JSON.stringify(
+      createPayload(items, client.references.copy(itemsZ, items)),
     );
-    remember(json);
+    const text = `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`;
+    e.clipboardData.setData(MIME, json);
+    e.clipboardData.setData("text/plain", text);
+    remember(json, text);
     return [...nodes, ...edges].map(({ key }) => key);
   };
 
@@ -176,19 +137,26 @@ export const useClipboard = ({
 
   const onPaste: Diagram.ClipboardHandler = (e, cursor) => {
     const payload = parsePayload(e.clipboardData.getData(MIME));
-    if (payload == null) return;
+    const s = read();
+    if (payload == null || s == null) return;
     e.preventDefault();
     handleError(async () => {
-      if (client == null)
-        throw new DisconnectedError("Cannot paste: no Core connected.");
-      const items = await dropMissingColors(client, payload);
+      const { nodes, edges, anchor, ...carried } = payload;
+      const nodeKeys = nodes.map(({ key }) => key);
+      const items = await fit({
+        schema: itemsZ,
+        // The warning must not name a channel of a line that place leaves behind.
+        value: take({ nodes, edges }, nodeKeys, "between"),
+        project: s.project,
+        carried,
+      });
       const { actions, keys } = place({
         items,
-        offset: xy.sub(cursor, payload.anchor),
-        parentOf: containerOf(read()?.nodes ?? [], sizeOf),
+        offset: xy.sub(cursor, anchor),
+        parentOf: containerOf(read()?.nodes ?? [], { sizeOf, boxOf }),
       });
       if (actions.length === 0) return;
-      dispatch(actions);
+      insert(actions);
       onSelect(keys);
     }, "Failed to paste");
   };

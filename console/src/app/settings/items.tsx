@@ -7,11 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, installation, license, secret, user } from "@synnaxlabs/client";
+import {
+  certificate,
+  framer,
+  installation,
+  license,
+  secret,
+  user,
+} from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Installation } from "@synnaxlabs/pluto";
 
-import { KEYBOARD_SECTION, LICENSE_SECTION, SERVICE_SECTION } from "@/app/settings/tab";
+import {
+  DISK_SPACE_SECTION,
+  KEYBOARD_SECTION,
+  LICENSE_SECTION,
+  SERVICE_SECTION,
+} from "@/app/settings/tab";
 import type { Page } from "@/platform/page";
 
 /** A section without its content, so a menu can name it before Settings loads. */
@@ -44,6 +56,17 @@ export const SERVICE: Item = {
   name: "Core",
   icon: <Icon.Core />,
   useVisible: useServiceVisible,
+};
+
+/** Reports whether the user can see how much space the samples use. */
+export const useDiskSpaceVisible = (): boolean =>
+  Access.useRetrieveGranted(framer.TYPE_RESOURCE_ID);
+
+export const DISK_SPACE: Item = {
+  key: DISK_SPACE_SECTION,
+  name: "Disk space",
+  icon: <Icon.Database />,
+  useVisible: useDiskSpaceVisible,
 };
 
 export const USERS: Item = {

@@ -549,6 +549,8 @@ func KindToPB(v types.Kind) (Kind, error) {
 		return Kind_KIND_VAR_REF, nil
 	case types.KindBool:
 		return Kind_KIND_BOOL, nil
+	case types.KindStruct:
+		return Kind_KIND_STRUCT, nil
 	default:
 		return 0, errors.Newf("unrecognized types.Kind value: %v", v)
 	}
@@ -605,6 +607,8 @@ func KindFromPB(v Kind) (types.Kind, error) {
 		return types.KindVarRef, nil
 	case Kind_KIND_BOOL:
 		return types.KindBool, nil
+	case Kind_KIND_STRUCT:
+		return types.KindStruct, nil
 	default:
 		return 0, errors.Newf("unrecognized Kind value: %v", v)
 	}

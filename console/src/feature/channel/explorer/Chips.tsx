@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,8 +18,9 @@ import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { unique } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
+import { Address } from "@/feature/channel/Address";
 import type { Line, Place } from "@/feature/channel/explorer/groups";
-import { split } from "@/feature/channel/sources";
+import { split, summarize } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
 import { UsedBy } from "@/platform/used-by";
@@ -91,9 +92,6 @@ export const Sources = ({ places, highlight }: SourcesProps): ReactElement | nul
   );
 };
 
-// A port, such as "port0/line31". A node ID or a topic is longer.
-const SHORT_ADDRESS = 14;
-
 const describe = ({ device, address, disabled }: Place): string => {
   const text = [device?.name, address].filter(Boolean).join(" ");
   return disabled ? `${text}, disabled in its task` : text;
@@ -105,7 +103,7 @@ interface PlacesProps extends HighlightProps, Pick<Line, "places"> {
 }
 
 /**
- * The device and the port of a channel, such as "DAQ left ai0". Several ports or
+ * The device and the port of a channel, such as "DAQ left ai0". Several addresses or
  * devices show as their count.
  */
 export const Places = ({
@@ -114,19 +112,11 @@ export const Places = ({
   highlight,
 }: PlacesProps): ReactElement | null => {
   const items = Tree.useItems();
-  const known = unique.by(
-    places.filter(({ device, address }) => device != null || address !== ""),
-    ({ device, address }) => `${device?.key ?? ""} ${address}`,
-  );
-  const [first] = known;
-  if (first == null) return null;
-  const devices = unique.unique(known.map(({ device }) => device?.key));
-  const shown = short || devices.length > 1 ? undefined : first.device;
-  let { address } = first;
-  if (devices.length > 1) address = `${devices.length} devices`;
-  else if (known.length > 1) address = `${known.length} ports`;
+  const summary = summarize(places);
+  if (summary == null) return null;
+  const { address, spread, disabled, places: known } = summary;
+  const shown = short ? undefined : summary.device;
   if (shown == null && address === "") return null;
-  const disabled = places.every(({ disabled }) => disabled);
   return (
     <Tooltip.Dialog>
       <Text.Text level="small">{known.map(describe).join(", ")}</Text.Text>
@@ -137,7 +127,7 @@ export const Places = ({
           disabled && CSS.BM(B, "disabled"),
         )}
       >
-        {devices.length > 1 && <Icon.Device />}
+        {spread && <Icon.Device />}
         {shown != null && (
           <>
             {items[shown.id.type]?.icon(shown) ?? <Icon.Device />}
@@ -153,23 +143,7 @@ export const Places = ({
           </>
         )}
         {address !== "" && (
-          <span
-            className={CSS.cls(
-              CSS.BE(B, "address"),
-              address.length > SHORT_ADDRESS && CSS.BEM(B, "address", "long"),
-            )}
-          >
-            <Text.Text
-              el="bdi"
-              level="small"
-              color={11}
-              weight={500}
-              overflow="nowrap"
-              highlight={highlight}
-            >
-              {address}
-            </Text.Text>
-          </span>
+          <Address address={address} color={11} weight={500} highlight={highlight} />
         )}
       </span>
     </Tooltip.Dialog>

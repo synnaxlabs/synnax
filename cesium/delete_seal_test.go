@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -37,6 +36,13 @@ func noNextLog(mem xfs.FS) *fstestutil.Interceptor {
 		return logWrite(c) && path.Base(c.Path) != log.Name(1)
 	}, syscall.ENOSPC)
 	return disk
+}
+
+// entryWrite matches a write of a frame with entries to log 1. It leaves out the marks,
+// which hold no entry, since the log can write one after it acks the entry before it.
+func entryWrite(c *fstestutil.Call) bool {
+	return logWrite(c) && path.Base(c.Path) == log.Name(1) &&
+		len(c.Data) > log.FrameHeaderSize
 }
 
 // writeSynced writes, commits, and syncs the sample of key at i seconds.
@@ -239,6 +245,45 @@ var _ = Describe("Deletes on a full disk", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	})
 
+	It("Should keep writing, and open again, after one log write of a close fails on "+
+		"segments that a delete emptied", func(ctx SpecContext) {
+		mem := xfs.NewMem()
+		disk := fstestutil.Intercept(mem)
+		db := openDBOnFS(ctx, disk)
+		stop := StartRun(db.Run)
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		chs := withIndex(idx, data, telem.Int64T)
+		first := openFrom(ctx, db, idx, 1, chs, keys...)
+		Expect(commitSeconds(ctx, first, keys, 1)).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
+		next := openFrom(ctx, db, idx, 2, chs, keys...)
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(1, 2))).
+			To(Succeed())
+		// The first entry write fails, and the second one, which holds a Seal that the
+		// state logs again, waits until the writer took back and closed.
+		retried := disk.Hold(entryWrite)
+		failNext(disk, entryWrite, syscall.ENOSPC)
+		closed := make(chan error, 1)
+		go func() { closed <- next.Close(ctx) }()
+		Eventually(closed).Should(Receive(MatchError(syscall.ENOSPC)))
+		Eventually(retried.Held).Should(BeClosed())
+		retried.Release()
+		last := openFrom(ctx, db, idx, 5, chs, keys...)
+		Expect(commitSeconds(ctx, last, keys, 5)).To(Succeed())
+		Expect(last.Close(ctx)).To(Succeed())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		for range 2 {
+			db = openDBOnFS(ctx, mem)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+			for _, key := range keys {
+				Expect(fr.Get(key).Len()).To(Equal(int64(1)), "key %d", key)
+			}
+			Expect(db.Close(ctx)).To(Succeed())
+		}
+	})
+
 	DescribeTable(
 		"Should free the files of the segments that a delete emptied while a "+
 			"writer held them, with no switch of the log, and keep them empty after a "+
@@ -250,15 +295,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			stop := StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			open := func(start telem.TimeStamp) *cesium.Writer {
-				GinkgoHelper()
-				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-					Channels: keys,
-					Clock:    idx,
-					Start:    start * telem.SecondTS,
-				}))
-			}
+			chs := withIndex(idx, data, telem.Int64T)
 			expectEmpty := func() {
 				GinkgoHelper()
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
@@ -266,14 +303,14 @@ var _ = Describe("Deletes on a full disk", func() {
 					Expect(fr.Get(key).Len()).To(BeZero(), "key %d", key)
 				}
 			}
-			first := open(1)
+			first := openFrom(ctx, db, idx, 1, chs, keys...)
 			Expect(commitSeconds(ctx, first, keys, 1)).To(Succeed())
 			Expect(first.Close(ctx)).To(Succeed())
 			if logFull {
 				fillToCommitLimit(ctx, db)
 			}
 			// next takes over the segments of first, which the delete then empties.
-			next := open(2)
+			next := openFrom(ctx, db, idx, 2, chs, keys...)
 			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(1, 2))).
 				To(Succeed())
 			expectEmpty()

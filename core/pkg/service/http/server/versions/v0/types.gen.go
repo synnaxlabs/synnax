@@ -19,15 +19,15 @@ import (
 	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
-	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
@@ -40,7 +40,11 @@ var validatePattern0 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 var validatePattern1 = regexp.MustCompile("^[^?#[:space:]]*$")
 
-var validatePattern2 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
+var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern3 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern4 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
 // Key uniquely identifies an HTTP server.
 type Key = uuid.UUID
@@ -376,191 +380,6 @@ func (h HealthCheck) Validate() error {
 	return v.Error()
 }
 
-// Request identifies the request that a write task sends.
-type Request struct {
-	// Method is the method of the request.
-	Method http.Method `json:"method" msgpack:"method"`
-	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path http.Path `json:"path" msgpack:"path"`
-	// Query are the query parameters of the request, in sorted order.
-	Query []http.QueryParam `json:"query" msgpack:"query"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (r *Request) SetDefaults() {
-	r.Method = http.MethodPost
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (r *Request) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Request
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (r *Request) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain Request
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return dec.Decode((*plain)(r))
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Request) Validate() error {
-	v := validate.New()
-	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
-	v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
-	for i := range r.Query {
-		v.Exec(func() error { return validate.PathedError(r.Query[i].Validate(), "query", strconv.Itoa(i)) })
-	}
-	return v.Error()
-}
-
-// ReadRequest identifies the request that a read task polls.
-type ReadRequest struct {
-	// Method is the method of the request.
-	Method http.Method `json:"method" msgpack:"method"`
-	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path http.Path `json:"path" msgpack:"path"`
-	// Query are the query parameters of the request, in sorted order.
-	Query []http.QueryParam `json:"query" msgpack:"query"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (r *ReadRequest) SetDefaults() {
-	r.Method = http.MethodGet
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (r *ReadRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain ReadRequest
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (r *ReadRequest) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain ReadRequest
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return dec.Decode((*plain)(r))
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r ReadRequest) Validate() error {
-	v := validate.New()
-	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
-	v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
-	for i := range r.Query {
-		v.Exec(func() error { return validate.PathedError(r.Query[i].Validate(), "query", strconv.Itoa(i)) })
-	}
-	return v.Error()
-}
-
-// Read binds a value in the responses of a request to a channel.
-type Read struct {
-	// Key uniquely identifies the binding within the server.
-	Key string `json:"key" msgpack:"key"`
-	// Request is the request whose responses hold the value.
-	Request ReadRequest `json:"request" msgpack:"request"`
-	// Pointer is the JSON Pointer to the value in the response body.
-	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Channel is the channel that holds the samples of the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (r *Read) SetDefaults() {
-	r.Request.SetDefaults()
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (r *Read) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Read
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (r *Read) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain Read
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return dec.Decode((*plain)(r))
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Read) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("key", r.Key)
-	v.Ternary("pointer", !validatePattern0.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("channel", r.Channel)
-	v.Exec(func() error { return validate.PathedError(r.Request.Validate(), "request") })
-	return v.Error()
-}
-
-// Write binds a request to the channel whose commands send it.
-type Write struct {
-	// Key uniquely identifies the binding within the server.
-	Key string `json:"key" msgpack:"key"`
-	// Request is the request that commands send.
-	Request Request `json:"request" msgpack:"request"`
-	// Channel is the channel whose commands send the request.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Field is the ICD field whose values the commands of the channel set, if any.
-	Field *icd.FieldKey `json:"field,omitzero" msgpack:"field,omitempty"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (w *Write) SetDefaults() {
-	w.Request.SetDefaults()
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (w *Write) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Write
-	if reflect.ValueOf(*w).IsZero() {
-		w.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(w))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (w *Write) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain Write
-	if reflect.ValueOf(*w).IsZero() {
-		w.SetDefaults()
-	}
-	return dec.Decode((*plain)(w))
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w Write) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("key", w.Key)
-	v.NonZero("channel", w.Channel)
-	v.Exec(func() error { return validate.PathedError(w.Request.Validate(), "request") })
-	return v.Error()
-}
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the server belongs to.
@@ -578,10 +397,13 @@ type Status = status.Status[StatusDetails]
 type Server struct {
 	// Key uniquely identifies the server.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Transport is how the Driver connects to the server: in plain text or over TLS.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
 	// Address is the address of the server. An absent port takes 443 over TLS and 80 in
@@ -597,10 +419,6 @@ type Server struct {
 	Auth auth.Auth `json:"auth" msgpack:"auth"`
 	// HealthCheck is the request that the Driver checks the server with.
 	HealthCheck HealthCheck `json:"health_check" msgpack:"health_check"`
-	// Reads bind the values that read tasks poll to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
-	// Writes bind the requests that write tasks send to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
@@ -645,25 +463,20 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Server) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern2.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
-	v.Ternary("base_path", !validatePattern2.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern3.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
+	v.Ternary("base_path", !validatePattern4.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)
 	v.LessThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 64)
-	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
-	v.Unique("reads", "key", len(s.Reads), func(i int) any { return s.Reads[i].Key })
-	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
-	v.Unique("writes", "key", len(s.Writes), func(i int) any { return s.Writes[i].Key })
 	v.Exec(func() error { return validate.PathedError(s.Transport.Validate(), "transport") })
 	v.Exec(func() error { return validate.PathedError(s.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(s.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(s.HealthCheck.Validate(), "health_check") })
-	for i := range s.Reads {
-		v.Exec(func() error { return validate.PathedError(s.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
-	for i := range s.Writes {
-		v.Exec(func() error { return validate.PathedError(s.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }

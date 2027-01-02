@@ -46,7 +46,7 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 		if k := b.param.Type.Kind; k == types.KindStage || k == types.KindSequence {
 			continue
 		}
-		checkArgType(ctx, fnName, b.param, b.arg, signature, reciprocalInput)
+		checkArgType(ctx, noun, fnName, b.param, b.arg, signature, reciprocalInput)
 	}
 	satisfied := set.New(externallySatisfied...)
 	for _, param := range fnType.Inputs {
@@ -176,7 +176,7 @@ func parameterType[T antlr.ParserRuleContext](
 // its value type unless param is itself channel-typed.
 func checkArgType[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	fnName string,
+	noun, fnName string,
 	param types.Param,
 	arg symbol.Argument,
 	signature string,
@@ -186,12 +186,33 @@ func checkArgType[T antlr.ParserRuleContext](
 	if !argType.IsValid() {
 		argType = atypes.InferFromExpression(ctx.Child(arg.Expr))
 	}
-	if param.Type.Kind != types.KindChan {
+	switch {
+	case param.Type.Kind != types.KindChan:
 		argType = argType.UnwrapChan()
+	case argType.IsValid() && argType.Kind != types.KindChan:
+		ctx.Diagnostics.Add(codes.ChannelExpected.Atf(
+			arg.AST,
+			"argument for parameter '%s' of %s '%s' must be a channel",
+			param.Name, noun, fnName,
+		).WithNote(codes.ChannelNameNote))
+		return
 	}
 	paramType, check := param.Type, atypes.Check
-	// Lowering warns for a flow variable, which can be a constant.
-	if paramType.Unwrap().Kind != types.KindVariable {
+	// A constraint lets a literal take a series, as in `s + 1`, so it cannot reject a
+	// scalar for a series parameter.
+	if argType.IsValid() && paramType.Kind != types.KindVariable &&
+		(paramType.Kind == types.KindSeries) != (argType.Kind == types.KindSeries) {
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+			arg.AST,
+			"type mismatch: expected %s, got %s in argument '%s' of '%s'",
+			paramType, argType, param.Name, fnName,
+		).WithNote("signature: " + signature))
+		return
+	}
+	// Lowering warns for a flow variable, which can be a constant. A channel parameter
+	// takes the channel and not a value, so nothing converts.
+	if paramType.Kind != types.KindChan &&
+		paramType.Unwrap().Kind != types.KindVariable {
 		converts, ok := CheckUnits(ctx, Write{
 			AST:           arg.AST,
 			Expr:          arg.Expr,
@@ -243,12 +264,12 @@ func TakeUnit[T antlr.ParserRuleContext](
 ) {
 	node, err := ctx.Scope.Root().GetChildByParserRule(expr)
 	if err != nil || len(node.Type.Outputs) == 0 ||
-		!types.WriteConverts(node.Type.Outputs[0].Type.Unit, unit) {
+		!types.WriteConverts(node.Type.Outputs[0].Type.Unwrap().Unit, unit) {
 		return
 	}
-	node.Type.Outputs[0].Type.Unit = unit
+	node.Type.Outputs[0].Type = types.WithUnit(node.Type.Outputs[0].Type, unit)
 	if node.Kind == symbol.KindConstant {
-		node.Type.Inputs[0].Type.Unit = unit
+		node.Type.Inputs[0].Type = types.WithUnit(node.Type.Inputs[0].Type, unit)
 	}
 }
 

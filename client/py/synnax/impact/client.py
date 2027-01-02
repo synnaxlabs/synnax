@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from freighter import FileTransport, RequestTooLarge, UnaryClient
-from synnax import group as group_, resource
+from synnax import group as group_, project as project_, resource
 from synnax.channel import types_gen as channel
 from synnax.exceptions import TooLargeError, ValidationError, _too_large
 from synnax.impact.types_gen import (
@@ -31,6 +31,8 @@ from synnax.impact.types_gen import (
     MoveChannelsResponse,
     MoveGroupsChange,
     MoveGroupsResponse,
+    MoveToTierChange,
+    MoveToTierResponse,
     Plan,
     PlanRequest,
     RenameChannelChange,
@@ -168,6 +170,27 @@ def move_groups(
     return MoveGroupsChange(groups=keys, parent=parent)
 
 
+def move_to_tier(
+    *,
+    channels: list[channel.Key] | None = None,
+    groups: list[group_.Key] | None = None,
+    project: project_.Key | None = None,
+) -> MoveToTierChange:
+    """Returns the change that moves channels and channel folders, each folder with
+    every channel and folder in it, to the top of a project or of the Global tier, and
+    heals each tombstone at a new path. Its apply raises CrossedLinkError when the move
+    leaves a link from one project to another, or from a global record to a record of a
+    project.
+
+    :param channels: The channels to move.
+    :param groups: The channel folders to move.
+    :param project: The project to move them to. None moves them to the Global tier.
+    """
+    return MoveToTierChange(
+        channels=channels or [], groups=groups or [], project=project
+    )
+
+
 def import_file(
     file: FilePath,
     filename: str | None = None,
@@ -210,6 +233,7 @@ type _Response = (
     | RenameChannelResponse
     | RenameGroupResponse
     | MoveGroupsResponse
+    | MoveToTierResponse
 )
 
 
@@ -227,6 +251,8 @@ def _response_type(change: Change) -> type[_Response]:
         return RenameGroupResponse
     if isinstance(change, MoveGroupsChange):
         return MoveGroupsResponse
+    if isinstance(change, MoveToTierChange):
+        return MoveToTierResponse
     return DeleteResponse
 
 

@@ -12,10 +12,11 @@
 # Installs agent_boot.py at a commit on an Ubuntu runner and restarts the agent. Also
 # installs start-runner.sh, the job-started.sh hook and the go-cache-floor.sh it calls,
 # github-runner.service for the runner name prefix and labels of the runner's pool,
-# swap compressed in RAM, and runner-disk-floor.service, which keeps 5 GB free on the
-# disk between jobs. It sets the labels of the registered runner at once. A running
-# GitHub runner keeps running until its next start. With --no-runner <name>, it
-# installs the agent alone.
+# swap compressed in RAM, runner-disk-floor.service, which keeps 5 GB free on the disk
+# between jobs, and runner-updates.service, which installs security updates at boot,
+# before the GitHub runner starts. It sets the labels of the registered runner at once.
+# A running GitHub runner keeps running until its next start. With --no-runner <name>,
+# it installs the agent alone.
 
 set -euo pipefail
 
@@ -33,14 +34,17 @@ fi
 dir=/opt/runner-telemetry
 runner=/home/ubuntu/actions-runner
 uv=https://github.com/astral-sh/uv/releases/download/0.12.5
+# From the uv release. Change it with the version, here and in agent_install.ps1.
+uv_sha256=68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2
 source=https://raw.githubusercontent.com/synnaxlabs/synnax/$commit/scripts/runners
 
-files=(agent_boot.py pyproject.toml uv.lock)
+files=(agent_boot.py launch.py pyproject.toml uv.lock)
 flags="--host $host --secure"
 if [[ -n $name ]]; then
     flags+=" --runner-name $name --no-runner"
 else
-    files+=(start-runner.sh go-cache-floor.sh job-started.sh disk-floor.sh)
+    files+=(start-runner.sh go-cache-floor.sh job-started.sh disk-floor.sh
+        security_updates.py updates_install.sh)
     [[ -x $runner/config.sh ]] || {
         echo "no GitHub runner in $runner" >&2
         exit 1
@@ -53,6 +57,7 @@ fi
 mkdir -p "$dir"
 if [[ ! -x $dir/uv ]]; then
     curl -fsSL -o /tmp/uv.tgz "$uv/uv-x86_64-unknown-linux-gnu.tar.gz"
+    echo "$uv_sha256  /tmp/uv.tgz" | sha256sum -c -
     tar -xzf /tmp/uv.tgz -C "$dir" --strip-components=1
     rm -f /tmp/uv.tgz
 fi
@@ -75,7 +80,7 @@ if [[ -z $name ]]; then
     cat > /etc/systemd/system/github-runner.service << EOF
 [Unit]
 Description=GitHub Actions Runner
-After=network-online.target ec2-reset.service docker.service
+After=network-online.target ec2-reset.service docker.service runner-updates.service
 Wants=network-online.target
 Wants=ec2-reset.service
 Wants=docker.service
@@ -145,6 +150,10 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 EOF
+    updates="$dir/uv run --cache-dir $dir/uv-cache --no-project --isolated"
+    updates+=" $dir/launch.py $dir/security_updates.py"
+    bash "$staging/updates_install.sh" "$updates"
+    rm "$staging/updates_install.sh"
     systemctl daemon-reload
     # A runner that is up keeps its old labels until its next start, and a busy one is
     # never drained, so the labels change now.
@@ -176,7 +185,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$dir
 Environment=UV_CACHE_DIR=$dir/uv-cache
-ExecStart=$dir/uv run --project $dir --frozen --no-dev $dir/agent_boot.py \\
+ExecStart=$dir/uv run --no-project --isolated $dir/launch.py $dir/agent_boot.py \\
     $flags
 Restart=always
 RestartSec=15

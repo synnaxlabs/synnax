@@ -29,6 +29,10 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&rc.Device, c.Next())
 	case "path":
 		return patch.Value(&rc.Path, c.Next())
+	case "channel":
+		return patch.Value(&rc.Channel, c.Next())
+	case "channel_name":
+		return patch.Value(&rc.ChannelName, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -45,6 +49,8 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 		h.Bytes((*rc.Device)[:])
 	}
 	h.String(rc.Path)
+	h.Uint(uint64(rc.Channel))
+	h.String(rc.ChannelName)
 }
 
 // Patch applies the path action at c, which is not done, to the value.

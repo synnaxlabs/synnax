@@ -17,6 +17,8 @@ export interface NodeDef {
   y: number;
   w: number;
   h: number;
+  /** The height in the narrow layout. Defaults to h. */
+  narrowHeight?: number;
   label: string;
   icon: NodeIcon;
 }
@@ -25,6 +27,9 @@ export interface EdgeDef {
   from: string;
   to: string;
 }
+
+/** The way the flow runs: from left to right, or from top to bottom. */
+export type Direction = "right" | "down";
 
 export type DiagramVariant = "schematic" | "pill";
 

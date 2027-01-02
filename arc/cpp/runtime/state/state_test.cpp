@@ -465,6 +465,13 @@ TEST(StateTest, IsSeriesTruthy_ZeroValueIsFalsy) {
     EXPECT_FALSE(Node::is_series_truthy(series));
 }
 
+/// @brief it should return false for a value that is a whole series.
+TEST(StateTest, IsSeriesTruthy_WholeSeries) {
+    x::telem::Series series(x::telem::BYTES_T, 0);
+    series.write_bytes("abcdefgh");
+    EXPECT_FALSE(Node::is_series_truthy(series));
+}
+
 /// @brief Test that is_series_truthy returns true for series with non-zero value
 TEST(StateTest, IsSeriesTruthy_NonZeroValueIsTruthy) {
     x::telem::Series series(42.0f);
@@ -993,8 +1000,8 @@ TEST(RefInputTest, ReturnsTheSourceSeriesForAnEdgeFedReferenceInput) {
     EXPECT_EQ(reader.ref_input(0)->at<uint32_t>(0), 7u);
 }
 
-/// @brief ref_sourced should report an unedged reference input as unsourced.
-TEST(RefInputTest, ReportsAnUnedgedReferenceInputAsUnsourced) {
+/// @brief it should report a reference input with no edge as having no source.
+TEST(RefInputTest, ReportsAReferenceInputWithNoEdgeAsHavingNoSource) {
     ir::IR prog;
     prog.nodes.push_back(
         make_node("reader", "reader", {chan_param("channel", types::Kind::F32)})
@@ -1017,8 +1024,8 @@ TEST(RefInputTest, ReportsFalseForDataInputsAndOutOfRangeIndexes) {
     EXPECT_TRUE(reader.ref_input(9) == nullptr);
 }
 
-/// @brief absorb_inputs should mark inputs consumed at the current source timestamp.
-TEST(AbsorbInputsTest, MarksInputsConsumedAtTheCurrentSourceTimestamp) {
+/// @brief it should mark inputs consumed at the current source revision.
+TEST(AbsorbInputsTest, MarksInputsConsumedAtTheCurrentSourceRevision) {
     const auto s = new_linked_state();
     const auto src = ASSERT_NIL_P(s->node("src"));
     auto dst = ASSERT_NIL_P(s->node("dst"));
@@ -1329,8 +1336,9 @@ TEST(EmitTest, ReachesAReaderWhenTheNewBatchStampsEarlier) {
     EXPECT_EQ(dst.input(0)->at<int32_t>(0), 2);
 }
 
-/// @brief last_changed should return the most recently changed input and consume it.
-TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesIt) {
+/// @brief last_changed should return the most recently changed input and consume every
+/// input.
+TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesAll) {
     const auto s = new_pair_state();
     const auto a = ASSERT_NIL_P(s->node("a"));
     const auto b = ASSERT_NIL_P(s->node("b"));
@@ -1340,9 +1348,6 @@ TEST(LastChangedTest, ReturnsTheMostRecentlyChangedInputAndConsumesIt) {
     const auto [newest, newest_ok] = target.last_changed();
     ASSERT_TRUE(newest_ok);
     EXPECT_EQ(newest->at<int32_t>(0), 2);
-    const auto [older, older_ok] = target.last_changed();
-    ASSERT_TRUE(older_ok);
-    EXPECT_EQ(older->at<int32_t>(0), 1);
     EXPECT_FALSE(target.last_changed().second);
 }
 
@@ -1459,6 +1464,16 @@ TEST(NumericInputTest, ReturnsALiteralParamsConfiguredValue) {
     EXPECT_EQ(c.numeric_input<uint8_t>("offset"), 9);
 }
 
+/// @brief builds a unit of the given name, scale, and dimensions.
+types::Unit
+unit_of(std::string name, const double scale, const types::Dimensions &dimensions) {
+    types::Unit unit;
+    unit.dimensions = dimensions;
+    unit.scale = scale;
+    unit.name = std::move(name);
+    return unit;
+}
+
 /// @brief builds a time unit of the given name and scale.
 types::Unit time_unit(std::string name, const double scale) {
     types::Unit unit;
@@ -1526,6 +1541,56 @@ TEST(NumericInputTest, KeepsALargeIntegerExact) {
     EXPECT_EQ(c.numeric_input<int64_t>("span"), 9007199255000000000);
 }
 
+/// @brief numeric_input should wrap a value that does not fit in the smaller unit.
+TEST(NumericInputTest, WrapsAValueThatDoesNotFitInTheSmallerUnit) {
+    const auto s = new_unit_input_state(
+        types::Kind::I64,
+        time_unit("day", 86400e9),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{200000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), -1166744073709551616);
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{-200000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), 1166744073709551616);
+}
+
+/// @brief numeric_input should stop at the bounds for a factor that is not whole.
+TEST(NumericInputTest, StopsAtTheBoundsForAFactorThatIsNotWhole) {
+    types::Dimensions length;
+    length.length = 1;
+    const auto s = new_unit_input_state(
+        types::Kind::I64,
+        unit_of("in", 0.0254, length),
+        unit_of("mm", 0.001, length),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{10});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), 254);
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{1000000000000000000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), std::numeric_limits<int64_t>::max());
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{-1000000000000000000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), std::numeric_limits<int64_t>::min());
+}
+
+/// @brief numeric_input should stop at the bounds for a factor above them.
+TEST(NumericInputTest, StopsAtTheBoundsForAFactorAboveThem) {
+    const auto s = new_unit_input_state(
+        types::Kind::I32,
+        time_unit("day", 86400e9),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int32_t>{1});
+    EXPECT_EQ(c.numeric_input<int32_t>("span"), std::numeric_limits<int32_t>::max());
+}
+
 /// @brief numeric_input should convert to a larger unit.
 TEST(NumericInputTest, ConvertsToALargerUnit) {
     const auto s = new_unit_input_state(
@@ -1566,16 +1631,6 @@ TEST(NumericInputTest, ConvertsAFloat) {
     const auto c = ASSERT_NIL_P(s->node("c"));
     *v.output(0) = x::telem::Series(std::vector<double>{1500.0});
     EXPECT_EQ(c.numeric_input<double>("span"), 1.5);
-}
-
-/// @brief builds a unit of the given name, scale, and dimensions.
-types::Unit
-unit_of(std::string name, const double scale, const types::Dimensions &dimensions) {
-    types::Unit unit;
-    unit.dimensions = dimensions;
-    unit.scale = scale;
-    unit.name = std::move(name);
-    return unit;
 }
 
 /// @brief numeric_input should convert a pressure by a factor that is not whole.
@@ -1729,8 +1784,8 @@ TEST(GatingTest, GatesAValueFedNodeOnAnEdgeIntoAnUndeclaredParam) {
     ASSERT_FALSE(target.refresh_inputs());
 }
 
-/// @brief absorb_inputs should skip reference and unsourced inputs when absorbing.
-TEST(GatingTest, SkipsReferenceAndUnsourcedInputsWhenAbsorbing) {
+/// @brief it should skip reference inputs and inputs with no source when absorbing.
+TEST(GatingTest, SkipsReferenceInputsAndInputsWithNoSourceWhenAbsorbing) {
     ir::IR prog;
     prog.nodes.push_back(make_node(
         "bind",

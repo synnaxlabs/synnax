@@ -93,7 +93,7 @@ describe("DigitalRead", () => {
     expect(screen.queryByDisplayValue("1")).toBeNull();
   });
 
-  it("should create per-line channels keyed by port and line and update the device", async () => {
+  it("should create a channel for each line", async () => {
     const dev = await createNIDevice(client);
     const namedChannel = uniqueName("di_named");
     const rendered = await renderDigitalRead(
@@ -118,61 +118,6 @@ describe("DigitalRead", () => {
     expect(defaultNamed.name).toBe(`${identifier}_di_0_0`);
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
-
-    const [updated] = await NI.Device.retrieveTargets(
-      client,
-      [dev.key],
-      "digitalInput",
-    );
-    expect(updated.channels.channels["0l0"]).toBe(c0.channel);
-    expect(updated.channels.channels["0l1"]).toBe(c1.channel);
-  });
-
-  it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createNIDevice(client);
-    const config = createConfig([createChannel(0, 0)], dev.key);
-    const first = await renderDigitalRead(config);
-    await deployAndAwaitTask(client, first.container, first.draft.key);
-    const firstTask = await client.tasks.retrieve({
-      key: first.draft.key,
-      schemas: NI.Task.DIGITAL_READ_SCHEMAS,
-    });
-    first.unmount();
-    const existing = await client.channels.retrieve(
-      firstTask.config.channels[0].channel,
-    );
-    const second = await renderDigitalRead(config);
-    await screen.findByText(existing.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: second.draft.key,
-        schemas: NI.Task.DIGITAL_READ_SCHEMAS,
-      });
-      expect(saved.config.channels[0].channel).toBe(existing.key);
-    });
-  });
-
-  it("should reuse existing channels when redeployed", async () => {
-    const dev = await createNIDevice(client);
-    const config = createConfig([createChannel(0, 0)], dev.key);
-    const first = await renderDigitalRead(config);
-    await deployAndAwaitTask(client, first.container, first.draft.key);
-    const firstTask = await client.tasks.retrieve({
-      key: first.draft.key,
-      schemas: NI.Task.DIGITAL_READ_SCHEMAS,
-    });
-    first.unmount();
-    const second = await renderDigitalRead(config);
-    await deployAndAwaitTask(client, second.container, second.draft.key);
-    await waitFor(async () => {
-      const again = await client.tasks.retrieve({
-        key: second.draft.key,
-        schemas: NI.Task.DIGITAL_READ_SCHEMAS,
-      });
-      expect(again.config.channels[0].channel).toBe(
-        firstTask.config.channels[0].channel,
-      );
-    });
   });
 
   it("should create the task with one channel", async () => {
@@ -250,25 +195,19 @@ describe("DigitalRead devices", () => {
     );
     const [onA, onB] = config.channels;
     expect(onA.channel).not.toBe(onB.channel);
-    const targets = await NI.Device.retrieveTargets(
-      client,
-      [a.key, b.key],
-      "digitalInput",
-    );
-    const mapped = (key: string) =>
-      targets.find((t) => t.key === key)?.channels.channels["0l0"];
-    expect(mapped(a.key)).toBe(onA.channel);
-    expect(mapped(b.key)).toBe(onB.channel);
+    const nameOf = async (key: number) => (await client.channels.retrieve(key)).name;
+    expect(await nameOf(onA.channel)).toBe(`${a.identifier}_di_0_0`);
+    expect(await nameOf(onB.channel)).toBe(`${b.identifier}_di_0_0`);
   });
 });
 
 describe("DigitalRead ports", () => {
-  it("should add a channel on a free line from the port map", async () => {
+  it("should add a channel on a free line from the port map, in the same folder", async () => {
     const dev = await createNIDevice(client, {
       hardware: createHardware(),
     });
     const { draft } = await renderDigitalRead(
-      createConfig([createChannel(0, 0)], dev.key),
+      createConfig([createChannel(0, 0, { name: "valves.vent" })], dev.key),
     );
     const grid = await screen.findByRole("group", { name: "port1 lines" });
     fireEvent.click(within(grid).getByRole("button", { name: "port1/line2" }));
@@ -277,9 +216,11 @@ describe("DigitalRead ports", () => {
         key: draft.key,
         schemas: NI.Task.DIGITAL_READ_SCHEMAS,
       });
-      expect(saved.config.channels.map(({ port, line }) => [port, line])).toEqual([
-        [0, 0],
-        [1, 2],
+      expect(
+        saved.config.channels.map(({ port, line, name }) => [port, line, name]),
+      ).toEqual([
+        [0, 0, "valves.vent"],
+        [1, 2, "valves."],
       ]);
     });
   });
@@ -416,7 +357,8 @@ describe("DigitalRead disabled channels", () => {
       first.draft.key,
       NI.Task.DIGITAL_READ_SCHEMAS,
     );
-    expect(config.channels[1].channel).toBe(config.channels[0].channel);
+    expect(config.channels[0].channel).toBe(0);
+    expect(config.channels[1].channel).not.toBe(0);
     first.unmount();
     const second = await renderDigitalRead(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);

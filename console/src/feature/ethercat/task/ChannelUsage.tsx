@@ -9,122 +9,39 @@
 
 import "@/feature/ethercat/task/ChannelUsage.css";
 
-import { type ethercat, query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, License } from "@synnaxlabs/pluto";
-import { type deep, primitive, strings, unique } from "@synnaxlabs/x";
+import { type deep, primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import {
-  type Channel as TaskChannel,
-  type DataTypes,
-  deployedReadChannelName,
-  entryAt,
-  hasEntry,
-  mappedChannels,
-  NO_TAKE_BACK,
-  type PDOType,
-  readChannelOf,
-  type TakeBack,
-  writeChannelNames,
-  writeChannelOf,
-} from "@/feature/ethercat/task/types";
+import type { Channel as TaskChannel } from "@/feature/ethercat/task/types";
 import { CSS } from "@/platform/css";
-
-/** @returns the keys of the channels that the slaves map. */
-const mappedKeys = (slaves: ethercat.slave.Slave[]): number[] =>
-  unique.unique(slaves.flatMap(mappedChannels));
-
-/**
- * @param existing - The data types of the mapped channels that exist.
- * @returns the name of each channel that an enabled channel needs and the slave does
- * not map. A Start creates the ones whose name no channel holds.
- */
-const missingNames = (
-  pdoType: PDOType,
-  slaves: ethercat.slave.Slave[],
-  channels: TaskChannel[],
-  existing: DataTypes,
-  takeBack: TakeBack,
-): string[] =>
-  slaves.flatMap((slave) => {
-    const gone = (key: number) => !existing.has(key);
-    return channels.flatMap((ch) => {
-      if (ch.device !== slave.key || ch.disabled || !hasEntry(ch)) return [];
-      if (entryAt(slave.pdos[pdoType], ch) == null) return [];
-      if ("calibrated" in ch)
-        return gone(readChannelOf(slave, ch, existing))
-          ? [deployedReadChannelName(slave, ch, existing, takeBack)]
-          : [];
-      const { cmd, state } = writeChannelNames(slave, ch);
-      return [
-        ...(gone(writeChannelOf(slave, ch, "command")) ? [cmd] : []),
-        ...(gone(writeChannelOf(slave, ch, "state")) ? [state] : []),
-      ];
-    });
-  });
+import { Task } from "@/platform/task";
 
 export interface ChannelUsageProps {
-  pdoType: PDOType;
   /** The path of the channels of the task in the form. */
   path: deep.Target<TaskChannel[]>;
-  /** The slaves that the channels use, or undefined while they load. */
-  slaves: ethercat.slave.Slave[] | undefined;
-  /** Whether the query for the slaves failed. */
-  slavesFailed: boolean;
-  /**
-   * The channels that a deploy of read channels takes back, or null while they load. A
-   * write task leaves it out.
-   */
-  takeBack?: TakeBack | null;
 }
 
 /**
- * Says how many channels a Start creates and how many of the channels that the license
+ * Says how many channels a deploy creates and how many of the channels that the license
  * allows are in use. Holds an empty line while the counts load, so the form above it
  * keeps its size when they arrive. Renders nothing for a task whose channels use no
- * slave, or when a query fails.
+ * slave.
  */
-export const ChannelUsage = ({
-  pdoType,
-  path,
-  slaves,
-  slavesFailed,
-  takeBack = NO_TAKE_BACK,
-}: ChannelUsageProps): ReactElement | null => {
+export const ChannelUsage = ({ path }: ChannelUsageProps): ReactElement | null => {
   const channels = Form.useFieldValue(path);
-  const keys = mappedKeys(slaves ?? []);
-  const { data: mapped, variant: mappedVariant } = Channel.useResultMultiple(
-    keys.length === 0 ? null : query.keysRequest(keys),
-  );
-  const existing: DataTypes | undefined =
-    keys.length > 0 && mapped == null
-      ? undefined
-      : new Map((mapped ?? []).map((c) => [c.key, c.dataType.toString()]));
-  const missing =
-    slaves == null || existing == null || takeBack == null
-      ? undefined
-      : missingNames(pdoType, slaves, channels, existing, takeBack);
-  const names = unique.unique(missing ?? []);
-  const { data: named, variant: namedVariant } = Channel.useResultMultiple(
-    names.length === 0 ? null : { where: { name: { in: names } } },
-  );
+  const creates = Task.useNewChannelCount();
   const count = Channel.useResultCountLimited();
   const license = License.useResult({});
-  // Without a slave to read, or after a failed query, no counts arrive.
-  const noSlaves = channels.every((ch) => primitive.isZero(ch.device));
-  const failed = slavesFailed || mappedVariant === "error" || namedVariant === "error";
-  if (noSlaves || failed) return null;
+  if (channels.every((ch) => primitive.isZero(ch.device))) return null;
   const className = CSS.BE("ethercat-channel-usage", "text");
-  const empty = <Text.Text level="small" className={className} />;
-  if (missing == null || (names.length > 0 && named == null)) return empty;
-  if (license.variant === "loading") return empty;
   const inUse = count.data;
   // A count that fails, as for a user who cannot retrieve channels, leaves it out.
-  if (inUse == null && count.variant !== "error") return empty;
-  const held = new Set((named ?? []).map(({ name }) => name));
-  const creates = missing.filter((name) => !held.has(name)).length;
+  const loading = inUse == null && count.variant !== "error";
+  if (creates == null || license.variant === "loading" || loading)
+    return <Text.Text level="small" className={className} />;
   const cap = license.data?.license?.channels ?? 0;
   let message = `Start creates ${creates === 0 ? "no channels" : strings.count(creates, "channel")}`;
   if (inUse == null) message += ".";

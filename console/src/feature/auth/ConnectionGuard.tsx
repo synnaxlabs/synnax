@@ -145,7 +145,7 @@ const Splash = ({ status }: SplashProps): ReactElement => {
 const Trouble = (): ReactElement => {
   const activeKey = Session.Core.useSelectSelectedKey();
   const target = Session.Core.useSelectSelected();
-  const reason = Session.Core.proxyReasonOf(target);
+  const reason = Session.Core.useProxyReason(target);
   // a page that a Core serves reaches it through the browser
   const { certificate } = Trust.use(target);
   const untrusted = Trust.statusOf(target, certificate);

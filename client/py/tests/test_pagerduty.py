@@ -177,7 +177,7 @@ class TestPagerDutyAlertTask:
         assert "class_" not in alert
 
     def test_create_and_retrieve_alert_task(
-        self, client: sy.Synnax, routing_key: secret.Key, task_targets: TaskTargets
+        self, routing_key: secret.Key, task_targets: TaskTargets
     ) -> None:
         """Test that AlertTask can be created and retrieved from the database."""
         task = sy.pagerduty.AlertTask(
@@ -192,21 +192,10 @@ class TestPagerDutyAlertTask:
                 ),
             ],
         )
-        created = task_targets.create(task, "test-pagerduty-alert")
-        tsk = sy.pagerduty.AlertTask(created)
-        assert tsk.config.routing_key == routing_key
-        assert tsk.config.auto_start == task.config.auto_start
-        assert len(tsk.config.alerts) == len(task.config.alerts)
-        for orig, retr in zip(task.config.alerts, tsk.config.alerts, strict=True):
-            assert retr.status == orig.status
-            assert retr.disabled == orig.disabled
-            assert retr.errors_critical == orig.errors_critical
-            assert retr.component == orig.component
-            assert retr.group == orig.group
-            assert retr.class_ == orig.class_
+        task_targets.assert_round_trip(task, "test-pagerduty-alert")
 
     def test_alert_task_serialization_round_trip(
-        self, client: sy.Synnax, routing_key: secret.Key, task_targets: TaskTargets
+        self, routing_key: secret.Key, task_targets: TaskTargets
     ) -> None:
         """Test that task can be serialized and deserialized correctly."""
         original = sy.pagerduty.AlertTask(
@@ -230,15 +219,4 @@ class TestPagerDutyAlertTask:
                 ),
             ],
         )
-        created = task_targets.create(original, "test-round-trip")
-        retrieved = sy.pagerduty.AlertTask(created)
-        assert retrieved.config.routing_key == routing_key
-        assert retrieved.config.auto_start == original.config.auto_start
-        assert len(retrieved.config.alerts) == len(original.config.alerts)
-        for orig, retr in zip(
-            original.config.alerts, retrieved.config.alerts, strict=True
-        ):
-            assert retr.status == orig.status
-            assert retr.disabled == orig.disabled
-            assert retr.errors_critical == orig.errors_critical
-            assert retr.component == orig.component
+        task_targets.assert_round_trip(original, "test-round-trip")

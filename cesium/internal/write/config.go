@@ -49,11 +49,12 @@ type Group struct {
 	// SyncClock makes the stamps that time the group durable, for a group with TimeOf.
 	// The writer calls it when the stamps of its commits are not durable, with no lock
 	// of the database held: in Sync, in a Write that follows the source to another
-	// clock, and in Close on a background context. Close does not wait: when those
-	// stamps are still not durable, it takes back the commits that no sync made
-	// durable, and its error keeps the error of SyncClock. The writer does not call
-	// SyncClock for stamps that the clock took back, so a caller that synced every
-	// writer of the clock may hold the lock that SyncClock takes.
+	// clock, and in Close on a background context. A Sync can call the SyncClock of
+	// several groups at once. Close does not wait: when those stamps are still not
+	// durable, it takes back the commits that no sync made durable, and its error keeps
+	// the error of SyncClock. The writer does not call SyncClock for stamps that the
+	// clock took back, so a caller that synced every writer of the clock may hold the
+	// lock that SyncClock takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
@@ -172,6 +173,15 @@ type WriterConfig struct {
 	//
 	// [REQUIRED]
 	Types map[channel.Key]telem.DataType
+	// Units sets the key of the unit of each key that the writer writes. A key missing
+	// from Units has no unit, and keys that the writer does not write are ignored, as
+	// is a clock, whose stamps have none. A key may hold segments of another unit: the
+	// writer starts a new segment in its own, and older segments keep theirs. The
+	// writer sets telem.Series.Unit of each series that it returns, and never reads it.
+	// Cesium never reads the meaning of a unit.
+	//
+	// [OPTIONAL]
+	Units map[channel.Key]uint16
 	// Holder names the writer in the HeldError of a refusal that reaches its time
 	// range. Cesium copies it into the refusal and never reads it.
 	//
@@ -240,6 +250,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Groups = override.Slice(c.Groups, other.Groups)
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	c.Types = override.If(c.Types, other.Types, len(other.Types) > 0)
+	c.Units = override.If(c.Units, other.Units, len(other.Units) > 0)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
 	c.SyncClock = override.Nil(c.SyncClock, other.SyncClock)
 	c.Bounded = c.Bounded || other.Bounded
@@ -289,6 +300,7 @@ func (ws *Writers) OpenWriter(
 	if err = w.adapt(ctx, cfg); err != nil {
 		return nil, err
 	}
+	w.indexGroups()
 	return w, nil
 }
 

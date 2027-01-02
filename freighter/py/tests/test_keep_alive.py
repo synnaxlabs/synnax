@@ -502,7 +502,7 @@ class TestSyncStream:
 
     def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should fail the first read when the link stalled while the reader paused,
-        even though the keep-alives queued before the stall arrive late. Ageing them by
+        even though the keep-alives queued before the stall arrive late. Aging them by
         their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
@@ -685,7 +685,7 @@ class TestAsyncStream:
 
     async def test_stall_while_paused(self, server: tuple[URL, _Server]) -> None:
         """Should fail the first read when the link stalled while the loop blocked.
-        Ageing the late keep-alives by their receipt would return the queued data."""
+        Aging the late keep-alives by their receipt would return the queued data."""
         url, s = server
         s.data_count = 100
         stream = await _async(url).stream("/", Empty, Empty)

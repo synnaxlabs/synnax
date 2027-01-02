@@ -190,9 +190,8 @@ describe("Lens", () => {
       if (line == null) throw new Error("expected a mix with the ground");
       expect(color.over(line[1], ground, Number(line[2]) / 100)).toEqual(value);
       const symbol = applyMatrix(Lens.matrix(ground), c);
-      [0, 1, 2].forEach((i) =>
-        expect(Math.abs(symbol[i] - value[i]), hex).toBeLessThanOrEqual(1),
-      );
+      for (const i of [0, 1, 2])
+        expect(Math.abs(symbol[i] - value[i]), hex).toBeLessThanOrEqual(1);
     }
   });
 
@@ -228,6 +227,49 @@ describe("Lens", () => {
         expect(fadedOf(render(view(lens, new Set(["b"]))))).toBe("a");
       },
     );
+
+    it.each([
+      [false, ""],
+      [true, "a"],
+    ])(
+      "should fade a lost part outside it with fadesLost %s: %j",
+      (fadesLost, faded) => {
+        const parts = new Set(["b"]);
+        const LostFocus = (): null => {
+          Lens.useFocus(parts, { fadesLost });
+          return null;
+        };
+        const r = render(
+          <Lens.Provider lens="all">
+            <Part id="a" facts={{ lost: true }} />
+            <Part id="b" facts={{}} />
+            <Lines keys={["a", "b"]} />
+            <LostFocus />
+          </Lens.Provider>,
+        );
+        expect(fadedOf(r)).toBe(faded);
+      },
+    );
+
+    it("should render only the parts that change between two of them", () => {
+      const { Counted, counts } = createRenderCounter();
+      // The parts keep their identity, so only the focus renders them again.
+      const parts = ["a", "b", "c"].map((k) => (
+        <Counted key={k} id={k}>
+          <Part id={k} facts={{}} />
+        </Counted>
+      ));
+      const focused = (...keys: string[]): ReactElement => (
+        <Lens.Provider lens="all">
+          {parts}
+          <Focus parts={new Set(keys)} />
+        </Lens.Provider>
+      );
+      const { rerender } = render(focused("a"));
+      counts.clear();
+      rerender(focused("a", "b"));
+      expect(Object.fromEntries(counts)).toEqual({ b: 1 });
+    });
 
     it("should give the lens back when it ends", () => {
       const r = render(view("active", new Set(["b"])));

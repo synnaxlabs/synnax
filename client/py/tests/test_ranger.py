@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -8,10 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import override
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import numpy as np
 import pydantic
@@ -575,8 +576,18 @@ class TestRangeClient:
         assert client.ranges.retrieve(key=child.key).parent == first.key
         client.ranges.set_parent(child.key, second.key)
         assert client.ranges.retrieve(key=child.key).parent == second.key
-        assert [c.key for c in second.children] == [child.key]
-        assert first.children == []
+        assert [c.key for c in second.retrieve_children()] == [child.key]
+        assert first.retrieve_children() == []
+
+    def test_refuses_parent_with_no_key(self, client: sy.Synnax) -> None:
+        """Should refuse a parent range that was not created."""
+        tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+        parent = sy.Range(name="parent", time_range=tr)
+        child = client.ranges.create(name=random_name(), time_range=tr)
+        with pytest.raises(sy.ValidationError, match="range 'parent' has no key"):
+            client.ranges.set_parent(child.key, parent)
+        with pytest.raises(sy.ValidationError, match="range 'parent' has no key"):
+            sy.Range(name="child", time_range=tr, parent=parent)
 
     def test_clear_parent(self, client: sy.Synnax) -> None:
         """Should make a range top-level when the parent is None."""
@@ -585,7 +596,7 @@ class TestRangeClient:
         child = parent.create_child_range(name=random_name(), time_range=tr)
         client.ranges.set_parent(child.key, None)
         assert client.ranges.retrieve(key=child.key).parent is None
-        assert parent.children == []
+        assert parent.retrieve_children() == []
 
     def test_set_parent_rejects_itself(self, client: sy.Synnax) -> None:
         """Should reject a range as its own parent."""
@@ -769,7 +780,7 @@ class TestRangeClient:
                 rng[f"{prefix}_[12]"].to_numpy()
 
     @pytest.mark.ranger
-    class TestRangeKV:
+    class TestRangeMetadata:
         def test_create_get_delete_single(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
                 name=random_name(),
@@ -794,6 +805,34 @@ class TestRangeClient:
             rng.metadata.delete(["test", "test2"])
             with pytest.raises(sy.exceptions.QueryError):
                 rng.metadata.get(["test", "test2"])
+
+        def test_get_metadata_by_range_key(self, client: sy.Synnax) -> None:
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            rng.metadata.create("test", "a")
+            metadata = client.ranges.get_metadata(rng.key)
+            assert metadata.get("test") == "a"
+            metadata.set("test", "b")
+            assert rng.metadata.get("test") == "b"
+
+        @pytest.mark.parametrize(
+            "spell",
+            [lambda k: str(k).upper(), lambda k: k.hex],
+            ids=["uppercase", "no_hyphens"],
+        )
+        def test_get_metadata_by_string_key(
+            self, client: sy.Synnax, spell: Callable[[UUID], str]
+        ) -> None:
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            rng.metadata.create("test", "a")
+            metadata = client.ranges.get_metadata(spell(rng.key))
+            metadata.set("test", "b")
+            assert rng.metadata.get("test") == "b"
 
         def test_create_existing_key(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(
@@ -843,7 +882,7 @@ class TestRangeClient:
             def create_first(
                 ctx: freighter.Context, next: freighter.Next
             ) -> freighter.Context:
-                if "/range/kv/create" in ctx.target + ctx.protocol:
+                if "/range/metadata/create" in ctx.target + ctx.protocol:
                     rng.metadata.create("test", "other")
                 return next(ctx)
 
@@ -916,7 +955,7 @@ class TestRangeClient:
                 name="parent1",
                 time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
             )
-            children = rng.children
+            children = rng.retrieve_children()
             assert isinstance(children, list)
             assert len(children) == 0
 
@@ -936,7 +975,7 @@ class TestRangeClient:
                 time_range=sy.Timestamp.now().span_range(3 * sy.TimeSpan.SECOND),
             )
 
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             assert isinstance(children, list)
             assert len(children) == 2
 
@@ -945,6 +984,40 @@ class TestRangeClient:
 
             child_names = {child.name for child in children}
             assert child_names == {"child1", "child2"}
+
+        def test_retrieve_parent(self, client: sy.Synnax) -> None:
+            """Should retrieve the parent of a child range"""
+            tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+            parent = client.ranges.create(name=random_name(), time_range=tr)
+            child = parent.create_child_range(name=random_name(), time_range=tr)
+            retrieved = child.retrieve_parent()
+            assert retrieved is not None
+            assert retrieved.key == parent.key
+            from_client = client.ranges.retrieve_parent(child.key)
+            assert from_client is not None
+            assert from_client.key == parent.key
+
+        def test_retrieve_parent_none(self, client: sy.Synnax) -> None:
+            """Should return None for a range with no parent"""
+            tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+            rng = client.ranges.create(name=random_name(), time_range=tr)
+            assert rng.retrieve_parent() is None
+            assert client.ranges.retrieve_parent(rng.key) is None
+
+        def test_retrieve_parent_reads_the_core(self, client: sy.Synnax) -> None:
+            """Should read the parent that the Core stores, not the local one"""
+            tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+            parent = client.ranges.create(name=random_name(), time_range=tr)
+            rng = client.ranges.create(name=random_name(), time_range=tr)
+            client.ranges.set_parent(rng.key, parent.key)
+            retrieved = rng.retrieve_parent()
+            assert retrieved is not None
+            assert retrieved.key == parent.key
+
+        def test_retrieve_parent_not_found(self, client: sy.Synnax) -> None:
+            """Should raise NotFoundError when no range has the key"""
+            with pytest.raises(sy.NotFoundError):
+                client.ranges.retrieve_parent(uuid4())
 
         def test_has_children(self, client: sy.Synnax) -> None:
             """Should mark a retrieved range that has a child range"""
@@ -985,7 +1058,7 @@ class TestRangeClient:
                 parent=parent_rng,
             )
             assert child.parent == parent_rng.key
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             assert child_name in {c.name for c in children}
 
         def test_create_single_range_with_parent_attaches(
@@ -1005,7 +1078,7 @@ class TestRangeClient:
                 )
             )
             assert child.parent == parent_rng.key
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             assert child_name in {c.name for c in children}
 
         def test_create_list_with_parent_attaches(self, client: sy.Synnax) -> None:
@@ -1035,7 +1108,7 @@ class TestRangeClient:
             )
             for c in created:
                 assert c.parent == parent_rng.key
-            children = parent_rng.children
+            children = parent_rng.retrieve_children()
             child_names = {c.name for c in children}
             assert names[0] in child_names
             assert names[1] in child_names

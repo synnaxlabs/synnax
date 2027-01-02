@@ -14,11 +14,12 @@ in `tests/` (Python).
 
 ## Live-Core tests
 
-Client (TS/Python/C++) tests, Pluto and Console live-Core specs, and Driver tests
-connect to a Core (login `synnax`/`synnax-test-password`). They read `SYNNAX_TEST_HOST`
-and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
-Vitest config reads them with `testCore()` from `@synnaxlabs/vite-plugin` and provides
-the address to every project as `synnaxTestCore`, as `console/vite.config.ts` does.
+Client (TS/Python/C++) tests, Pluto, Console, and Studio live-Core specs, and Driver
+tests connect to a Core (login `synnax`/`synnax-test-password`). They read
+`SYNNAX_TEST_HOST` and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs
+never read them: the Vitest config reads them with `testCore()` from
+`@synnaxlabs/vite-plugin` and provides the address to every project as `synnaxTestCore`,
+as `console/vite.config.ts` does.
 
 Parallel sessions share this machine. Build a Core from your worktree and run it on a
 free port. Never use, stop, or replace a Core that you did not start.
@@ -41,6 +42,8 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
 
 - `SYNNAX_TEST_PORT` does not move a Core. A Core reads `-l` (`--listen`) or
   `SYNNAX_LISTEN`.
+- `SYNNAX_TEST_DRIVER=true` makes the Console's sample project spec fail unless the
+  Core's embedded Driver runs its Arc programs. The integration workflow sets it.
 - A Core needs a license to answer API calls. It reads `SYNNAX_LICENSE_KEY`. Look for
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
@@ -65,6 +68,26 @@ there. To pin it to one Core, as the browser build is, set the
 
 `pnpm dev:console` stays on 5173, and its single-instance plugin blocks a second one.
 Use `pnpm dev:console-vite` for parallel work.
+
+## Console speed
+
+Measure what an action in the Console costs on your branch and on `main`, on a Core that
+you started:
+
+```bash
+SYNNAX_TEST_PORT=9190 pnpm --filter @synnaxlabs/console bench --base main
+```
+
+It builds both versions, opens each in its own page, and takes turns between them. For
+each action it prints the median and the range of the CPU time, and the load of the
+machine. It advises and gates nothing.
+
+- The time is of the page's main thread in Chromium, and of the page's whole process in
+  WebKit. Do not compare the two engines. WebKit needs macOS.
+- `--engine webkit` takes one engine, and `--rounds 20` narrows a wide range.
+- `--base-dir` and `--head-dir` name builds you already have.
+- `--scenario modals` measures connect forms instead of the largest property forms. To
+  measure another screen, add a `Scenario` beside `console/bench/forms.ts`.
 
 ## Integration testing (`/integration/`)
 

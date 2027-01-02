@@ -51,6 +51,7 @@ import {
   createTaskReadOnlyClient,
   deployAndAwaitTask,
   expectRedeployTooltip,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
   reportTaskRunning,
@@ -111,12 +112,6 @@ const deploy = async (taskKey: string) => {
   return deployed;
 };
 
-const retrieveReads = async (key: logix.controller.Key) =>
-  (await client.logix.controllers.retrieve({ key })).reads.map(({ tag, channel }) => ({
-    tag,
-    channel,
-  }));
-
 describe("Logix read task form", () => {
   it("should ask for a controller before it shows the channels", async () => {
     await createController(client);
@@ -126,7 +121,7 @@ describe("Logix read task form", () => {
     expect(screen.queryByLabelText("Tag")).toBeNull();
   });
 
-  it("should create a channel for each tag and bind them in order", async () => {
+  it("should create a channel for each tag", async () => {
     const controller = await createController(client);
     const prefix = uniqueName("Rate");
     const tags = [`Program:Main.${prefix}`, `${prefix}[3]`, `${prefix}.Valve`];
@@ -146,37 +141,40 @@ describe("Logix read task form", () => {
       [`${prefix}_3_`, "int16"],
       [`${prefix}_Valve`, "boolean"],
     ]);
-    expect(await retrieveReads(controller.key)).toEqual(
-      tags.map((tag, i) => ({ tag, channel: keys[i] })),
-    );
   });
 
-  it("should keep the channels and the bindings on a second deploy", async () => {
+  it("should keep the channels on a second deploy", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, [
       createChannel(uniqueName("Rate")),
       createChannel(uniqueName("Level")),
     ]);
     const first = await deploy(draft.key);
-    const reads = await retrieveReads(controller.key);
     const second = await deploy(draft.key);
     expect(second.config.channels).toEqual(first.config.channels);
-    expect(await retrieveReads(controller.key)).toEqual(reads);
   });
 
-  it("should read a tag of another task into its channel, whatever its case or data type", async () => {
+  it("should read into the channel that the user picks", async () => {
+    const picked = await client.channels.create({
+      name: uniqueName("logix_pick"),
+      dataType: "float32",
+    });
     const controller = await createController(client);
-    const tag = uniqueName("Rate");
-    const first = await deploy(
-      (await createDraft(client, controller.key, [createChannel(tag)])).key,
-    );
     const draft = await createDraft(client, controller.key, [
-      createChannel(tag.toUpperCase(), { dataType: "int32" }),
+      createChannel(uniqueName("Rate")),
     ]);
-    const [{ channel: key }] = (await deploy(draft.key)).config.channels;
-    expect(key).toBe(first.config.channels[0].channel);
-    const { dataType } = await client.channels.retrieve(key);
-    expect(dataType.toString()).toBe("float32");
+    const { container } = await renderRead(draft.key);
+    await pickChannel(
+      await screen.findByRole("button", { name: "Channel" }),
+      picked.name,
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.READ_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(picked.key);
   });
 
   it("should give two reads of one tag their own channels", async () => {
@@ -217,9 +215,6 @@ describe("Logix read task form", () => {
     expect(config.channels).toMatchObject([
       { channel: before.channel, dataType: "int32" },
     ]);
-    expect(await retrieveReads(controller.key)).toEqual([
-      { tag, channel: before.channel },
-    ]);
   });
 
   it("should show and keep a channel whose data type changed elsewhere", async () => {
@@ -243,45 +238,6 @@ describe("Logix read task form", () => {
     expect(dataType.toString()).toBe("float64");
   });
 
-  it("should not change a channel that the controller binds to another tag", async () => {
-    const controller = await createController(client);
-    const first = await createDraft(client, controller.key, [
-      createChannel(uniqueName("Rate")),
-    ]);
-    const [{ channel: key }] = (await deploy(first.key)).config.channels;
-    const draft = await createDraft(client, controller.key, [
-      createChannel(uniqueName("Speed"), { channel: key, dataType: "int16" }),
-    ]);
-    const { container } = await renderRead(draft.key);
-    await selectFromDropdown("int16", "int32");
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      Logix.Task.READ_SCHEMAS,
-    );
-    const [created, old] = await Promise.all(
-      [config.channels[0].channel, key].map(
-        async (k) => await client.channels.retrieve(k),
-      ),
-    );
-    expect(created.key).not.toBe(key);
-    expect(created.dataType.toString()).toBe("int32");
-    expect(old.dataType.toString()).toBe("float32");
-  });
-
-  it("should show the data type of the channel that another task gave a tag", async () => {
-    const controller = await createController(client);
-    const tag = uniqueName("Rate");
-    const first = await createDraft(client, controller.key, [createChannel(tag)]);
-    await deploy(first.key);
-    const second = await createDraft(client, controller.key, [
-      createChannel(tag, { dataType: "int16" }),
-    ]);
-    await renderRead(second.key);
-    expect(await findDialogTriggerByText("float32")).toBeTruthy();
-  });
-
   it("should give an added channel the data type that the last one shows", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, [
@@ -295,20 +251,6 @@ describe("Logix read task form", () => {
     await screen.findByText("float64");
     fireEvent.click(screen.getByText("Add channel"));
     await waitFor(() => expect(screen.getAllByText("float64")).toHaveLength(2));
-  });
-
-  it("should not take the channel of another task when no tag has its data type", async () => {
-    const controller = await createController(client);
-    const tag = uniqueName("Rate");
-    const first = await createDraft(client, controller.key, [createChannel(tag)]);
-    const [{ channel: key }] = (await deploy(first.key)).config.channels;
-    await client.channels.dispatch(key, [
-      channel.set({ path: ["data_type"], value: "string" }),
-    ]);
-    const second = await createDraft(client, controller.key, [createChannel(tag)]);
-    expect((await deploy(second.key)).config.channels[0].channel).not.toBe(key);
-    // The first task keeps its own, so the Driver can name the channel to fix.
-    expect((await deploy(first.key)).config.channels[0].channel).toBe(key);
   });
 
   it("should lock the data type of a channel that the user cannot edit", async () => {
@@ -363,13 +305,21 @@ describe("Logix read task form", () => {
     });
   });
 
+  it("should name the new channel of a program tag after the program", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const channels = [createChannel(`Program:Main.${tag}`)];
+    const draft = await createDraft(client, controller.key, channels);
+    await renderRead(draft.key);
+    expect(await screen.findByText(`Main_${tag}`)).toBeTruthy();
+  });
+
   it("should not start with an enabled channel that has no tag", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, [createChannel("")]);
     const { container } = await renderRead(draft.key);
     await clickFailedDeploy(container);
     await expectTagError(screen.getByLabelText("Tag"), "Tag is required");
-    expect(await retrieveReads(controller.key)).toEqual([]);
   });
 
   it("should save the scale of a number tag, and offer none for a boolean", async () => {
@@ -392,9 +342,22 @@ describe("Logix read task form", () => {
       expect(config.channels[0].scale).toBe(s.key);
     });
     expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
-    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Scaling" })).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Scaling" })).toBeNull();
+  });
+
+  it("should show the type and the scaling of an entry that names no type", async () => {
+    const s = await createScale(client);
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Untyped"), { dataType: undefined }),
+      createChannel(uniqueName("Scaled"), { dataType: undefined, scale: s.key }),
+    ]);
+    await renderRead(draft.key);
+    expect(await screen.findByText("float32")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Scaling: No scale" })).toBeTruthy();
+    expect(screen.getByText("float64")).toBeTruthy();
   });
 
   it("should pick a data type that keeps the fraction for a new scaled tag", async () => {
@@ -546,6 +509,27 @@ describe("Logix read task form", () => {
       );
     });
 
+    it("should put the channel of a dropped tag in the folder of the last one", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const draft = await createDraft(client, controller.key, [
+        createChannel("Speed", { name: "engine.speed" }),
+      ]);
+      await renderRead(draft.key);
+      dragOnto(await screen.findByText("Rate"), await screen.findByLabelText("Tag"));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Logix.Task.READ_SCHEMAS,
+        });
+        expect(config.channels.map(({ name }) => name)).toEqual([
+          "engine.speed",
+          "engine.",
+        ]);
+      });
+    });
+
     it("should take nothing from the browser of another controller", async () => {
       const { controller } = await createBrowsedController(client, {
         tags: [createItem("Rate")],
@@ -630,7 +614,7 @@ describe("Logix read task form", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(async () =>
         expect(await retrieveTags(draft.key)).toEqual([
-          { tag: "tank.level", dataType: "float32" },
+          { tag: "tank.level", dataType: undefined },
           { tag: "Tank.Full", dataType: "boolean" },
         ]),
       );

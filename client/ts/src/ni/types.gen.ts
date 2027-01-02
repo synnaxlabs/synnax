@@ -15,6 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { niDevice } from "@/ni/device";
 import { minMaxValZ } from "@/ni/range";
+import { scaledZ } from "@/ni/scaled";
 import { scale } from "@/scale";
 import { task } from "@/task";
 
@@ -364,11 +365,15 @@ export interface BaseAOChannel extends z.infer<typeof baseAOChannelZ> {}
 const diChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
-  /** name is the human-readable channel name. */
+  /**
+   * name is the path of the channel that a deploy creates, such as
+   * engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from acquisition. */
   disabled: z.boolean().default(false),
-  /** channel is the Synnax channel that raw samples are written to. */
+  /** channel is the Synnax channel that samples are written to. */
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
@@ -391,9 +396,17 @@ const doChannelZSchema = z.object({
   cmdChannel: channel.keyZ.default(0),
   /** stateChannel is the Synnax channel the output state is written to. */
   stateChannel: channel.keyZ.default(0),
-  /** cmdChannelName is the human-readable name of the command channel. */
+  /**
+   * cmdChannelName is the path of the command channel that a deploy creates, such as
+   * engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
   cmdChannelName: z.string().default(""),
-  /** stateChannelName is the human-readable name of the state channel. */
+  /**
+   * stateChannelName is the path of the state channel that a deploy creates, such as
+   * engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in
+   * a dot, gives the channel its default name.
+   */
   stateChannelName: z.string().default(""),
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
@@ -422,18 +435,25 @@ type ScanConfigZSchema = typeof scanConfigZSchema;
 export interface ScanConfigZ extends ScanConfigZSchema {}
 export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
-const scaledZSchema = z.object({
-  /**
-   * scale is the key of the scale that turns the value of the port into the value of
-   * the channel, if any. An output uses it backwards.
-   */
-  scale: zod.nullToUndefined(scale.keyZ),
+
+const commandedAOChannelZSchema = scaledZ.extend({
+  cmdChannel: channel.keyZ.default(0),
+  stateChannel: channel.keyZ.default(0),
+  cmdChannelName: z.string().default(""),
+  stateChannelName: z.string().default(""),
 });
-type ScaledZSchema = typeof scaledZSchema;
-export interface ScaledZ extends ScaledZSchema {}
-/** Scaled holds the scale of a port. */
-export const scaledZ: ScaledZ = scaledZSchema;
-export interface Scaled extends z.infer<typeof scaledZ> {}
+type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
+export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
+export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
+export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
+
+const scaledInputZSchema = scaledZ.extend({
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
+});
+type ScaledInputZSchema = typeof scaledInputZSchema;
+export interface ScaledInputZ extends ScaledInputZSchema {}
+export const scaledInputZ: ScaledInputZ = scaledInputZSchema;
+export interface ScaledInput extends z.infer<typeof scaledInputZ> {}
 
 const builtinCJCZSchema = z.object({
   source: z.literal("builtin"),
@@ -523,25 +543,6 @@ type DigitalWriteConfigZSchema = typeof digitalWriteConfigZSchema;
 export interface DigitalWriteConfigZ extends DigitalWriteConfigZSchema {}
 export const digitalWriteConfigZ: DigitalWriteConfigZ = digitalWriteConfigZSchema;
 export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
-
-const commandedAOChannelZSchema = scaledZ.extend({
-  cmdChannel: channel.keyZ.default(0),
-  stateChannel: channel.keyZ.default(0),
-  cmdChannelName: z.string().default(""),
-  stateChannelName: z.string().default(""),
-});
-type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
-export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
-export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
-export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
-
-const scaledInputZSchema = scaledZ.extend({
-  raw: zod.nullToUndefined(scale.rawReadingsZ),
-});
-type ScaledInputZSchema = typeof scaledInputZSchema;
-export interface ScaledInputZ extends ScaledInputZSchema {}
-export const scaledInputZ: ScaledInputZ = scaledInputZSchema;
-export interface ScaledInput extends z.infer<typeof scaledInputZ> {}
 
 const aoCurrentChannelZSchema = baseAOChannelZ
   .extend(minMaxValZ.shape)

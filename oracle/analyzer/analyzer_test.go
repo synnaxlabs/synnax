@@ -54,6 +54,30 @@ var _ = Describe("Analyzer", func() {
 		loader = NewMockFileLoader()
 	})
 
+	It(
+		"Should remove the shared indent and outer blank lines of a triple string",
+		func() {
+			source := `
+User struct {
+    key uint32
+
+    @doc value """
+        names a person.
+
+        It holds:
+            an indented line.
+    """
+}
+`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			user := MustBeOK(table.Get("test.User"))
+			Expect(doc.Get(user.Domains)).To(Equal(
+				"names a person.\n\nIt holds:\n    an indented line.",
+			))
+		},
+	)
+
 	Describe("Qualified type references", func() {
 		It("Should reject a namespace the file does not import", func() {
 			source := `
@@ -476,6 +500,17 @@ Entry struct {
 			))
 		})
 
+		It("Should reject a constant declared in a version file", func() {
+			diag := analyzeAt(`
+Names const string[] = ["a"]
+`,
+				"schemas/synnax/versions/channel/v0.oracle", "v0")
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				`declare "Names" in the live schema, not a version file`,
+			))
+		})
+
 		It("Should reject an action declared in a union in a version file", func() {
 			diag := analyzeAt(`
 Entry union on type {
@@ -741,6 +776,30 @@ Node union on variant {
 			Expect(diag).To(HaveNoDiagnostics())
 		})
 
+		It("Should accept @go imex schema", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go imex schema
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+		})
+
+		It("Should accept @go imex prepare", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go imex prepare
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+		})
+
 		It("Should error when @go imex carries an unknown argument", func() {
 			source := `
 				@go output "out"
@@ -752,7 +811,8 @@ Node union on variant {
 			_, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring(
-				"malformed @go imex; the marker takes no argument, body, or hand",
+				"malformed @go imex; the marker takes no argument, body, hand, " +
+					"prepare, or schema",
 			))
 		})
 
@@ -2827,6 +2887,95 @@ Node union on variant {
 			`, "test.Chan does not give each item a required bool field on"),
 		)
 
+		It(
+			"Should give an lte rule to the structs that extend its struct",
+			func() {
+				table, diag := Analyze(`
+				Base struct {
+					sample_rate float64 = 10
+					stream_rate float64 = 5 { @validate lte sample_rate }
+				}
+				Child struct extends Base {
+					sample_rate float64 = 50
+					stream_rate float64 = 25
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				want := []validation.AtMost{{Field: "stream_rate", Max: "sample_rate"}}
+				Expect(validation.AtMosts(MustBeOK(table.Get("test.Base")), table)).
+					To(Equal(want))
+				Expect(validation.AtMosts(MustBeOK(table.Get("test.Child")), table)).
+					To(Equal(want))
+			},
+		)
+
+		DescribeTable(
+			"Should reject an lte rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a struct", `
+				Entry struct {
+					a float64
+					@validate lte a
+				}
+			`, "test.Entry has an lte rule, but only a struct field can have one"),
+			Entry("with no field", `
+				Entry struct {
+					a float64 { @validate lte }
+				}
+			`, "test.Entry.a has an lte rule, but must be lte <field>"),
+			Entry("with an unknown field", `
+				Entry struct {
+					a float64 { @validate lte b }
+				}
+			`, "test.Entry.a has an lte rule, but test.Entry has no field b"),
+			Entry("with the field itself", `
+				Entry struct {
+					a float64 { @validate lte a }
+				}
+			`, "but a field cannot bound itself"),
+			Entry("with an optional field", `
+				Entry struct {
+					a float64 { @validate lte b }
+					b float64?
+				}
+			`, "but both fields must be required numbers"),
+			Entry("with a field that is not a number", `
+				Entry struct {
+					a float64 { @validate lte b }
+					b string
+				}
+			`, "but both fields must be required numbers"),
+			Entry("with fields of different types", `
+				Entry struct {
+					a float64 { @validate lte b }
+					b float32
+				}
+			`, "but the two fields have different types"),
+			Entry("with integers", `
+				Entry struct {
+					a int32 = 1 { @validate lte b }
+					b int32 = 2
+				}
+			`, "but both fields must be floating-point numbers"),
+			Entry("with a field that has no default", `
+				Entry struct {
+					a float64 = 1 { @validate lte b }
+					b float64
+				}
+			`, "but both fields must have a default"),
+			Entry("in a struct that drops the bound", `
+				Base struct {
+					a float64 = 1 { @validate lte b }
+					b float64 = 2
+				}
+				Entry struct extends Base { -b }
+			`, "test.Entry.a has an lte rule, but test.Entry has no field b"),
+		)
+
 		DescribeTable(
 			"Should reject a length rule on a field that is not a string or bytes",
 			func(source string) {
@@ -3285,6 +3434,37 @@ Node union on variant {
 				}
 			`, `enum More: member c is an integer, but member b is a string`),
 		)
+
+		It("Should collect a member that has a keyword as its name", func() {
+			table, diag := Analyze(`
+				Kind enum {
+					chan = 1
+					struct = 2 {
+						@doc value "is a struct."
+					}
+				}
+			`, "e", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.Error())
+			form, ok := table.MustGet("e.Kind").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.Values).To(HaveLen(2))
+			Expect(form.Values[1].Name).To(Equal("struct"))
+			Expect(form.Values[1].IntValue()).To(BeEquivalentTo(2))
+			Expect(form.Values[1].Domains).To(HaveKey("doc"))
+		})
+
+		It("Should name a keyword member in a mixed kind error", func() {
+			_, diag := Analyze(`
+				Kind enum {
+					chan = 1
+					struct = "struct"
+				}
+			`, "e", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.Error()).To(ContainSubstring(
+				"enum Kind: member struct is a string, but member chan is an integer",
+			))
+		})
 
 		It("Should collect enum value domains", func() {
 			source := `
@@ -6739,6 +6919,195 @@ Node union on variant {
 		)
 
 		DescribeTable(
+			"Should reject a literal that does not fit its type",
+			func(decl, msg string) {
+				source := "Kind enum {\n\tforce = \"force\"\n}\n\n" +
+					"Unit struct {\n\tsymbol string\n\tkind Kind\n" +
+					"\tfactor float64 = 1\n\talias string?\n}\n\n" + decl + "\n"
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(msg))
+			},
+			Entry(
+				"a field the struct does not declare",
+				"Item struct {\n\tu Unit = { symbol = \"N\", kind = force, ratio = 2 }\n}",
+				`default of field "u" in "Item" sets "ratio", which Unit does not declare`,
+			),
+			Entry(
+				"a field set twice",
+				"Item struct {\n"+
+					"\tu Unit = { symbol = \"N\", symbol = \"n\", kind = force }\n}",
+				`default of field "u" in "Item" sets "symbol" of Unit twice`,
+			),
+			Entry(
+				"a missing field with no default",
+				"Item struct {\n\tu Unit = { symbol = \"N\" }\n}",
+				`default of field "u" in "Item" leaves out "kind", which Unit requires`,
+			),
+			Entry(
+				"a field in an array element",
+				"Item struct {\n"+
+					"\tu Unit[] = [{ symbol = \"N\", kind = force, ratio = 2 }]\n}",
+				`sets "ratio", which Unit does not declare`,
+			),
+			Entry(
+				"a field of a union variant",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n"+
+					"\ts Shape = { kind = \"line\", length = 1, width = 2 }\n}",
+				`sets "width", which Shape does not declare`,
+			),
+			Entry(
+				"a union variant that does not exist",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"arc\", length = 1 }\n}",
+				`names no variant of Shape in "kind"`,
+			),
+			Entry(
+				"an unknown enum member",
+				"Item struct {\n\tu Unit = { symbol = \"N\", kind = mass }\n}",
+				`has the name mass for "kind", whose type is Kind`,
+			),
+			Entry(
+				"text for a number",
+				"Item struct {\n"+
+					"\tu Unit = { symbol = \"N\", kind = force, factor = \"2\" }\n}",
+				`has the text "2" for "factor", whose type is float64`,
+			),
+			Entry(
+				"a number for text",
+				"Item struct {\n\tu Unit = { symbol = 2, kind = force }\n}",
+				`has the number 2 for "symbol", whose type is string`,
+			),
+			Entry(
+				"a fraction for a whole number",
+				"Step struct {\n\tcount uint8\n}\n\n"+
+					"Item struct {\n\ts Step = { count = 1.5 }\n}",
+				`has the number 1.5 for "count", whose type is uint8`,
+			),
+			Entry(
+				"a whole fraction for an integer",
+				"Step struct {\n\tcount uint8\n}\n"+
+					"Item struct {\n\ts Step = { count = 1.0 }\n}",
+				`has the number 1.0 for "count", whose type is uint8`,
+			),
+			Entry(
+				"a number for a text type argument",
+				"Box struct<T> {\n\tvalue T\n}\n\n"+
+					"Item struct {\n\tb Box<string> = { value = 1 }\n}",
+				`has the number 1 for "value", whose type is string`,
+			),
+			Entry(
+				"an array for a struct",
+				"Item struct {\n\tu Unit = [1]\n}",
+				`has an array for "u", whose type is Unit`,
+			),
+			Entry(
+				"a struct for an array",
+				"Item struct {\n\tu Unit[] = { symbol = \"N\", kind = force }\n}",
+				`has a struct for "u", whose type is an array`,
+			),
+			Entry(
+				"a number for an array",
+				"Path struct {\n\tpoints float64[]\n}\n\n"+
+					"Item struct {\n\tp Path = { points = 1 }\n}",
+				`has the number 1 for "points", whose type is an array`,
+			),
+			Entry(
+				"an array for a map",
+				"Item struct {\n\tm map<string, int32> = [1]\n}",
+				`has an array for "m", whose type is a map`,
+			),
+			Entry(
+				"a number other than 0 for a uuid",
+				"Item struct {\n\tkeys uuid[] = [1]\n}",
+				`has the number 1 for "keys", whose type is uuid`,
+			),
+			Entry(
+				"a union with no discriminator",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { length = 1 }\n}",
+				`names no variant of Shape in "kind"`,
+			),
+			Entry(
+				"a missing field of a union variant",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"line\" }\n}",
+				`leaves out "length", which Shape requires`,
+			),
+			Entry(
+				"a missing field of a union variant named alone",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape[] = [line]\n}",
+				`leaves out "length", which Shape requires`,
+			),
+			Entry(
+				"a value that fits only the union base's type of a restated field",
+				"Base struct {\n\tsize string\n}\n\n"+
+					"Shape union on kind extends Base {\n"+
+					"\tline {\n\t\tsize float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"line\", size = \"1\" }\n}",
+				`has the text "1" for "size", whose type is float64`,
+			),
+		)
+
+		DescribeTable(
+			"Should accept a literal that fits its type",
+			func(decl string) {
+				source := "Kind enum {\n\tforce = \"force\"\n}\n\n" +
+					"Unit struct {\n\tsymbol string\n\tkind Kind\n" +
+					"\tfactor float64 = 1\n\talias string?\n}\n\n" + decl + "\n"
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag).To(HaveNoDiagnostics())
+			},
+			Entry(
+				"without the optional and defaulted fields",
+				"Item struct {\n\tu Unit = { symbol = \"N\", kind = force }\n}",
+			),
+			Entry(
+				"with every field, and a whole number for a fraction",
+				"Item struct {\n"+
+					"\tu Unit = { symbol = \"N\", kind = force, factor = 2, alias = \"n\" }\n}",
+			),
+			Entry(
+				"for the empty value of a struct with required fields",
+				"Item struct {\n\tu Unit = {}\n}",
+			),
+			Entry(
+				"for a type argument",
+				"Box struct<T> {\n\tvalue T\n}\n\n"+
+					"Item struct {\n\tb Box<string> = { value = \"a\" }\n}",
+			),
+			Entry(
+				"for an enum member by its generated name",
+				"Item struct {\n\tu Unit = { symbol = \"N\", kind = KindForce }\n}",
+			),
+			Entry(
+				"for a union variant",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"line\", length = 1 }\n}",
+			),
+			Entry(
+				"without a base field that the union variant restates with a default",
+				"Base struct {\n\tname string\n}\n\n"+
+					"Shape union on kind extends Base {\n"+
+					"\tline {\n\t\tname string = \"a\"\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"line\", length = 1 }\n}",
+			),
+			Entry(
+				"for a union variant named alone",
+				"Shape union on kind {\n\tnone {}\n}\n\n"+
+					"Item struct {\n\ts Shape[] = [none]\n}",
+			),
+			Entry("for the zero uuid", "Item struct {\n\tkeys uuid[] = [0]\n}"),
+			Entry(
+				"for the entries of a map and a record",
+				"Item struct {\n\tm map<string, int32> = { a = 1 }\n"+
+					"\tr record = { a = [1] }\n}",
+			),
+		)
+
+		DescribeTable(
 			"Should check a generic type against its type argument",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
@@ -8388,6 +8757,30 @@ var _ = Describe("Union enum discriminator", func() {
 				"test.Method, which is omitted in ts",
 		))
 	})
+	DescribeTable(
+		"Should reject a variant type omitted in a language the union generates in",
+		func(lang string) {
+			source := `
+				@` + lang + ` output "out"
+				Credentials struct {
+					username string
+					@` + lang + ` omit
+				}
+				Proof union on method {
+					password Credentials
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.String()).To(ContainSubstring(
+				"test.Proof generates for " + lang + " but variant password " +
+					"references test.Credentials, which is omitted in " + lang,
+			))
+		},
+		Entry("Go", "go"),
+		Entry("TypeScript", "ts"),
+		Entry("Python", "py"),
+		Entry("C++", "cpp"),
+	)
 	Describe("Imported enum and variant bases", func() {
 		BeforeEach(func() {
 			loader.Add("schemas/x/payload", `
@@ -8502,7 +8895,7 @@ Op union on mode Mode {
 	})
 
 	DescribeTable("Should check whether an imex type reaches an enum with @removed",
-		func(field string, ok bool) {
+		func(field, marker string, ok bool) {
 			diag := analyze(`Mode enum {
     read = "read"
 
@@ -8517,7 +8910,7 @@ Doc struct {
     key  uuid
     ` + field + `
 
-    @go imex
+    @go imex ` + marker + `
 }`)
 			if ok {
 				Expect(diag).To(HaveNoDiagnostics())
@@ -8527,10 +8920,12 @@ Doc struct {
 				"Doc has @go imex and reaches enum test.Mode, which has @removed",
 			))
 		},
-		Entry("a direct field", "mode Mode", false),
-		Entry("a nested struct", "access Access", false),
-		Entry("an array", "modes Mode[]", false),
-		Entry("an omit field", "mode Mode { @go marshal omit }", true),
+		Entry("a direct field", "mode Mode", "", false),
+		Entry("a nested struct", "access Access", "", false),
+		Entry("an array", "modes Mode[]", "", false),
+		Entry("a hand-written export", "mode Mode", "hand", false),
+		Entry("an omit field", "mode Mode { @go marshal omit }", "", true),
+		Entry("only a generated schema", "mode Mode", "schema", true),
 	)
 
 	It("Should refuse @removed on a type that is not an enum", func() {

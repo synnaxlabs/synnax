@@ -20,6 +20,7 @@ SELF_REPORTING = {
     "Agent - Lint",
     "Agent - Nightly",
     "Check - Runners",
+    "Check - Stations",
     "Nightly",
     "Test - HITL",
 }

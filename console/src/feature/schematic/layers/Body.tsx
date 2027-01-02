@@ -35,6 +35,7 @@ import {
   HAUL_TYPE,
   Item,
   ITEM_CLASS,
+  Within,
 } from "@/feature/schematic/layers/Item";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -55,12 +56,13 @@ interface Index {
 const indexOf = (tree: Branch[]): Index => {
   const parent = new Map<string, string>();
   const branch = new Map<string, Branch>();
-  const visit = (level: Branch[], holder?: string): void =>
-    level.forEach((b) => {
+  const visit = (level: Branch[], holder?: string): void => {
+    for (const b of level) {
       branch.set(b.key, b);
       if (holder != null) parent.set(b.key, holder);
       if (b.children != null) visit(b.children, b.key);
-    });
+    }
+  };
   visit(tree);
   return { parent, branch };
 };
@@ -127,6 +129,14 @@ export const Body = ({ term }: BodyProps): ReactElement => {
     )
       treeSelected.push(i.key);
 
+  // The items that a selected item holds come along with it, so they show fainter.
+  const treeSelectedSet = new Set(treeSelected);
+  const isWithin = (k: string): boolean => {
+    const holder = parent.get(k);
+    return holder != null && (treeSelectedSet.has(holder) || isWithin(holder));
+  };
+  const within = treeSelected.filter(isWithin);
+
   // Only a selection made on the canvas opens the items that hold it, so an item picked
   // here stays as the person left it. An item whose holder is selected shows in it.
   const selection = idOf(selected);
@@ -137,7 +147,8 @@ export const Body = ({ term }: BodyProps): ReactElement => {
       for (const k of selected) {
         const chain: string[] = [];
         for (let p = parent.get(k); p != null; p = parent.get(p)) chain.push(p);
-        if (!chain.some((p) => selectedSet.has(p))) chain.forEach((p) => reveal.add(p));
+        if (!chain.some((p) => selectedSet.has(p)))
+          for (const p of chain) reveal.add(p);
       }
       const closed = [...reveal].filter((k) => !expanded.includes(k));
       if (closed.length > 0) setExpanded([...expanded, ...closed]);
@@ -255,7 +266,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
 
   // The canvas owns the menu. A right-click selects the item unless the selection
   // already holds all of it, and the menu acts on the selection.
-  const handleMenu = (k: string, e: MouseEvent, renamable: boolean) => {
+  const handleMenu = (k: string, e: MouseEvent, renameable: boolean) => {
     const held = heldBy(k);
     const keys = held.every((h) => selectedSet.has(h)) ? selected : pick(held);
     const folder = branch.get(k)?.children != null;
@@ -264,7 +275,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
       at: { x: e.clientX, y: e.clientY },
       items: (
         <>
-          {renamable && (
+          {renameable && (
             <ContextMenu.RenameItem onClick={() => Text.edit(List.itemNameID(k))} />
           )}
           <Diagram.Menu.ZoomItem command="selection" />
@@ -290,7 +301,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
     drag: (k, e) => actionsRef.current.drag(k, e),
     dragEnd: (e) => actionsRef.current.dragEnd(e),
     drop: (target, zone, hauled) => actionsRef.current.drop(target, zone, hauled),
-    menu: (k, e, renamable) => actionsRef.current.menu(k, e, renamable),
+    menu: (k, e, renameable) => actionsRef.current.menu(k, e, renameable),
     open: () => actionsRef.current.open(),
   };
 
@@ -322,18 +333,19 @@ export const Body = ({ term }: BodyProps): ReactElement => {
       onClick={handleClick}
       onContextMenu={handleContextMenu}
     >
-      <ActionsContext value={actions}>
-        <Tree.Tree<string, Schematic.Layers.Item>
-          {...treeProps}
-          onSelect={handleSelect}
-          shape={shape}
-          showRules
-          getItem={store.getItem}
-          subscribe={store.subscribe}
-        >
-          {item}
-        </Tree.Tree>
-      </ActionsContext>
+      <Within.Context value={within}>
+        <ActionsContext value={actions}>
+          <Tree.Tree<string, Schematic.Layers.Item>
+            {...treeProps}
+            onSelect={handleSelect}
+            shape={shape}
+            getItem={store.getItem}
+            subscribe={store.subscribe}
+          >
+            {item}
+          </Tree.Tree>
+        </ActionsContext>
+      </Within.Context>
     </Flex.Box>
   );
 };

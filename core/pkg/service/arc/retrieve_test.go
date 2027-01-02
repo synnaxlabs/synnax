@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -75,12 +75,12 @@ var _ = Describe("Retrieve", func() {
 		})
 
 		It(
-			"Should return only the Arcs in the given directories",
+			"Should return only the Arcs in the given folders",
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
 				w := svc.NewWriter(tx)
-				root := rootDirectory(ctx, tx).Key
-				dirs := []directory.Directory{{Name: "lib"}, {Name: "other"}}
+				root := rootFolder(ctx, tx).Key
+				folders := []folder.Folder{{Name: "lib"}, {Name: "other"}}
 				arcs := make([]arc.Arc, 3)
 				for i, name := range []string{"in_lib", "in_other", "in_root"} {
 					arcs[i] = newModule(
@@ -91,14 +91,14 @@ var _ = Describe("Retrieve", func() {
 					)
 					Expect(w.Create(ctx, &arcs[i])).To(Succeed())
 				}
-				for i := range dirs {
-					Expect(w.CreateDirectory(ctx, &dirs[i], root)).To(Succeed())
-					Expect(w.Move(ctx, root, dirs[i].Key, arcs[i].ResourceID())).
+				for i := range folders {
+					Expect(w.CreateFolder(ctx, &folders[i], root)).To(Succeed())
+					Expect(w.Move(ctx, root, folders[i].Key, arcs[i].ResourceID())).
 						To(Succeed())
 				}
 				var res []arc.Arc
 				Expect(svc.NewRetrieve().
-					Where(arc.MatchDirectories(dirs[0].Key, dirs[1].Key)).
+					Where(arc.MatchFolders(folders[0].Key, folders[1].Key)).
 					Entries(&res).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(res).To(ConsistOf(

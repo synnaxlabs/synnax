@@ -84,6 +84,7 @@ import {
   LuChartNoAxesGantt,
   LuCircle,
   LuCopy,
+  LuEthernetPort,
   LuFile,
   LuFileBadge,
   LuFolder,
@@ -114,6 +115,7 @@ import {
   MdAlignVerticalBottom,
   MdAlignVerticalCenter,
   MdAlignVerticalTop,
+  MdAlternateEmail,
   MdAreaChart,
   MdArrowOutward,
   MdAutoAwesome,
@@ -222,6 +224,7 @@ import {
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
+  PiTextAa,
   PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
@@ -233,10 +236,12 @@ import {
 } from "react-icons/pi";
 import {
   RiDashboardFill,
+  RiMergeCellsHorizontal,
   RiProgress1Line,
   RiProgress4Line,
   RiProgress8Line,
   RiSettings3Fill,
+  RiSplitCellsHorizontal,
 } from "react-icons/ri";
 import { RxComponentBoolean, RxReset } from "react-icons/rx";
 import {
@@ -281,6 +286,7 @@ import {
   TbBorderNone,
   TbBorderOuter,
   TbBorderRight,
+  TbBorderSides,
   TbBorderTop,
   TbBorderVertical,
   TbBoxAlignTopLeft,
@@ -297,6 +303,8 @@ import {
   TbEraser,
   TbFlipHorizontal,
   TbFlipVertical,
+  TbFreezeColumn,
+  TbFreezeRow,
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
@@ -310,6 +318,8 @@ import {
   TbRowRemove,
   TbRuler2,
   TbShape,
+  TbSpacingHorizontal,
+  TbSpacingVertical,
   TbStack2,
   TbStack2Filled,
   TbStrokeStraight,
@@ -331,6 +341,7 @@ import { withBrandColor } from "@/icon/Colored";
 import { Device } from "@/icon/Device";
 import { EtherCAT } from "@/icon/EtherCAT";
 import { Fitting } from "@/icon/Fitting";
+import { FreezeColOff, FreezeRowOff } from "@/icon/Freeze";
 import {
   createFromPath,
   type IconProps,
@@ -396,6 +407,14 @@ export const Undo = wrapSVGIcon(MdUndo, "undo");
 export const Redo = wrapSVGIcon(MdRedo, "redo");
 export const Close = wrapSVGIcon(FaXmark, "close");
 export const CloseThin = wrapSVGIcon(AiOutlineClose, "close-thin");
+export const CloseTab = createFromPath(
+  "close-tab",
+  "M4 4H20C21.38 4 22.5 5.12 22.5 6.5V17.5C22.5 18.88 21.38 20 20 20H4C2.62 20 1.5 18.88 1.5 17.5V6.5C1.5 5.12 2.62 4 4 4ZM11.62 9.48 14.13 12 11.62 14.52 13.38 16.28 15.9 13.77 18.42 16.28 20.18 14.52 17.67 12 20.18 9.48 18.42 7.72 15.9 10.23 13.38 7.72ZM5 10.8C4.78 10.8 4.6 10.98 4.6 11.2V12.8C4.6 13.02 4.78 13.2 5 13.2H9.4C9.62 13.2 9.8 13.02 9.8 12.8V11.2C9.8 10.98 9.62 10.8 9.4 10.8Z",
+);
+export const CloseWindow = createFromPath(
+  "close-window",
+  "M3.5 3.5H20.5C21.33 3.5 22 4.17 22 5V19C22 19.83 21.33 20.5 20.5 20.5H3.5C2.67 20.5 2 19.83 2 19V5C2 4.17 2.67 3.5 3.5 3.5ZM4 8.6V18C4 18.28 4.22 18.5 4.5 18.5H19.5C19.78 18.5 20 18.28 20 18V8.6ZM8.16 12.04 9.64 10.56 12 12.92 14.36 10.56 15.84 12.04 13.48 14.4 15.84 16.76 14.36 18.24 12 15.88 9.64 18.24 8.16 16.76 10.52 14.4Z",
+);
 export const Info = wrapSVGIcon(BsFillInfoSquareFill, "info");
 export const Warning = wrapSVGIcon(AiFillWarning, "warning");
 export const Check = wrapSVGIcon(AiOutlineCheck, "check");
@@ -582,13 +601,30 @@ export const Corner = wrapSVGIcon(TbBorderCornerSquare, "corner");
 export const Handles = wrapSVGIcon(TbShape, "handles");
 export const Annotate = wrapSVGIcon(MdLabel, "annotate");
 export const Zoom = wrapSVGIcon(PiMagnifyingGlassBold, "zoom");
+export const ZoomIn = createFromPath(
+  "zoom-in",
+  "M19 10.5C19 12.41 18.37 14.18 17.3 15.6L22.25 20.55L20.55 22.25L15.6 17.3C14.18 18.37 12.41 19 10.5 19C5.81 19 2 15.19 2 10.5C2 5.81 5.81 2 10.5 2C15.19 2 19 5.81 19 10.5ZM17 10.5C17 6.91 14.09 4 10.5 4C6.91 4 4 6.91 4 10.5C4 14.09 6.91 17 10.5 17C14.09 17 17 14.09 17 10.5ZM9.9 6.8H11.1C11.32 6.8 11.5 6.98 11.5 7.2V9.5H13.8C14.02 9.5 14.2 9.68 14.2 9.9V11.1C14.2 11.32 14.02 11.5 13.8 11.5H11.5V13.8C11.5 14.02 11.32 14.2 11.1 14.2H9.9C9.68 14.2 9.5 14.02 9.5 13.8V11.5H7.2C6.98 11.5 6.8 11.32 6.8 11.1V9.9C6.8 9.68 6.98 9.5 7.2 9.5H9.5V7.2C9.5 6.98 9.68 6.8 9.9 6.8Z",
+);
+export const ZoomOut = createFromPath(
+  "zoom-out",
+  "M19 10.5C19 12.41 18.37 14.18 17.3 15.6L22.25 20.55L20.55 22.25L15.6 17.3C14.18 18.37 12.41 19 10.5 19C5.81 19 2 15.19 2 10.5C2 5.81 5.81 2 10.5 2C15.19 2 19 5.81 19 10.5ZM17 10.5C17 6.91 14.09 4 10.5 4C6.91 4 4 6.91 4 10.5C4 14.09 6.91 17 10.5 17C14.09 17 17 14.09 17 10.5ZM7.2 9.5H13.8C14.02 9.5 14.2 9.68 14.2 9.9V11.1C14.2 11.32 14.02 11.5 13.8 11.5H7.2C6.98 11.5 6.8 11.32 6.8 11.1V9.9C6.8 9.68 6.98 9.5 7.2 9.5Z",
+);
+export const ZoomToSelection = createFromPath(
+  "zoom-to-selection",
+  "M8 7H16C16.55 7 17 7.45 17 8V16C17 16.55 16.55 17 16 17H8C7.45 17 7 16.55 7 16V8C7 7.45 7.45 7 8 7ZM3.5 2H7.5V4H4.5C4.22 4 4 4.22 4 4.5V7.5H2V3.5C2 2.67 2.67 2 3.5 2ZM22 7.5H20V4.5C20 4.22 19.78 4 19.5 4H16.5V2H20.5C21.33 2 22 2.67 22 3.5ZM4 16.5V19.5C4 19.78 4.22 20 4.5 20H7.5V22H3.5C2.67 22 2 21.33 2 20.5V16.5ZM16.5 20H19.5C19.78 20 20 19.78 20 19.5V16.5H22V20.5C22 21.33 21.33 22 20.5 22H16.5Z",
+);
 export const Selection = wrapSVGIcon(PiSelectionPlusBold, "selection");
+export const ClearSelection = createFromPath(
+  "clear-selection",
+  "M6.86 8.34 8.34 6.86 12 10.52 15.66 6.86 17.14 8.34 13.48 12 17.14 15.66 15.66 17.14 12 13.48 8.34 17.14 6.86 15.66 10.52 12ZM3.5 2H7.5V4H4.5C4.22 4 4 4.22 4 4.5V7.5H2V3.5C2 2.67 2.67 2 3.5 2ZM22 7.5H20V4.5C20 4.22 19.78 4 19.5 4H16.5V2H20.5C21.33 2 22 2.67 22 3.5ZM4 16.5V19.5C4 19.78 4.22 20 4.5 20H7.5V22H3.5C2.67 22 2 21.33 2 20.5V16.5ZM16.5 20H19.5C19.78 20 20 19.78 20 19.5V16.5H22V20.5C22 21.33 21.33 22 20.5 22H16.5Z",
+);
 export const Pan = wrapSVGIcon(GrPan, "pan");
 export const Rule = wrapSVGIcon(MdSquareFoot, "rule");
 export const User = wrapSVGIcon(MdPerson, "user");
 export const Role = wrapSVGIcon(MdPeople, "role");
 export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
+export const Handle = wrapSVGIcon(MdAlternateEmail, "handle");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
 export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
@@ -607,6 +643,11 @@ export const Border = {
   Left: wrapSVGIcon(TbBorderLeft, "border-left"),
   Right: wrapSVGIcon(TbBorderRight, "border-right"),
 };
+export const Padding = {
+  Vertical: wrapSVGIcon(TbSpacingVertical, "padding-vertical"),
+  Horizontal: wrapSVGIcon(TbSpacingHorizontal, "padding-horizontal"),
+  Each: wrapSVGIcon(TbBorderSides, "padding-each"),
+};
 export const Insert = {
   Row: {
     Above: wrapSVGIcon(TbRowInsertTop, "insert-row-above"),
@@ -616,6 +657,12 @@ export const Insert = {
     Left: wrapSVGIcon(TbColumnInsertLeft, "insert-col-left"),
     Right: wrapSVGIcon(TbColumnInsertRight, "insert-col-right"),
   },
+};
+export const Freeze = {
+  Row: wrapSVGIcon(TbFreezeRow, "freeze-row"),
+  Col: wrapSVGIcon(TbFreezeColumn, "freeze-col"),
+  RowOff: FreezeRowOff,
+  ColOff: FreezeColOff,
 };
 export const Wave = {
   Sawtooth: wrapSVGIcon(PiWaveSawtoothBold, "wave-sawtooth"),
@@ -678,6 +725,8 @@ export const MoveToMainWindow = wrapSVGIcon(MdOutlineWebAsset, "move-to-main-win
 export const SplitX = wrapSVGIcon(VscSplitHorizontal, "split-x");
 export const SplitY = wrapSVGIcon(VscSplitVertical, "split-y");
 export const AutoFitWidth = wrapSVGIcon(TbArrowAutofitWidth, "auto-fit-width");
+export const MergeCells = wrapSVGIcon(RiMergeCellsHorizontal, "merge-cells");
+export const UnmergeCells = wrapSVGIcon(RiSplitCellsHorizontal, "unmerge-cells");
 export const Commit = wrapSVGIcon(MdCommit, "commit");
 export const Snooze = wrapSVGIcon(IoNotificationsOff, "snooze");
 export const Log = wrapSVGIcon(FaStream, "log");
@@ -707,6 +756,7 @@ export const Order = {
   Back: wrapSVGIcon(TbArrowBarToDown, "order-back"),
 };
 export const Text = wrapSVGIcon(MdTextFields, "text");
+export const TextStyle = wrapSVGIcon(PiTextAa, "text-style");
 /** The kinds of shape in a drawing, in one outline style. */
 export const Shape = {
   Path: wrapSVGIcon(LuSpline, "shape-path"),
@@ -746,6 +796,7 @@ export const Heart = wrapSVGIcon(IoMdHeart, "heart");
 export const StrokeWidth = wrapSVGIcon(BsBorderWidth, "stroke-width");
 export const Downsample = wrapSVGIcon(MdBlurLinear, "downsample");
 export const Waveform = wrapSVGIcon(PiWaveformBold, "waveform");
+export const Port = wrapSVGIcon(LuEthernetPort, "port");
 export const Terminal = wrapSVGIcon(IoTerminal, "terminal");
 export const TerminalOutline = wrapSVGIcon(IoTerminalOutline, "terminal-outline");
 export const Map = wrapSVGIcon(MdOutlineMap, "map");
@@ -923,12 +974,15 @@ const icons = {
   SplitX,
   SplitY,
   AutoFitWidth,
+  MergeCells,
+  UnmergeCells,
   Commit,
   Snooze,
   Log,
   Tare,
   Rotate,
   Text,
+  TextStyle,
   Value,
   Calendar,
   Release,

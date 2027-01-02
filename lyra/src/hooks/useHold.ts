@@ -64,7 +64,7 @@ export const useHold = <E extends Element>({
   const delay = useMemoCompare(
     () => new TimeSpan(onClickDelay),
     ([prev], [next]) => new TimeSpan(prev).equals(next),
-    [onClickDelay],
+    [onClickDelay] as const,
   );
   const destructors = useDestructors();
   // The hold outlives the press's render, so it fires whatever onClick is current.
@@ -78,32 +78,54 @@ export const useHold = <E extends Element>({
     if (delay.isZero) onClick?.(e);
   };
 
+  /** Marks the press and releases it on the first event of the targets that ends it. */
+  const press = (
+    targets: [EventTarget, string][],
+    onRelease?: () => void,
+    ends: (e: Event) => boolean = () => true,
+  ): (() => void) => {
+    destructors.cleanup();
+    setPressed(true);
+    const release = (): void => {
+      setPressed(false);
+      onRelease?.();
+      for (const [target, ev] of targets) target.removeEventListener(ev, handle);
+    };
+    const handle = (e: Event): void => {
+      if (ends(e)) release();
+    };
+    for (const [target, ev] of targets) target.addEventListener(ev, handle);
+    destructors.set(release);
+    return release;
+  };
+
   const handleMouseDown: MouseEventHandler<E> = (e) => {
     onMouseDown?.(e);
     if (disabled || e.button !== 0 || !ownsEvent(e)) return;
-    destructors.cleanup();
-    setPressed(true);
-    const targets = releaseTargets();
     let timeout: ReturnType<typeof setTimeout> | null = null;
-    const release = (): void => {
-      setPressed(false);
+    const release = press(releaseTargets(), () => {
       if (timeout != null) clearTimeout(timeout);
-      for (const [target, ev] of targets) target.removeEventListener(ev, release);
-    };
+    });
     if (!delay.isZero)
       timeout = setTimeout(() => {
         timeout = null;
         release();
         onClickRef.current?.(e);
       }, delay.milliseconds);
-    for (const [target, ev] of targets) target.addEventListener(ev, release);
-    destructors.set(release);
   };
 
   const handleKeyDown: KeyboardEventHandler<E> = (e) => {
     if (disabled || !delay.isZero || e.defaultPrevented || e.repeat) return;
     if (e.target !== e.currentTarget || !ACTIVATION_KEYS.includes(e.key)) return;
-    setPressed(true);
+    // The key can move focus, so its keyup can land on another element.
+    press(
+      [
+        [document, "keyup"],
+        [window, "blur"],
+      ],
+      undefined,
+      (ev) => !(ev instanceof KeyboardEvent) || ACTIVATION_KEYS.includes(ev.key),
+    );
   };
 
   const handleKeyUp: KeyboardEventHandler<E> = (e) => {

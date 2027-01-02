@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,9 +17,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/filename"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -39,15 +42,16 @@ type Compared struct {
 	// the order of the fields make no difference, and neither does an older version. A
 	// file from before trees is never equal, because only its import can lift it.
 	Equal bool
-	// Edited are the records of File that the tree does not hold as the Core does. A
-	// channel stands for its calculation too.
+	// Edited are the records of File that the tree does not hold as the Core does,
+	// retention rules included. A channel stands for its calculation too.
 	Edited []resource.ID
 	// Deleted are the records that the tree holds and the Core does not, each one as
 	// impact.UnitLine.Path names it, such as "channels/channels.json#feed_pt". It can
 	// also have a second copy of a record.
 	Deleted []string
 	// Write holds the texts that make the tree have the records of the Core, by their
-	// paths: the file, the text beside it, and the names of the folders above it.
+	// paths: the file, the text beside it, and the names of the folders above it. The
+	// file at Path of another Compared has the last word on its own path.
 	Write map[string]string
 	// Remove are the paths that must go for the same reason, such as a second file with
 	// one of the records.
@@ -59,9 +63,10 @@ type Compared struct {
 // tree, or "" for the global records. A person can name a file and a folder as they
 // like, so a file pairs with the one that has its records. The result is sorted by
 // path. It leaves out synnax.json and each file of the tree that an apply cannot read,
-// unless the Core writes a file at its path.
+// unless the Core writes a file at its path. snap is the one that Export read.
 func (a *Applier) Compare(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	files []TreeFile,
 	folder string,
 	tree map[string]string,
@@ -78,8 +83,12 @@ func (a *Applier) Compare(
 		tree:      tree,
 		taken:     make(set.Set[string]),
 		given:     make(set.Set[string]),
+		named:     make(map[string]string),
+		current:   make(set.Set[string]),
+		dirs:      make(map[string]string),
 	}
 	records := make([]TreeFile, 0, len(files))
+	var owner resource.ID
 	for _, f := range files {
 		if c.texts[f.Path], err = f.Content(); err != nil {
 			return nil, err
@@ -89,15 +98,18 @@ func (a *Applier) Compare(
 		}
 		records = append(records, f)
 		if f.Records[0].Type == resource.TypeProject {
-			c.root = path.Dir(f.Path)
+			c.root, owner = path.Dir(f.Path), f.Records[0]
 		}
 	}
+	c.stored = newRecords(ctx, snap, a.cfg.Resource, nil, owner)
 	return c.compare(ctx, records)
 }
 
 // comparer compares the files of one unit in the Core with those in a tree.
 type comparer struct {
 	registry *imex.Service
+	// stored finds the records of the Core that the files of the unit name.
+	stored *records
 	// extension is the one of the text beside the file of an Arc program.
 	extension string
 	// root is the folder of the unit in the files of the Core, and folder the one in
@@ -111,6 +123,13 @@ type comparer struct {
 	// taken are the paths in the tree that belong to a file of the Core, and given
 	// those that a commit writes one to.
 	taken, given set.Set[string]
+	// current are the folders of the Core, by treeFolderKey, and dirs the folder that
+	// each directory of the tree holds, by its path folded to lowercase.
+	current set.Set[string]
+	dirs    map[string]string
+	// named are the names in the Core of the folders above the paths of given, by their
+	// paths in the tree.
+	named map[string]string
 }
 
 func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, error) {
@@ -137,20 +156,11 @@ func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, e
 	if c.theirs, err = readSide(c.registry, c.tree, c.taken, lift); err != nil {
 		return nil, err
 	}
-	// Each file that has its records in the tree gets their place before a new file can
-	// take it.
-	held := make([][]*unitRecord, len(rest))
-	for i, f := range rest {
-		held[i] = c.held(f)
-		for _, r := range held[i] {
-			c.taken.Add(r.file)
-		}
+	if err = c.theirs.nameDefaults(c.registry, c.stored); err != nil {
+		return nil, err
 	}
-	at := make([]string, len(rest))
-	for i, f := range rest {
-		at[i] = c.pathOf(f, held[i])
-		c.given.Add(at[i])
-	}
+	c.indexFolders()
+	held, at := c.placeFiles(rest)
 	for i, f := range rest {
 		compared, err := c.compareFile(f, at[i], held[i])
 		if err != nil {
@@ -159,14 +169,58 @@ func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, e
 		out = append(out, compared)
 	}
 	for p := range c.theirs.records {
-		if !c.taken.Contains(p) {
-			out = append(out, Compared{
-				Path: p, Exists: true, Deleted: c.deletedFrom(p), Remove: c.allOf(p),
-			})
+		if c.taken.Contains(p) {
+			continue
 		}
+		gone := Compared{Path: p, Exists: true, Deleted: c.deletedFrom(p)}
+		if err = c.remove(&gone, p); err != nil {
+			return nil, err
+		}
+		out = append(out, gone)
 	}
 	slices.SortFunc(out, func(a, b Compared) int { return cmp.Compare(a.Path, b.Path) })
 	return out, nil
+}
+
+// indexFolders fills current and dirs.
+func (c *comparer) indexFolders() {
+	for p := range c.texts {
+		for _, key := range c.ours.foldersAbove(p) {
+			c.current.Add(key)
+		}
+	}
+	for p := range c.tree {
+		for dir, key := range c.theirs.foldersAbove(p) {
+			c.dirs[filename.Fold(dir)] = key
+		}
+	}
+}
+
+// placeFiles returns for each of files, which are files of the Core, the records of the
+// tree that take the place of one of its records, and the path that it gets there.
+func (c *comparer) placeFiles(files []TreeFile) (held [][]*unitRecord, at []string) {
+	// Each file that has its records in the tree gets their place before a new file can
+	// take it.
+	held = make([][]*unitRecord, len(files))
+	for i, f := range files {
+		held[i] = c.held(f)
+		for _, r := range held[i] {
+			c.taken.Add(r.file)
+		}
+	}
+	at = make([]string, len(files))
+	for i, f := range files {
+		at[i] = c.pathOf(f, held[i])
+		c.given.Add(at[i])
+		if ours, ok := lo.First(c.ours.records[f.Path]); ok {
+			dir := path.Dir(at[i])
+			for _, name := range slices.Backward(ours.folders) {
+				c.named[dir] = name
+				dir = path.Dir(dir)
+			}
+		}
+	}
+	return held, at
 }
 
 // inTree returns the path in the tree of the file of the Core at p, when no person gave
@@ -200,13 +254,49 @@ func (c *comparer) isCopy(p string) bool {
 // when the file is not the one of an Arc program.
 func (c *comparer) besideArc(p string) string { return besideOf(p, c.extension) }
 
-// allOf returns the path p of a file of the tree, and that of the text beside it.
-func (c *comparer) allOf(p string) []string {
-	paths := []string{p}
-	if _, ok := c.tree[c.besideArc(p)]; ok {
-		paths = append(paths, c.besideArc(p))
+// remove adds to out the changes that take the records of the file at p out of the
+// tree. The file of a folder that stays keeps the name of the folder.
+func (c *comparer) remove(out *Compared, p string) error {
+	dir := path.Dir(p)
+	name, stays := c.named[dir]
+	_, isNew := out.Write[p]
+	if !isNew && path.Base(p) == imex.FolderFilename && stays &&
+		name != path.Base(dir) {
+		return out.nameFolder(p, name, nil)
 	}
-	return paths
+	for _, old := range []string{p, c.besideArc(p)} {
+		_, isOld := c.tree[old]
+		if _, ok := out.Write[old]; isOld && !ok {
+			out.Remove = append(out.Remove, old)
+		}
+	}
+	return nil
+}
+
+// nameFolder adds the file at p to c, which gives its folder name and rule, the
+// retention rule of the folder or nil.
+func (c *Compared) nameFolder(p, name string, rule *unitRecord) error {
+	env, err := imex.Folder(name)
+	if err != nil {
+		return err
+	}
+	text, err := encode(env)
+	if err != nil {
+		return err
+	}
+	if rule != nil {
+		if text, err = rulePart.JoinText(text, rule.text); err != nil {
+			return err
+		}
+		if text, err = indent(text); err != nil {
+			return err
+		}
+	}
+	if c.Write == nil {
+		c.Write = make(map[string]string)
+	}
+	c.Write[p] = text + "\n"
+	return nil
 }
 
 // held returns the records of the tree that take the place of a record of f, sorted by
@@ -244,7 +334,7 @@ func (c *comparer) compareFile(
 	// With equal numbers, the tree has each record one time, and no other record.
 	out.Equal = len(held) == len(ours) && all == len(ours) &&
 		!slices.ContainsFunc(ours, func(r *unitRecord) bool {
-			return !slices.ContainsFunc(held, r.same)
+			return !slices.ContainsFunc(held, r.equal)
 		})
 	if out.Equal {
 		return out, nil
@@ -265,10 +355,8 @@ func (c *comparer) compareFile(
 		if p != out.Path && c.given.Contains(p) {
 			continue
 		}
-		for _, old := range c.allOf(p) {
-			if _, ok := out.Write[old]; !ok {
-				out.Remove = append(out.Remove, old)
-			}
+		if err := c.remove(&out, p); err != nil {
+			return Compared{}, err
 		}
 	}
 	slices.Sort(out.Deleted)
@@ -276,13 +364,19 @@ func (c *comparer) compareFile(
 	return out, nil
 }
 
-// editedOf returns the ones of ours, the records of f, that held does not have.
+// editedOf returns the ones of ours, the records of f, that held does not have, and
+// their retention rules that held does not have.
 func editedOf(f TreeFile, ours, held []*unitRecord) []resource.ID {
-	setIDs(ours, map[string][]resource.ID{f.Path: f.Records})
+	setIDs(unitRecords{records: ours}, map[string][]resource.ID{f.Path: f.Records})
 	var edited []resource.ID
 	for _, r := range ours {
 		if !slices.ContainsFunc(held, r.same) {
 			edited = append(edited, r.id)
+		}
+		if r.rule != nil && !slices.ContainsFunc(held, func(h *unitRecord) bool {
+			return h.place() == r.place() && r.rule.same(h.rule)
+		}) {
+			edited = append(edited, r.rule.id)
 		}
 	}
 	return edited
@@ -293,8 +387,14 @@ func editedOf(f TreeFile, ours, held []*unitRecord) []resource.ID {
 func (c *comparer) deletedFrom(p string) []string {
 	var paths []string
 	for _, r := range c.theirs.records[p] {
-		if len(c.ours.places[r.place()]) == 0 {
+		ours := c.ours.places[r.place()]
+		if len(ours) == 0 {
 			paths = append(paths, r.path)
+		}
+		if r.rule != nil && !slices.ContainsFunc(ours, func(o *unitRecord) bool {
+			return o.rule != nil
+		}) {
+			paths = append(paths, r.rule.path)
 		}
 	}
 	return paths
@@ -319,12 +419,11 @@ func (c *comparer) pathOf(f TreeFile, held []*unitRecord) string {
 	}
 	_, rest := split(f.Path)
 	parts := strings.Split(rest, "/")
-	for n := len(names); n > 0; n-- {
-		if dir, ok := c.theirs.folders[treeFolder(parts[0], names[:n])]; ok {
-			at = path.Join(append([]string{dir}, parts[n+1:]...)...)
-			break
-		}
+	dir := path.Join(c.folder, parts[0])
+	for n := range names {
+		dir = c.dirOf(treeFolderKey(parts[0], names[:n+1]), path.Join(dir, parts[n+1]))
 	}
+	at = path.Join(append([]string{dir}, parts[len(names)+1:]...)...)
 	free := at
 	for i := 1; c.taken.Contains(free) && !slices.ContainsFunc(held, func(
 		r *unitRecord,
@@ -339,24 +438,44 @@ func (c *comparer) pathOf(f TreeFile, held []*unitRecord) string {
 	return free
 }
 
+// dirOf returns the path in the tree of the folder key (treeFolderKey). One that the
+// tree does not have gets want, with a number when want holds another folder of the
+// Core.
+func (c *comparer) dirOf(key, want string) string {
+	if dir, ok := c.theirs.folders[key]; ok {
+		return dir
+	}
+	free := want
+	for i := 1; ; i++ {
+		other := c.dirs[filename.Fold(free)]
+		if other == key || !c.current.Contains(other) {
+			break
+		}
+		free = fmt.Sprintf("%s (%d)", want, i)
+	}
+	c.theirs.folders[key] = free
+	c.dirs[filename.Fold(free)] = key
+	return free
+}
+
 // nameFolders adds to out the changes that give the folders above its file the names
-// that they have in ours, the records of the Core.
+// that they have in ours, the records of the Core. A folder keeps the retention rule
+// that it has in the tree.
 func (c *comparer) nameFolders(out *Compared, ours []*unitRecord) error {
 	if len(ours) == 0 {
 		return nil
 	}
 	dir := path.Dir(out.Path)
 	for _, name := range slices.Backward(ours[0].folders) {
-		at := path.Join(dir, imex.FolderFilename)
-		_, isNamed := c.tree[at]
+		var (
+			at         = path.Join(dir, imex.FolderFilename)
+			_, isNamed = c.tree[at]
+			rule, _    = lo.First(c.theirs.records[at])
+		)
 		switch {
-		case c.theirs.nameOf(dir) == name:
-		case path.Base(dir) != name:
-			env, err := imex.Folder(name)
-			if err != nil {
-				return err
-			}
-			if out.Write[at], err = (TreeFile{Envelope: env}).Content(); err != nil {
+		case at == out.Path || c.theirs.nameOf(dir) == name:
+		case path.Base(dir) != name || rule != nil:
+			if err := out.nameFolder(at, name, rule); err != nil {
 				return err
 			}
 		case isNamed:
@@ -373,15 +492,17 @@ type side struct {
 	records map[string][]*unitRecord
 	// places are the same records by the place that each one takes (fileRecord.place).
 	places map[string][]*unitRecord
-	// folders are the paths of the folders above the records, by treeFolder.
+	// folders are the paths of the folders above the records, by treeFolderKey.
 	folders map[string]string
 	// names are the names of the folders whose name is not the one of the directory.
 	names map[string]string
 }
 
-// treeFolder returns text that is equal for one folder of records in two trees: top is
-// the folder of the type, and names are those of the folders below it.
-func treeFolder(top string, names []string) string { return top + "/" + quoted(names) }
+// treeFolderKey returns text that is equal for one folder of records in two trees: top
+// is the folder of the type, and names are those of the folders below it.
+func treeFolderKey(top string, names []string) string {
+	return top + "/" + quoted(names)
+}
 
 // nameOf returns the name of the folder at dir.
 func (s side) nameOf(dir string) string {
@@ -389,6 +510,25 @@ func (s side) nameOf(dir string) string {
 		return name
 	}
 	return path.Base(dir)
+}
+
+// foldersAbove returns the treeFolderKey of each folder above the file at p, by the
+// path of its directory.
+func (s side) foldersAbove(p string) map[string]string {
+	folder, rest := split(p)
+	var (
+		parts = strings.Split(rest, "/")
+		above = parts[1:max(1, len(parts)-1)]
+		dir   = path.Join(folder, parts[0])
+		names = make([]string, 0, len(above))
+		keys  = make(map[string]string, len(above))
+	)
+	for _, part := range above {
+		dir = path.Join(dir, part)
+		names = append(names, s.nameOf(dir))
+		keys[dir] = treeFolderKey(parts[0], names)
+	}
+	return keys
 }
 
 // readSide reads files, except the ones in skip. lift is that of readFiles. With one,
@@ -422,7 +562,29 @@ func readSide(
 	return s, nil
 }
 
-// add reads the file at p with r and adds its records to s.
+// nameDefaults gives each link of s that holds its default the text that an export
+// writes for it.
+func (s side) nameDefaults(registry *imex.Service, stored *records) error {
+	for _, recs := range s.records {
+		for _, r := range recs {
+			named, err := nameDefaults(registry, stored, r)
+			if err != nil {
+				return r.at(err)
+			}
+			r.content = named.content
+		}
+	}
+	return nil
+}
+
+// put adds u to s.
+func (s side) put(u *unitRecord) {
+	s.records[u.file] = append(s.records[u.file], u)
+	s.places[u.place()] = append(s.places[u.place()], u)
+}
+
+// add reads the file at p with r and adds its records to s. The retention rule of a
+// folder or of the whole Core is a record of its file.
 func (s side) add(r *fileReader, p string) error {
 	folder, rest := split(p)
 	unit, ok := r.units[folder]
@@ -430,7 +592,7 @@ func (s side) add(r *fileReader, p string) error {
 		// The project file of the unit is missing or not valid.
 		return nil
 	}
-	before := len(unit.records)
+	before, rulesBefore := len(unit.records), len(unit.folderRules)
 	if folder != "" && rest == projectFilename {
 		rec, err := projectRecord(*unit)
 		if err != nil {
@@ -445,8 +607,18 @@ func (s side) add(r *fileReader, p string) error {
 		if err != nil {
 			return err
 		}
-		s.records[p] = append(s.records[p], u)
-		s.places[u.place()] = append(s.places[u.place()], u)
+		s.put(u)
+	}
+	rules := unit.folderRules[rulesBefore:]
+	if p == ruleFilename && unit.rule != nil {
+		rules = []fileRecord{*unit.rule}
+	}
+	for _, rule := range rules {
+		u, err := newFolderRule(*unit, rule)
+		if err != nil {
+			return err
+		}
+		s.put(u)
 	}
 	if len(s.records[p]) == 0 {
 		return nil
@@ -454,7 +626,7 @@ func (s side) add(r *fileReader, p string) error {
 	top, _, _ := strings.Cut(rest, "/")
 	names, dir := s.records[p][0].folders, path.Dir(p)
 	for n := len(names); n > 0; n, dir = n-1, path.Dir(dir) {
-		if key := treeFolder(top, names[:n]); s.folders[key] == "" {
+		if key := treeFolderKey(top, names[:n]); s.folders[key] == "" {
 			s.folders[key] = dir
 		}
 	}

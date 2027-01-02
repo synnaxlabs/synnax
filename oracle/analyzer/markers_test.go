@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,86 @@ import (
 var _ = Describe("Create and Output markers", func() {
 	var loader *MockFileLoader
 	BeforeEach(func() { loader = NewMockFileLoader() })
+
+	DescribeTable("Should reject a misplaced or malformed @sensitive",
+		func(source, message string) {
+			_, diag := Analyze(source, "x", loader)
+			Expect(diag.String()).To(ContainSubstring(message))
+		},
+		Entry("on a struct",
+			"Login struct {\n code string\n @sensitive\n}",
+			"x.Login has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on a distinct type",
+			"Password string {\n @sensitive\n}",
+			"x.Password has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on a union variant",
+			"Auth union on method {\n token {\n code string\n @sensitive\n }\n}",
+			"x.Auth.token has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on an action",
+			"Login struct {\n key uuid\n action Set {\n v string\n @sensitive\n }\n}",
+			"x.Login.Set has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("with an argument on a field",
+			"Login struct {\n code string { @sensitive always }\n}",
+			"x.Login.code has @sensitive, which takes no argument",
+		),
+		Entry("with an argument on a field of an action",
+			"Login struct {\n key uuid\n"+
+				" action Set {\n v string { @sensitive always }\n }\n}",
+			"x.Login.Set.v has @sensitive, which takes no argument",
+		),
+		Entry("on a file",
+			"@sensitive\nLogin struct {\n code string\n}",
+			"x.Login has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on an enum",
+			"Mode enum {\n a = \"a\"\n @sensitive\n}",
+			"x.Mode has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on an enum member",
+			"Mode enum {\n a = \"a\" {\n @sensitive\n }\n}",
+			"x.Mode.a has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on a member that an extending enum declares",
+			"Base enum {\n a = \"a\"\n}\n"+
+				"Mode enum extends Base {\n b = \"b\" {\n @sensitive\n }\n}",
+			"x.Mode.b has @sensitive, which goes on the fields that hold a secret",
+		),
+	)
+
+	DescribeTable("Should reject the retired @ts spelling of @sensitive",
+		func(source, message string) {
+			_, diag := Analyze(source, "x", loader)
+			Expect(diag.String()).To(ContainSubstring(message))
+		},
+		Entry("@ts sensitive on a field",
+			"Login struct {\n code string { @ts sensitive }\n}",
+			"x.Login.code has the retired @ts sensitive; write @sensitive on the field",
+		),
+		Entry("@ts no_sensitive on a field",
+			"Login struct {\n code string { @ts no_sensitive }\n}",
+			"x.Login.code has the retired @ts no_sensitive; "+
+				"write -@sensitive on the field",
+		),
+		Entry("on a field of an inline variant",
+			"Auth union on method {\n token {\n"+
+				" code string { @ts sensitive }\n }\n}",
+			"code has the retired @ts sensitive; write @sensitive on the field",
+		),
+		Entry(
+			"on a field of an action",
+			"Login struct {\n key uuid\n"+
+				" action Set {\n v string { @ts sensitive }\n }\n}",
+			"x.Login.Set.v has the retired @ts sensitive; write @sensitive on the field",
+		),
+		Entry("on a struct",
+			"Login struct {\n code string\n @ts sensitive\n}",
+			"x.Login has the retired @ts sensitive; write @sensitive on the field",
+		),
+	)
 
 	It("Should accept @create on a type and @output on a field", func() {
 		source := `
@@ -75,6 +155,50 @@ var _ = Describe("Create and Output markers", func() {
 			Expect(ok).To(BeTrue())
 			Expect(py.Expressions).To(HaveLen(1))
 			Expect(py.Expressions[0].Name).To(Equal("omit"))
+		},
+	)
+
+	It("Should omit the @output fields that a @create struct inherits", func() {
+		source := `
+			Base struct {
+				key    uuid @key
+				author uuid @output
+			}
+			Thing struct extends Base {
+				name string
+				@create
+			}
+		`
+		table, diag := Analyze(source, "x", loader)
+		Expect(diag).To(HaveNoDiagnostics())
+		form := resolution.MustForm[resolution.StructForm](
+			MustBeOK(table.Get("x.New")),
+		)
+		Expect(form.OmittedFields).To(ConsistOf("author"))
+	})
+
+	It("Should omit the @output fields that the base of a @create union inherits",
+		func() {
+			source := `
+			Root struct {
+				author uuid @output
+			}
+			TabBase struct extends Root {
+				key uuid = create { @key }
+			}
+			Tab union on variant extends TabBase {
+				resource {
+					resource string
+				}
+				@create
+			}
+		`
+			table, diag := Analyze(source, "x", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			form := resolution.MustForm[resolution.StructForm](
+				MustBeOK(table.Get("x.NewTab")),
+			)
+			Expect(form.OmittedFields).To(ConsistOf("author"))
 		},
 	)
 

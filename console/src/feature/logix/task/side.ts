@@ -8,31 +8,28 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
+import type { deep } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/logix/task/types";
 
-/** How a task reads or writes tags: where its channels and their bindings are. */
+/** How a task reads or writes tags: where an entry keeps its channel. */
 export interface Side<C extends Channel> {
-  /** The list of a controller that binds the channels to their tags. */
-  bindings: "reads" | "writes";
-  /** Ends the name of each new channel. */
-  suffix: string;
-  /** @returns the Synnax channel of a task channel, or 0 for none. */
-  get: (channel: C) => channel.Key;
-  /** @returns the fields that give a task channel its Synnax channel. */
-  set: (key: channel.Key) => Partial<C>;
+  /** @returns the path of the Synnax channel of an entry. */
+  path: (entry: deep.Path<C>) => deep.Target<channel.Key>;
+  /** @returns the Synnax channel of an entry, or 0 for none. */
+  get: (entry: C) => channel.Key;
+  /** Whether the channel of an entry commands its tag. */
+  commands: boolean;
 }
 
 export const READS: Side<ReadChannel> = {
-  bindings: "reads",
-  suffix: "",
+  path: ({ channel }) => channel,
   get: ({ channel }) => channel,
-  set: (channel) => ({ channel }),
+  commands: false,
 };
 
 export const WRITES: Side<WriteChannel> = {
-  bindings: "writes",
-  suffix: "_cmd",
+  path: ({ cmdChannel }) => cmdChannel,
   get: ({ cmdChannel }) => cmdChannel,
-  set: (cmdChannel) => ({ cmdChannel }),
+  commands: true,
 };

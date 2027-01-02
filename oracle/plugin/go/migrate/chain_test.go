@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/migrate"
@@ -120,6 +121,43 @@ Channel struct {
 		Expect(content).To(ContainSubstring("Key: old.Key"))
 		Expect(content).To(ContainSubstring("Name: old.Name"))
 	})
+
+	DescribeTable(
+		"Should copy a string that gains or loses a type name when Go takes it",
+		func(declaration, old, next string, matcher types.GomegaMatcher) {
+			schema := func(typ string) string {
+				return declaration + `
+Rack struct {
+	key  uint32 @key
+	name ` + typ + `
+
+	@go marshal
+	@go migrate
+}
+`
+			}
+			files := generateChain("rack", schema(old), schema(next), schema(next))
+			Expect(files["core/pkg/service/rack/versions/v1/migrate.gen.go"]).
+				To(SatisfyAll(ContainSubstring("old.Key"), matcher))
+		},
+		Entry("an alias", "Name = string\n", "string", "Name",
+			ContainSubstring("old.Name")),
+		Entry(
+			"an alias of an alias",
+			"Text = string\n\nName = Text\n",
+			"string",
+			"Name",
+			ContainSubstring("old.Name"),
+		),
+		Entry("an optional alias", "Name = string\n", "string?", "Name?",
+			ContainSubstring("old.Name")),
+		Entry("an alias that becomes a string", "Name = string\n", "Name", "string",
+			ContainSubstring("old.Name")),
+		Entry("an alias of a number", "Name = uint32\n", "string", "Name",
+			Not(ContainSubstring("old.Name"))),
+		Entry("a distinct type", "Name string\n", "string", "Name",
+			Not(ContainSubstring("old.Name"))),
+	)
 
 	It("Should drop unknown values of a string list typed as an enum", func() {
 		files := generateChain("rack", `
@@ -589,6 +627,47 @@ Node struct {
 			"baseVal, err := base.MigrateBase(ctx, old.BaseVal)",
 		))
 		Expect(content).To(MatchRegexp(`Base:\s+baseValVal,`))
+	})
+
+	It("Should rename migration variables that take a name the body declares", func() {
+		inner := func(fields string) string {
+			return "Inner struct {\n" + fields + "\n}\n"
+		}
+		probe := `
+Probe struct {
+	key uint32 @key
+	ctx Inner
+	err Inner
+	v Inner?
+	k map<string, Inner>
+	i Inner[4]
+	nv map<string, Inner>
+`
+		entry := probe + "\n\t@go marshal\n\t@go migrate\n}\n"
+		next := inner("\ta int32\n\tb int32")
+		files := generateChain(
+			"probe", inner("\ta int32")+entry, next+entry, next+probe+"}\n",
+		)
+		content := files["core/pkg/service/probe/versions/v1/migrate.gen.go"]
+		Expect(content).ToNot(BeEmpty())
+		for _, want := range []string{
+			"ctxVal, err := MigrateInner(ctx, old.Ctx)",
+			"errVal, err := MigrateInner(ctx, old.Err)",
+			"var vVal *Inner",
+			"vVal = &v",
+			"kVal := make(map[string]Inner, len(old.K))",
+			"kVal[k] = nv",
+			"var iVal [4]Inner",
+			"iVal[i] = nv",
+			"nvVal[k] = nv",
+		} {
+			Expect(content).To(ContainSubstring(want))
+		}
+		for _, want := range []string{"Ctx", "Err", "V", "K", "I", "Nv"} {
+			Expect(content).To(MatchRegexp(
+				`%s:\s+%sVal,`, want, strings.ToLower(want[:1])+want[1:],
+			))
+		}
 	})
 
 	DescribeTable(

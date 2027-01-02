@@ -16,6 +16,7 @@ import { Command } from "@/platform/command";
 const OpenCommand = Command.create({
   key: "library_open",
   name: "Open library",
+  aliases: ["colors", "scales", "enumerations"],
   icon: <Icon.Library />,
   useVisible,
   useOnSelect: useOpen,
@@ -26,6 +27,7 @@ const useOpenLabels = (): (() => void) => useOpen(LABELS_SECTION);
 const EditLabelsCommand = Command.create({
   key: "label_edit",
   name: "Edit labels",
+  aliases: ["tags"],
   icon: <Icon.Label />,
   useVisible: useLabelsVisible,
   useOnSelect: useOpenLabels,

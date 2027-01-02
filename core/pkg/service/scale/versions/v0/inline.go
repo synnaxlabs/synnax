@@ -23,9 +23,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/spatial"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
 // NewInline returns old, the scale that a task config held for its channel with the
@@ -57,8 +57,8 @@ func (l InlineList) OrNil() *InlineList {
 }
 
 // curveOf returns the curve that gives the same values as old, or nil when old was not
-// finished and so gives none. It puts the points of a table in order of reading, and
-// the two points of a map too, which leaves its line the same.
+// finished and so gives none. It puts the points of a table in order of raw reading,
+// and the two points of a map too, which leaves its line the same.
 func curveOf(old task.Scale) *curve.Curve {
 	var c curve.Curve
 	switch s := old.Variant.(type) {
@@ -66,14 +66,14 @@ func curveOf(old task.Scale) *curve.Curve {
 		c.Variant = curve.LinearCurve{Slope: s.Slope, Offset: s.Offset}
 	case task.MapScale:
 		m := curve.MapCurve{
-			PreScaled: spatial.ClosedBounds{
+			Raw: spatial.ClosedBounds{
 				Lower: s.PreScaledMin,
 				Upper: s.PreScaledMax,
 			},
 			Scaled: spatial.Endpoints{Lower: s.ScaledMin, Upper: s.ScaledMax},
 		}
 		if s.PreScaledMin > s.PreScaledMax {
-			m.PreScaled.Lower, m.PreScaled.Upper = m.PreScaled.Upper, m.PreScaled.Lower
+			m.Raw.Lower, m.Raw.Upper = m.Raw.Upper, m.Raw.Lower
 			m.Scaled.Lower, m.Scaled.Upper = m.Scaled.Upper, m.Scaled.Lower
 		}
 		c.Variant = m
@@ -84,10 +84,10 @@ func curveOf(old task.Scale) *curve.Curve {
 			return nil
 		}
 		points := lo.Map(s.PreScaledVals, func(v float64, i int) curve.Breakpoint {
-			return curve.Breakpoint{PreScaled: v, Scaled: s.ScaledVals[i]}
+			return curve.Breakpoint{Raw: v, Scaled: s.ScaledVals[i]}
 		})
 		slices.SortStableFunc(points, func(a, b curve.Breakpoint) int {
-			return cmp.Compare(a.PreScaled, b.PreScaled)
+			return cmp.Compare(a.Raw, b.Raw)
 		})
 		c.Variant = curve.TableCurve{Breakpoints: points}
 	}

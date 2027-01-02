@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, color, schematic } from "@synnaxlabs/client";
+import { type channel, color, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { border, color as xcolor, uuid } from "@synnaxlabs/x";
+import { border, color as xcolor, id, uuid } from "@synnaxlabs/x";
 import {
   act,
   render,
@@ -31,10 +31,9 @@ import { Tank } from "@/schematic/node/vessels/tank";
 import { telem } from "@/telem/aether";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
-const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose();
+const state = z.object({ outline: z.unknown() }).loose();
 
 const updated = vi.fn();
-const surfaced = vi.fn();
 const colored = vi.fn();
 const sourced = vi.fn();
 
@@ -49,7 +48,6 @@ class StubScale extends aether.Leaf<typeof state> {
 
   override afterUpdate(): void {
     updated(this.state.outline);
-    surfaced(this.state.showSurface);
     const { color, surfaceColor, backgroundColor } = this.state;
     colored({ color, surfaceColor, backgroundColor });
     sourced(this.state.telem);
@@ -99,16 +97,15 @@ const renderTank = async (
 describe("Tank.Symbol", () => {
   beforeEach(() => {
     updated.mockClear();
-    surfaced.mockClear();
     colored.mockClear();
     sourced.mockClear();
   });
 
   it("should fill an Auto level and the empty part in the color of the wall", async () => {
     await renderTank(7);
-    // The default theme is light, and an unset stroke is the theme's l11 gray.
+    // The default theme is light, and the stroke is not set.
     const t = theme.themeZ.parse(theme.SYNNAX_LIGHT);
-    const wall = theme.legible(t.colors.gray.l11, t);
+    const wall = theme.symbolColor(t);
     await waitFor(() =>
       expect(colored).toHaveBeenLastCalledWith({
         color: xcolor.over(wall, t.colors.gray.l0, Flow.TINT.level),
@@ -137,7 +134,11 @@ describe("Tank.Symbol", () => {
 
   it("should read its channel at the average that it stores", async () => {
     await renderTank(7, undefined, { rollingAverage: 3 });
-    const source = telem.streamChannelValue({ channel: 7, rollingAverage: 3 });
+    const source = telem.streamChannelValue({
+      channel: 7,
+      rollingAverage: 3,
+      units: "",
+    });
     await waitFor(() => expect(sourced).toHaveBeenLastCalledWith(source));
   });
 
@@ -149,11 +150,6 @@ describe("Tank.Symbol", () => {
   it("should draw the fill when the tank reads a channel", async () => {
     await renderTank(7);
     await waitFor(() => expect(updated).toHaveBeenCalled());
-  });
-
-  it("should draw the surface of the level", async () => {
-    await renderTank(7);
-    await waitFor(() => expect(surfaced).toHaveBeenLastCalledWith(true));
   });
 
   it("should draw the fill once a channel is set", async () => {
@@ -284,6 +280,65 @@ describe("Tank.Symbol named colors", () => {
     // The stroke resolving shows that the color library has loaded.
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
     expect(fill(tank)).toBeUndefined();
+  });
+});
+
+describe("Tank units", () => {
+  const client = createTestClient();
+
+  it.each([
+    ["the unit that it names", "bar", "bar"],
+    ["the unit of its channel when it names none", "", "psi"],
+  ])("should draw its level in %s", async (_, units, shown) => {
+    const { key: channel } = await client.channels.create({
+      name: `tank_${id.create()}`,
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    const drawn = vi.fn();
+    class UnitProbe extends aether.Leaf<typeof state> {
+      static readonly TYPE = StubScale.TYPE;
+      override schema = state;
+
+      override afterUpdate(): void {
+        const { bounds, telem, units } = this.state;
+        drawn({ bounds, telem, units });
+      }
+    }
+    const wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: { [UnitProbe.TYPE]: UnitProbe },
+    });
+    render(
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div data-id="t1">
+            <Tank.spec.Node
+              nodeKey="t1"
+              selected={false}
+              name=""
+              onNameChange={vi.fn()}
+              onConfigChange={vi.fn()}
+              config={schematic.tankNodeConfigZ.parse({
+                variant: "tank",
+                channel,
+                units,
+                bounds: { lower: 0, upper: 5 },
+              })}
+            />
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>,
+      { wrapper },
+    );
+    await waitFor(() =>
+      expect(drawn).toHaveBeenLastCalledWith({
+        bounds: { lower: 0, upper: 5 },
+        telem: telem.streamChannelValue({ channel, rollingAverage: 1, units }),
+        units: shown,
+      }),
+    );
   });
 });
 

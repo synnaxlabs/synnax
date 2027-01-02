@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,6 +48,9 @@ interface BaseSeriesParams {
   alignment?: bigint;
   alignmentMultiple?: bigint;
   clock?: number;
+  unitKey?: number;
+  unit?: string;
+  targetUnit?: string;
   scope?: symbol;
   key?: string;
 }
@@ -202,6 +205,18 @@ export class Series<T extends TelemValue = TelemValue> {
   /** The key of the clock that timed the samples. Zero means no clock. */
   readonly clock: number = 0;
   /**
+   * The key of the unit of the samples, among the units of their channel. Zero is the
+   * unit of samples from before their channel had one.
+   */
+  readonly unitKey: number = 0;
+  /** The unit of the samples, such as psi. Empty means no unit. No payload holds it. */
+  unit: string = "";
+  /**
+   * The unit that a read asked for, set only when the samples do not convert to it. No
+   * payload holds it.
+   */
+  targetUnit?: string;
+  /**
    * Names the frame that the alignments hold in. Undefined when they name the same
    * samples in every frame. No payload holds it.
    */
@@ -242,6 +257,7 @@ export class Series<T extends TelemValue = TelemValue> {
     alignment: z.coerce.bigint().optional(),
     alignmentMultiple: z.coerce.bigint().optional(),
     clock: z.number().optional(),
+    unitKey: z.number().optional(),
     data: z
       .union([
         stringArrayZ,
@@ -270,7 +286,7 @@ export class Series<T extends TelemValue = TelemValue> {
    * data type's density, or when the length prefixes of an encoded variable length
    * buffer do not cover its bytes exactly.
    * @throws TypeError when the data type is UUID and a string sample is not a valid
-   * UUID, or when the data type is BYTES and a sample is not a Uint8Array.
+   * UUID, or when the data type is BYTES or VIDEO and a sample is not a Uint8Array.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -282,6 +298,9 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment = 0n,
       alignmentMultiple = 1n,
       clock = 0,
+      unitKey = 0,
+      unit = "",
+      targetUnit,
       scope,
       key = id.create(),
       data,
@@ -297,6 +316,9 @@ export class Series<T extends TelemValue = TelemValue> {
       this.alignment = data_.alignment;
       this.alignmentMultiple = data_.alignmentMultiple;
       this.clock = data_.clock;
+      this.unitKey = data_.unitKey;
+      this.unit = data_.unit;
+      this.targetUnit = data_.targetUnit;
       this.scope = data_.scope;
       this.cachedMin = data_.cachedMin;
       this.cachedMax = data_.cachedMax;
@@ -417,6 +439,9 @@ export class Series<T extends TelemValue = TelemValue> {
     this.alignment = alignment;
     this.alignmentMultiple = alignmentMultiple;
     this.clock = clock;
+    this.unitKey = unitKey;
+    this.unit = unit;
+    this.targetUnit = targetUnit;
     this.scope = scope;
     this.sampleOffset = sampleOffset;
     this.timeRange = timeRange ?? TimeRange.ZERO;
@@ -462,7 +487,7 @@ export class Series<T extends TelemValue = TelemValue> {
     if (this.refCount === 0) {
       const handlers = this.releaseHandlers;
       this.releaseHandlers = undefined;
-      handlers?.forEach((f) => f());
+      for (const f of handlers ?? []) f();
     } else if (this.refCount < 0)
       console.warn("cannot release a series with a negative reference count");
   }
@@ -573,21 +598,32 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   toStrings(): string[] {
     if (this.dataType.isVariable) {
-      const result: string[] = [];
-      const buf = this.buffer;
-      const byteLen = this.byteLength.valueOf();
-      const view = new DataView(buf);
       const decoder = new TextDecoder();
-      let offset = 0;
-      while (offset + UINT32_SIZE <= byteLen) {
-        const len = view.getUint32(offset, true);
-        offset += UINT32_SIZE;
-        result.push(decoder.decode(new Uint8Array(buf, offset, len)));
-        offset += len;
-      }
-      return result;
+      return this.toBytes().map((sample) => decoder.decode(sample));
     }
     return Array.from(this).map((d) => d.toString());
+  }
+
+  /**
+   * Returns the bytes of each sample of a variable length series, such as STRING or
+   * JSON. The arrays are views of the series, so do not change them.
+   * @throws {Error} if the samples have a fixed length.
+   */
+  toBytes(): Uint8Array[] {
+    if (!this.dataType.isVariable)
+      throw new Error(`cannot read a ${this.dataType.toString()} series as bytes`);
+    const result: Uint8Array[] = [];
+    const buf = this.buffer;
+    const byteLen = this.byteLength.valueOf();
+    const view = new DataView(buf);
+    let offset = 0;
+    while (offset + UINT32_SIZE <= byteLen) {
+      const len = view.getUint32(offset, true);
+      offset += UINT32_SIZE;
+      result.push(new Uint8Array(buf, offset, len));
+      offset += len;
+    }
+    return result;
   }
 
   /**
@@ -679,6 +715,9 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unitKey: this.unitKey,
+      unit: this.unit,
+      targetUnit: this.targetUnit,
       scope: this.scope,
     });
   }
@@ -921,10 +960,7 @@ export class Series<T extends TelemValue = TelemValue> {
       if (required) throw new Error(`[series] - no value at index ${index}`);
       return undefined;
     }
-    return uuid.fromBytes(
-      this.data as Uint8Array,
-      index * this.dataType.density.valueOf(),
-    );
+    return formatUUID(this.data as Uint8Array, index * this.dataType.density.valueOf());
   }
 
   /**
@@ -989,7 +1025,7 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /**
    * Reinterprets the series as containing strings as its JS primitive type.
-   * @throws if the series has a data type of BYTES.
+   * @throws if the series has a data type of BYTES or VIDEO.
    */
   as(jsType: "string"): Series<string>;
 
@@ -1109,6 +1145,9 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment + BigInt(start) * this.alignmentMultiple,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unitKey: this.unitKey,
+      unit: this.unit,
+      targetUnit: this.targetUnit,
       scope: this.scope,
       trusted: true,
     });
@@ -1154,6 +1193,9 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unitKey: this.unitKey,
+      unit: this.unit,
+      targetUnit: this.targetUnit,
       scope: this.scope,
       trusted: true,
       key: this.key,
@@ -1173,6 +1215,9 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      unitKey: this.unitKey,
+      unit: this.unit,
+      targetUnit: this.targetUnit,
       trusted: true,
     });
   }
@@ -1302,6 +1347,23 @@ class JSONSeriesIterator implements Iterator<unknown> {
   }
 }
 
+const HEX_BYTES = Array.from({ length: 256 }, (_, b) =>
+  b.toString(16).padStart(2, "0"),
+);
+
+// uuid.fromBytes refuses a UUID with no RFC 9562 version or variant, but a UUID channel
+// holds any 16 bytes, as Go, Python, and C++ write them.
+const formatUUID = (data: Uint8Array, offset: number): string => {
+  let out = "";
+  let i = 0;
+  for (const byte of data.subarray(offset, offset + 16)) {
+    if (i === 4 || i === 6 || i === 8 || i === 10) out += "-";
+    out += HEX_BYTES[byte];
+    i++;
+  }
+  return out;
+};
+
 class UUIDSeriesIterator implements Iterator<string> {
   private readonly series: Series;
   private index: number;
@@ -1319,7 +1381,7 @@ class UUIDSeriesIterator implements Iterator<string> {
 
   next(): IteratorResult<string> {
     if (this.index >= this.series.length) return { done: true, value: undefined };
-    const uuidString = uuid.fromBytes(this.data, this.index * this.density);
+    const uuidString = formatUUID(this.data, this.index * this.density);
     this.index++;
     return { done: false, value: uuidString };
   }
@@ -1338,6 +1400,22 @@ class SampleSeriesIterator<T extends TelemValue> implements Iterator<T> {
     return { done: false, value: this.series.at(this.index++, true) };
   }
 }
+
+// Returns the one unit of the series, or an empty string if one has none. Throws when
+// they hold samples in units that do not convert to one unit.
+const unitOf = (series: Series[]): string => {
+  let unit: string | undefined;
+  for (const s of series) {
+    if (s.unit.length === 0) continue;
+    const other = s.targetUnit ?? unit;
+    if (other != null && other !== s.unit)
+      throw new Error(
+        `cannot read samples in ${s.unit} and in ${other} as one array: read them in ${s.unit}, or read each series on its own`,
+      );
+    unit = s.unit;
+  }
+  return unit == null || series.some((s) => s.unit.length === 0) ? "" : unit;
+};
 
 /**
  * MultiSeries represents a collection of Series instances that share the same data
@@ -1388,7 +1466,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /**
    * Reinterprets the series as containing strings as its JS primitive type.
-   * @throws if a series has a data type of BYTES.
+   * @throws if a series has a data type of BYTES or VIDEO.
    */
   as(jsType: "string"): MultiSeries<string>;
 
@@ -1412,7 +1490,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   as(jsType: "boolean"): MultiSeries<boolean>;
 
   as<T extends TelemValue>(jsType: JSType): MultiSeries<T> {
-    this.series.forEach((s) => checkAsType(jsType, s.dataType));
+    for (const s of this.series) checkAsType(jsType, s.dataType);
     return this as unknown as MultiSeries<T>;
   }
 
@@ -1425,6 +1503,16 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
     const [first, ...rest] = this.series;
     if (first == null) return undefined;
     return rest.reduce((dt, s) => dt.widen(s.dataType), first.dataType);
+  }
+
+  /**
+   * Returns the one unit of every series in this collection, such as psi, or an empty
+   * string if a series has none.
+   * @throws when the collection holds samples in two units, or in one that does not
+   * convert to the unit that the read asked for.
+   */
+  get unit(): string {
+    return unitOf(this.series);
   }
 
   /**
@@ -1465,7 +1553,8 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    */
   push(series: Series<T> | MultiSeries<T>): void {
     if (isSeries(series)) this.series.push(series);
-    else series.series.forEach((s) => this.series.push(s));
+    // A copy, because a push of this collection into itself grows the array it reads.
+    else for (const s of [...series.series]) this.series.push(s);
   }
 
   /** @returns the sum of the lengths of all series. */
@@ -1519,11 +1608,13 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   /**
    * @returns A typed array containing all data from all series, each converted to the
    * widened dataType.
-   * @throws {Error} if the multi-series is empty.
+   * @throws {Error} if the multi-series is empty, or holds samples in units that do not
+   * convert to one unit.
    */
   get data(): TypedArray {
     const dt = this.dataType;
     if (dt == null) throw new Error("an empty multi-series has no data");
+    unitOf(this.series);
     const parts = this.series.map((s) =>
       s.dataType.equals(dt) ? s.data : s.convert(dt).data,
     );
@@ -1538,12 +1629,12 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /** Acquires a reference to every series. */
   acquire(): void {
-    this.series.forEach((s) => s.acquire());
+    for (const s of this.series) s.acquire();
   }
 
   /** Releases a reference to every series. */
   release(): void {
-    this.series.forEach((s) => s.release());
+    for (const s of this.series) s.release();
   }
 
   /**
@@ -1576,6 +1667,11 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    */
   toStrings(): string[] {
     return this.series.flatMap((s) => s.toStrings());
+  }
+
+  /** Returns the bytes of each sample, as {@link Series.toBytes} does. */
+  toBytes(): Uint8Array[] {
+    return this.series.flatMap((s) => s.toBytes());
   }
 }
 

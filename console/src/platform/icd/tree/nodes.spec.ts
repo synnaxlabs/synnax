@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/platform/icd";
 
-const read = (message: string) => ({ message, bindings: [] });
+const read = (message: string) => ({ message, bindings: [], disabledBindings: [] });
 
 describe("ICD.Tree", () => {
   describe("initialExpanded", () => {

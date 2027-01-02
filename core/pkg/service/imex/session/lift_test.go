@@ -24,6 +24,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -39,12 +41,65 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	symbolv5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// applyTree applies the tree in the folder dir, whose project and values of the secrets
+// a person makes first. It returns the units of the tree.
+func (c core) applyTree(ctx SpecContext, dir string) []session.Unit {
+	GinkgoHelper()
+	c.createSecret(ctx, "PLC password", "hunter2")
+	c.createSecret(ctx, "pagerduty alert routing key", "0123456789abcdef")
+	stand := c.createProject(ctx, "Stand 3")
+	units := []session.Unit{
+		{Files: map[string]string{}, Commit: firstCommit},
+		{
+			Path: standFolder, Project: &stand.Key,
+			Files: map[string]string{}, Commit: firstCommit,
+		},
+	}
+	// Only one rack takes an Arc, so the apply picks that one by itself.
+	racks := make([][]impact.UnitPick, len(units))
+	for at, content := range LoadBundle(dir) {
+		i := 0
+		rest, inStand := strings.CutPrefix(at, standFolder+"/")
+		if inStand {
+			i = 1
+		}
+		units[i].Files[at] = string(content)
+		top, _, _ := strings.Cut(rest, "/")
+		if path.Ext(at) == ".json" && slices.Contains(
+			[]string{"certificates", "secrets", "tasks"}, top,
+		) {
+			racks[i] = append(racks[i], impact.UnitPick{
+				Path: rest, Rack: new(embeddedRack),
+			})
+		}
+	}
+	applier := c.applier()
+	for i, unit := range units {
+		read := MustSucceed(applier.Read(ctx, unit))
+		c.write(ctx, func(tx gorp.Tx) error {
+			res, err := applier.Apply(
+				ctx, tx, read, session.UnitOptions{
+					Picks:  racks[i],
+					Allows: func(access.Action, resource.ID) bool { return true },
+				},
+			)
+			if err != nil {
+				return err
+			}
+			Expect(res.Lines).ToNot(BeEmpty())
+			return nil
+		})
+	}
+	return units
+}
 
 var _ = Describe("Files of an older version", func() {
 	var (
@@ -105,44 +160,12 @@ var _ = Describe("Files of an older version", func() {
 		}
 	}
 
-	// Each folder is a tree that an export wrote. A change of a format must leave it as
-	// it is, and a release with a new format adds a folder.
+	// Each folder is a tree that an export wrote. Once a stable release wrote a format,
+	// its folder must stay as it is, and a release with a new format adds a folder.
 	DescribeTable("Should apply a tree that a release wrote", func(
 		ctx SpecContext, dir string,
 	) {
-		// A person makes the project and the values of the secrets.
-		c.createSecret(ctx, "PLC password", "hunter2")
-		c.createSecret(ctx, "pagerduty alert routing key", "0123456789abcdef")
-		stand := c.createProject(ctx, "Stand 3")
-		units := []session.Unit{
-			{Files: map[string]string{}, Commit: firstCommit},
-			{
-				Path: standFolder, Project: &stand.Key,
-				Files: map[string]string{}, Commit: firstCommit,
-			},
-		}
-		// Only one rack takes an Arc, so the apply picks that one by itself.
-		racks := make([][]impact.UnitPick, len(units))
-		for at, content := range LoadBundle(dir) {
-			i := 0
-			rest, inStand := strings.CutPrefix(at, standFolder+"/")
-			if inStand {
-				i = 1
-			}
-			units[i].Files[at] = string(content)
-			top, _, _ := strings.Cut(rest, "/")
-			if path.Ext(at) == ".json" && slices.Contains(
-				[]string{"certificates", "secrets", "tasks"}, top,
-			) {
-				racks[i] = append(racks[i], impact.UnitPick{
-					Path: rest, Rack: new(embeddedRack),
-				})
-			}
-		}
-		for i, unit := range units {
-			Expect(apply(ctx, unit, racks[i]...).Lines).ToNot(BeEmpty())
-		}
-		for _, unit := range units {
+		for _, unit := range c.applyTree(ctx, dir) {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		}
@@ -155,9 +178,10 @@ var _ = Describe("Files of an older version", func() {
 		BeforeEach(func() {
 			registry := imex.NewService()
 			for _, ie := range []imex.ImportExporter{
-				c.Label, c.Color, c.Enumeration, c.ICD, c.RBAC.Role, c.RBAC.Policy,
-				c.Secret, c.Certificate, c.Schematic, c.Schematic.Symbol, c.Log,
-				c.Table, c.Video, c.Panel, c.Arc, c.Channel, c.Calculation,
+				c.Label, c.Color, c.Enumeration, c.Scale, c.ICD, c.RBAC.Role,
+				c.RBAC.Policy, c.Secret, c.Certificate, c.Schematic,
+				c.Schematic.Symbol, c.Log, c.Table, c.Video, c.Panel, c.Arc,
+				c.Channel, c.Calculation, c.Retention,
 				nextPlots{c.LinePlot},
 			} {
 				Expect(registry.RegisterImportExporter(ie)).To(Succeed())
@@ -187,7 +211,7 @@ var _ = Describe("Files of an older version", func() {
 			files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{
 				Projects: []project.Key{p.Key},
 			}, nil))
-			Expect(applier.Compare(ctx, files, standFolder, unit.Files)).
+			Expect(applier.Compare(ctx, c.db, files, standFolder, unit.Files)).
 				To(SatisfyAll(HaveLen(2), HaveEach(HaveField("Equal", BeTrue()))))
 		})
 
@@ -227,6 +251,76 @@ var _ = Describe("Files of an older version", func() {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		}
+	})
+
+	It("Should find the built-in text style of a default that a person renamed", func(
+		ctx SpecContext,
+	) {
+		builtin := MustBeOK(lo.Find(text.Builtins(), func(s text.Style) bool {
+			return s.Name == "Label"
+		}))
+		p := c.createProject(ctx, "Stand 3")
+		unit := unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events"}`,
+		})
+		rename := func(name string) {
+			GinkgoHelper()
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Text.NewWriter(tx).Apply(ctx, builtin.Key, text.NewSetAction(
+					text.SetPayload{Path: []string{"name"}, Value: name},
+				))
+			})
+		}
+		rename("Body")
+		apply(ctx, unit)
+		var l log.Log
+		Expect(c.Log.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
+		Expect(l.TextStyle.Variant).To(Equal(text.NamedRef{Key: builtin.Key}))
+		rename("Small print")
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).To(BeEmpty())
+	})
+
+	It("Should keep an edit in the Core of a file that leaves out a text style", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		const file = "lineplots/pressure.json"
+		unit := unitOf(p, map[string]string{
+			file: `{"version":11,"type":"lineplot","name":"Pressure"}`,
+		})
+		apply(ctx, unit)
+		var l lineplot.LinePlot
+		Expect(c.LinePlot.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
+		c.write(ctx, func(tx gorp.Tx) error {
+			_, err := c.LinePlot.NewWriter(tx).Apply(
+				ctx, l.Key, lineplot.NewSetTitleVisibleAction(
+					lineplot.SetTitleVisiblePayload{Visible: true},
+				),
+			)
+			return err
+		})
+		unit.Base, unit.BaseFiles = new(firstCommit), unit.Files
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
+			To(ConsistOf(SatisfyAll(
+				HaveField("Path", file),
+				HaveField("Side", impact.UnitSideCore),
+				HaveField("Choice", HaveValue(Equal(impact.UnitChoiceKeep))),
+			)))
+	})
+
+	It("Should not take a text style that the subject cannot read for a change", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		unit := unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events"}`,
+		})
+		apply(ctx, unit)
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{
+			Retrievable: func(id resource.ID) bool {
+				return id.Type != resource.TypeTextStyle
+			},
+		})).Lines).To(BeEmpty())
 	})
 
 	It("Should keep a link that the file leaves out", func(ctx SpecContext) {
@@ -275,13 +369,15 @@ var _ = Describe("Files of an older version", func() {
 			"nodes.0.config.channel: a file of type schematic has no such field"),
 		Entry("a newer version", "logs/events.json",
 			`{"version":99,"type":"log","name":"Events"}`,
-			"version: log version 99 is newer than this Core supports"),
+			`version: this Core supports "log" up to version 6, `+
+				"and the file has version 99"),
 		Entry("a field of another type", "logs/events.json",
 			`{"version":6,"type":"log","name":"Events","channels":"pressure"}`,
 			`decode envelope body: failed to decode v6.Log: field "channels"`),
 		Entry("a newer project file", "project.json",
 			`{"version":99,"type":"project","name":"Stand 3"}`,
-			"version: project version 99 is newer than this Core supports"),
+			`version: this Core supports "project" up to version 4, `+
+				"and the file has version 99"),
 	)
 
 	// The files of a release from before trees, as that release exported them.
@@ -347,6 +443,41 @@ var _ = Describe("Files of an older version", func() {
 				standFolder+"/schematics/readouts.json",
 				"schematic/testdata/released/v0.62.0/readouts.json"),
 		)
+
+		It("Should update an Arc of any kind with a file that names no kind", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			const file = "arc/interlock.json"
+			text := func(raw string) string {
+				return `{"version":4,"type":"arc","name":"Interlock",` +
+					`"source":{"mode":"text","text":{"raw":"` + raw + `"}}}`
+			}
+			unit := unitOf(p, map[string]string{file: text("x := 1")})
+			apply(ctx, unit)
+			next := unitOf(p, map[string]string{file: text("x := 2")})
+			next.Base, next.BaseFiles = new(firstCommit), unit.Files
+			Expect(apply(ctx, next).Lines).To(ConsistOf(SatisfyAll(
+				HaveField("Path", file),
+				HaveField("Change", impact.UnitChangeUpdate),
+			)))
+			var arcs []arc.Arc
+			Expect(c.Arc.NewRetrieve().Entries(&arcs).Exec(ctx, c.db)).To(Succeed())
+			Expect(arcs).To(HaveLen(1))
+			source, ok := arcs[0].Base().Source.Variant.(arc.TextSource)
+			Expect(ok).To(BeTrue())
+			Expect(source.Text.Materialize().Raw).To(ContainSubstring("x := 2"))
+		})
+
+		It("Should apply the file of a project with an older version", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			unit := unitOf(p, nil)
+			unit.Files[standFolder+"/project.json"] = `{"version":3,` +
+				`"type":"project","name":"Stand 3"}`
+			Expect(apply(ctx, unit).Lines).To(BeEmpty())
+		})
 
 		It("Should name each file with no name after its own path", func(
 			ctx SpecContext,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,8 +13,8 @@ import { verbs } from "@synnaxlabs/x";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 
-export const RESOURCE_NAME = "group";
-const PLURAL_RESOURCE_NAME = "groups";
+export const RESOURCE_NAME = "folder";
+const PLURAL_RESOURCE_NAME = "folders";
 
 export interface CreateParams extends group.CreateParams {}
 
@@ -24,13 +24,16 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams>({
   update: async ({ data, client }) => await client.groups.create(data),
 });
 
-export const { useResult: useResultList } = Flux.createRetrieve<
+export const { useResult: useResultList, createResultSelector } = Flux.createRetrieve<
   group.RetrieveMultipleParams,
   group.Group[]
 >({
   name: PLURAL_RESOURCE_NAME,
   ...flux.listReads(({ client, query }) => client.groups.watch(query)),
 });
+
+/** Keeps the folders of a query in the cache. Does not render when one changes. */
+export const useResultListLoaded = createResultSelector(() => true);
 
 export type RetrieveAncestorsQuery = { keys: group.Key[] };
 
@@ -52,7 +55,7 @@ export const { useResult: useResultAncestors } = Flux.createRetrieve<
   RetrieveAncestorsQuery,
   group.Group[]
 >({
-  name: "group ancestors",
+  name: "folder ancestors",
   retrieve: async ({ client, query: { keys } }) => {
     const [groups, ancestors] = await Promise.all([
       client.groups.retrieve(keys),

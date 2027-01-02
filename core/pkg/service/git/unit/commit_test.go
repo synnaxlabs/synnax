@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
@@ -309,6 +310,55 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(changes(ctx, all)).To(BeEmpty())
 		})
 
+		It("Should not list a file that a commit before the push removed", func(
+			ctx SpecContext,
+		) {
+			createLog(ctx, "Alarms", nil)
+			commit(ctx)
+			push(ctx)
+			remove(ctx)
+			commit(ctx, events)
+			theirs(ctx, func(f files) {
+				f[alarms] = strings.Replace(f[alarms], "false", "true", 1)
+			})
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		// A push then sends the commits of the Core to a branch of their own, and that
+		// branch does not have the change to the alarms.
+		It("Should compare with the own commits when both changed one file", func(
+			ctx SpecContext,
+		) {
+			alarm := createLog(ctx, "Alarms", nil)
+			commit(ctx)
+			push(ctx)
+			edit(ctx)
+			commit(ctx)
+			theirs(ctx, func(f files) {
+				f[events] = strings.Replace(f[events], "Events", "Feed", 1)
+				f[alarms] = strings.Replace(f[alarms], "false", "true", 1)
+			})
+			Expect(changes(ctx, all)).To(BeEmpty())
+			record = alarm
+			edit(ctx)
+			conflict := changeOf(alarms, unit.ChangeKindChanged, alarm.ResourceID())
+			conflict.Conflict = true
+			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{conflict}))
+		})
+
+		It("Should mark a change when the Core lacks the last applied commit", func(
+			ctx SpecContext,
+		) {
+			commit(ctx)
+			push(ctx)
+			e.apply(ctx, &rig.Key, strings.Repeat("a", 40), folder)
+			Expect(changes(ctx, all)).To(BeEmpty())
+			edit(ctx)
+			conflict := changeOf(events, unit.ChangeKindChanged, record.ResourceID())
+			conflict.Conflict = true
+			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{conflict}))
+		})
+
 		It("Should mark a file that differs before the first commit", func(
 			ctx SpecContext,
 		) {
@@ -357,6 +407,17 @@ var _ = Describe("The changes of the Core", func() {
 					changeOf(events, unit.ChangeKindChanged, record.ResourceID()),
 				}},
 			))
+		})
+
+		It("Should list the projects by their names", func(ctx SpecContext) {
+			want := []project.Key{rig.Key}
+			for _, name := range []string{"Pump", "Heater", "Chiller", "Bench"} {
+				want = append([]project.Key{createProject(ctx, name).Key}, want...)
+			}
+			got := MustSucceed(svc.Changes(ctx, all))
+			Expect(lo.FilterMap(got, func(c unit.Changes, _ int) (project.Key, bool) {
+				return lo.FromPtr(c.Project), c.Project != nil
+			})).To(Equal(want))
 		})
 
 		It("Should leave out what the person cannot retrieve", func(ctx SpecContext) {
@@ -656,6 +717,127 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(plan(ctx, commit(ctx)).Lines).To(BeEmpty())
 		})
 
+		Describe("The retention rule of a folder", func() {
+			const (
+				channels = folder + "/channels/sensors/channels.json"
+				ofFolder = folder + "/channels/sensors/folder.json"
+			)
+			var (
+				sensors group.Group
+				feed    channel.Channel
+			)
+			createRule := func(ctx SpecContext) retention.Rule {
+				GinkgoHelper()
+				r := retention.Rule{
+					Target: new(sensors.ResourceID()), Keep: new(30 * telem.Day),
+				}
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Retention.NewWriter(tx).Create(ctx, &r)
+				})
+				return r
+			}
+			deleteRule := func(ctx SpecContext, r retention.Rule) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Retention.NewWriter(tx).Delete(ctx, r.Key)
+				})
+			}
+			deleteFeed := func(ctx SpecContext) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Channel.NewWriter(tx).Delete(ctx, feed.Key(), false)
+				})
+			}
+			BeforeEach(func(ctx SpecContext) {
+				commit(ctx)
+				sensors = group.Group{
+					Name: "Sensors", Parent: new(rig.ResourceID()),
+					Scope: resource.TypeChannel,
+				}
+				feed = virtual("feed_pt")
+				e.write(ctx, func(tx gorp.Tx) error {
+					w := e.Channel.NewWriter(tx)
+					return errors.Join(
+						e.Group.NewWriter(tx).Create(ctx, &sensors),
+						w.Create(ctx, &feed),
+						w.SetGroup(ctx, &sensors.Key, feed.Key()),
+					)
+				})
+			})
+
+			It("Should go with the new name of the folder", func(ctx SpecContext) {
+				commit(ctx)
+				createRule(ctx)
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Group.NewWriter(tx).Rename(ctx, sensors.Key, "SENSORS")
+				})
+				hash := commit(ctx)
+				Expect(inGit(ctx, hash)).To(HaveKeyWithValue(ofFolder, SatisfyAll(
+					ContainSubstring(`"SENSORS"`), ContainSubstring(`"30d"`),
+				)))
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
+			})
+
+			It("Should need a channel of the folder in Git", func(ctx SpecContext) {
+				createRule(ctx)
+				Expect(tryCommit(ctx, ofRig(ofFolder), all)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						ofFolder+" needs a file of a channel in its folder too",
+					)),
+				))
+				hash := commit(ctx, ofFolder, channels)
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
+			})
+
+			It("Should go with the last channel of the folder", func(ctx SpecContext) {
+				createRule(ctx)
+				commit(ctx)
+				deleteFeed(ctx)
+				Expect(inGit(ctx, commit(ctx, channels))).
+					ToNot(HaveKey(HavePrefix(folder + "/channels/")))
+			})
+
+			It("Should go with the last channel beside a README", func(
+				ctx SpecContext,
+			) {
+				readme := folder + "/channels/sensors/README.md"
+				createRule(ctx)
+				commit(ctx)
+				push(ctx)
+				theirs(ctx, func(on files) { on[readme] = "# Sensors" })
+				deleteFeed(ctx)
+				Expect(inGit(ctx, commit(ctx, channels))).
+					To(SatisfyAll(HaveKey(readme), Not(HaveKey(ofFolder))))
+			})
+
+			It("Should leave the name of the folder", func(ctx SpecContext) {
+				rule := createRule(ctx)
+				commit(ctx)
+				deleteRule(ctx, rule)
+				Expect(changes(ctx, all)).To(HaveExactElements(
+					changeOf(ofFolder, unit.ChangeKindChanged),
+				))
+				Expect(
+					inGit(ctx, commit(ctx)),
+				).To(HaveKeyWithValue(ofFolder, SatisfyAll(
+					ContainSubstring(`"Sensors"`), Not(ContainSubstring("retention")),
+				)))
+			})
+
+			It("Should go with a name that the directory has", func(ctx SpecContext) {
+				rule := createRule(ctx)
+				commit(ctx)
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Group.NewWriter(tx).Rename(ctx, sensors.Key, "sensors")
+				})
+				deleteRule(ctx, rule)
+				hash := commit(ctx, channels, ofFolder)
+				Expect(inGit(ctx, hash)).ToNot(HaveKey(ofFolder))
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
+			})
+		})
+
 		It("Should keep the folder of a renamed project", func(ctx SpecContext) {
 			commit(ctx)
 			push(ctx)
@@ -821,7 +1003,9 @@ var _ = Describe("The changes of the Core", func() {
 					ctx, tx, found, ana.Key, allowed,
 					func() (session.UnitResult, error) {
 						return e.Applier.Apply(ctx, tx, read, session.UnitOptions{
-							Picks: picks, Restore: true,
+							Picks:   picks,
+							Restore: true,
+							Allows:  func(access.Action, resource.ID) bool { return true },
 						})
 					},
 				)
@@ -1005,6 +1189,44 @@ var _ = Describe("The changes of the Core", func() {
 			))
 			Expect(changes(ctx, all)).To(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should count a change of a retention rule that no commit holds",
+			func(
+				ctx SpecContext,
+				change func(context.Context, retention.Writer, retention.Key) error,
+			) {
+				rule := retention.Rule{
+					Target: new(rig.ResourceID()), Keep: new(30 * telem.Day),
+				}
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Retention.NewWriter(tx).Create(ctx, &rule)
+				})
+				start(ctx)
+				e.write(ctx, func(tx gorp.Tx) error {
+					return change(ctx, e.Retention.NewWriter(tx), rule.Key)
+				})
+				Expect(restore(ctx, impact.UnitPick{
+					Path: "project.json:retention", Choice: new(impact.UnitChoiceApply),
+				})).To(SatisfyAll(
+					HaveField("LostEdits", BeEquivalentTo(1)),
+					HaveField("Commit", BeEmpty()),
+				))
+				Expect(changes(ctx, all)).To(BeEmpty())
+			},
+			Entry("an edit", func(
+				ctx context.Context, w retention.Writer, key retention.Key,
+			) error {
+				return w.Apply(ctx, key, retention.NewSetAction(retention.SetPayload{
+					Path: []string{"keep"}, Value: 60 * telem.Day,
+				}))
+			}),
+			Entry("a delete", func(
+				ctx context.Context, w retention.Writer, key retention.Key,
+			) error {
+				return w.Delete(ctx, key)
+			}),
+		)
 
 		It("Should not count the edits of a list that a commit holds", func(
 			ctx SpecContext,

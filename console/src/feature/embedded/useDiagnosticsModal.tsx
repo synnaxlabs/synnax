@@ -64,13 +64,6 @@ const STATE_VARIANTS: Record<SupervisorStatus["state"], status.Variant> = {
   stopped: "warning",
 };
 
-const formatSize = (bytes: number): string => {
-  const size = Size.bytes(bytes);
-  if (size.gigabytes >= 1) return `${size.gigabytes.toFixed(1)} GB`;
-  if (size.megabytes >= 1) return `${size.megabytes.toFixed(1)} MB`;
-  return `${size.kilobytes.toFixed(1)} kB`;
-};
-
 interface FieldProps {
   label: string;
   children: ReactNode;
@@ -184,7 +177,8 @@ const DiagnosticsModal = () => {
                 <Field label="Reason">{status.message}</Field>
               )}
               <Field label="Data">
-                {formatSize(diagnostics.dataSize)} in {diagnostics.dataDir}
+                {new Size(diagnostics.dataSize).toString("semantic")} in{" "}
+                {diagnostics.dataDir}
               </Field>
             </Description.List>
           )}

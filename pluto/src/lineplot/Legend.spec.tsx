@@ -132,6 +132,26 @@ describe("Legend", () => {
       expect(text).toMatch(/Test 2pressure.*Test 1pressure/);
     });
 
+    const swatchesOf = (name: string): number =>
+      screen
+        .getByText(name)
+        .closest(".pluto-legend-name, .pluto-legend-entry")
+        ?.querySelectorAll(".lyra-color-swatch").length ?? 0;
+
+    it("should show the swatch of a range with a color on its name only", async () => {
+      renderLegend([LINES[0]], { ranges: [RANGES[1]] });
+      await screen.findByText("pressure");
+      expect(swatchesOf("Test 1")).toBe(1);
+      expect(swatchesOf("pressure")).toBe(0);
+    });
+
+    it("should show a swatch on each line of a range with no color", async () => {
+      renderLegend([LINES[0]], { ranges: [{ ...RANGES[1], color: undefined }] });
+      await screen.findByText("pressure");
+      expect(swatchesOf("Test 1")).toBe(0);
+      expect(swatchesOf("pressure")).toBe(1);
+    });
+
     it("should name the axis of each line when the lines use two axes", async () => {
       const valve: LegendLineProps = {
         lineKey: "b/r1",

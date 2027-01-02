@@ -82,6 +82,9 @@ public:
     double library_version = 1.2305;
     /// @brief the values of each successful e_write_names call, by name.
     mutable std::vector<std::map<std::string, double>> name_write_calls;
+    /// @brief the address that names_to_addrs returns for each name. A name without one
+    /// gets its own.
+    mutable std::map<std::string, int> addresses;
     /// @brief the value that calibration_invalid returns.
     bool invalid_calibration = false;
 
@@ -179,6 +182,10 @@ public:
         int *types
     ) const override {
         if (this->should_fail) return x::errors::Error("mock failure");
+        for (size_t i = 0; i < num_frames; ++i) {
+            const auto next = static_cast<int>(this->addresses.size());
+            addrs[i] = this->addresses.try_emplace(names[i], next).first->second;
+        }
         return x::errors::NIL;
     }
 

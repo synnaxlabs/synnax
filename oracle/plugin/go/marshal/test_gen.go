@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,16 +10,15 @@
 package marshal
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
@@ -159,8 +158,10 @@ func renderTestCodecFile(
 	if r.fo.NeedsTypes {
 		const typesImport = "github.com/synnaxlabs/x/types"
 		if alias, ok := imports[typesImport]; ok {
-			// A uint12 or uint20 value already imports it.
-			delete(imports, typesImport)
+			// A uint12 or uint20 value already imports it. The caller reads imports to
+			// find name clashes, so it keeps the path.
+			r.fo.ExtraImports = maps.Clone(imports)
+			delete(r.fo.ExtraImports, typesImport)
 			r.fo.TypesAlias = alias
 		} else if importsName(imports, "types") {
 			r.fo.TypesAlias = "xtypes"
@@ -174,17 +175,17 @@ func renderTestCodecFile(
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to parse test template")
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, r.fo); err != nil {
+	content, err := plugin.Render(tmpl, r.fo)
+	if err != nil {
 		return nil, errors.Wrap(err, "failed to execute test template")
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // importsName reports whether an import in imports binds name.
 func importsName(imports map[string]string, name string) bool {
 	for path, alias := range imports {
-		if alias == name || (alias == "" && filepath.Base(path) == name) {
+		if alias == name || (alias == "" && naming.AssumedImportName(path) == name) {
 			return true
 		}
 	}
@@ -447,6 +448,9 @@ func (r *testFileRenderer) addGenericTest(
 		if err != nil {
 			return err
 		}
+		if fieldExprs, err = b.wrapHidden(e.Type, typeArgMap, fieldExprs); err != nil {
+			return err
+		}
 		r.collectUUID(b)
 		valueExpr := b.formatComposite(b.pkgPrefix+concreteGoName, fieldExprs)
 		gte.Cases = append(gte.Cases, testCase{Name: m.name, ValueExpr: valueExpr})
@@ -639,6 +643,14 @@ func (b *testValueBuilder) cutsStruct(
 ) bool {
 	return b.visits[typ.QualifiedName] > 1 ||
 		(b.depth > 2 && !holdsUnion(typ, args, b.table, set.New[string]()))
+}
+
+// enterZeroMode builds values in the zero mode until the returned func runs. The zero
+// mode holds no element and no optional value, so it ends a recursive type.
+func (b *testValueBuilder) enterZeroMode() func() {
+	mode := b.mode
+	b.mode = modeZeroValue
+	return func() { b.mode = mode }
 }
 
 // cutsToInvalid reports whether building a value of ref cuts a struct, itself or one it
@@ -884,9 +896,7 @@ func (b *testValueBuilder) buildEmbeddedStructFieldExprs(
 	// a literal keying both an embed and a field promoted out of it. Reserve every
 	// embed name first so a colliding sibling keeps its wrapper.
 	taken := literalKeys(childFieldExprs)
-	for _, e := range embeds {
-		taken.Add(e.goName)
-	}
+	b.reserveEmbedNames(form, taken)
 	var exprs []string
 	for _, e := range embeds {
 		// A promoted field may key the outer literal directly, so the embedded wrapper
@@ -906,6 +916,27 @@ func (b *testValueBuilder) buildEmbeddedStructFieldExprs(
 	}
 	exprs = append(exprs, childFieldExprs...)
 	return exprs, nil
+}
+
+// reserveEmbedNames adds to taken the name of each type that the struct form embeds,
+// itself or through its parents.
+func (b *testValueBuilder) reserveEmbedNames(
+	form resolution.StructForm,
+	taken set.Set[string],
+) {
+	if !types.CanEmbed(form, b.table) {
+		return
+	}
+	for _, ref := range form.Extends {
+		if parent, ok := ref.Resolve(b.table); ok {
+			taken.Add(naming.GetGoName(parent))
+		}
+		if base, _, ok := resolution.Dealias(ref, b.table); ok {
+			if baseForm, ok := base.Form.(resolution.StructForm); ok {
+				b.reserveEmbedNames(baseForm, taken)
+			}
+		}
+	}
 }
 
 // literalKey returns the field name a "Name: value" literal entry sets.
@@ -1033,7 +1064,12 @@ func (b *testValueBuilder) structExpr(
 		if err != nil {
 			return "", err
 		}
-		return goType + typeArgSuffix + "{}", nil
+		// A struct that holds a union has no zero value that encodes, in any mode.
+		if zeroReadsBack(actual, effectiveTypeArgs, b.table, set.New[string]()) ||
+			holdsUnion(actual, effectiveTypeArgs, b.table, set.New[string]()) {
+			return goType + typeArgSuffix + "{}", nil
+		}
+		defer b.enterZeroMode()()
 	}
 	b.depth++
 	defer func() { b.depth-- }()
@@ -1118,7 +1154,87 @@ func (b *testValueBuilder) genericFieldExprs(
 			fieldExprs = append(fieldExprs, fieldGoName+": "+expr)
 		}
 	}
-	return fieldExprs, nil
+	if !actual.Synthetic {
+		defer b.scope.enter(actual.QualifiedName)()
+	}
+	return b.wrapHidden(actual, typeArgMap, fieldExprs)
+}
+
+// wrapHidden returns the `Name: value` entries of a literal of the struct typ, whose
+// type params stand for typeArgs. An embedded parent that holds a field which another
+// embedded name hides gets a literal of its own. entries holds one entry per field.
+func (b *testValueBuilder) wrapHidden(
+	typ resolution.Type,
+	typeArgs map[string]resolution.TypeRef,
+	entries []string,
+) ([]string, error) {
+	var (
+		own      []string
+		byParent = make(map[string][]string)
+		hidden   = make(set.Set[string])
+	)
+	for _, f := range resolution.UnifiedFields(typ, b.table) {
+		i := slices.IndexFunc(entries, func(e string) bool {
+			return literalKey(e) == naming.GetFieldName(f)
+		})
+		if i < 0 {
+			continue
+		}
+		path := types.EmbedPath(typ, f.Name, b.table)
+		if len(path) == 0 {
+			own = append(own, entries[i])
+			continue
+		}
+		byParent[path[0]] = append(byParent[path[0]], entries[i])
+		if types.FieldSelector(typ, f, b.table) != naming.GetFieldName(f) {
+			hidden.Add(path[0])
+		}
+	}
+	if len(hidden) == 0 {
+		return entries, nil
+	}
+	out := make([]string, 0, len(entries))
+	for _, ref := range resolution.MustForm[resolution.StructForm](typ).Extends {
+		// A struct with a hidden field embeds its parents, so each one resolves.
+		parent, _ := ref.Resolve(b.table)
+		name := naming.GetGoName(parent)
+		if !hidden.Contains(name) {
+			out = append(out, byParent[name]...)
+			continue
+		}
+		entry, err := b.wrapParent(
+			parent, resolution.SubstituteTypeRef(ref, typeArgs), byParent[name],
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, name+": "+entry)
+	}
+	return append(out, own...), nil
+}
+
+// wrapParent returns a literal of the embedded parent that ref names.
+func (b *testValueBuilder) wrapParent(
+	parent resolution.Type,
+	ref resolution.TypeRef,
+	entries []string,
+) (string, error) {
+	goType, err := b.goTypeName(parent)
+	if err != nil {
+		return "", err
+	}
+	suffix, err := b.typeArgSuffix(ref.TypeArgs)
+	if err != nil {
+		return "", err
+	}
+	base, args := typemap.UnwrapTypeRef(parent, ref, b.table)
+	entries, err = b.wrapHidden(
+		base, resolution.TypeArgMap(resolution.TypeParams(base.Form), args), entries,
+	)
+	if err != nil {
+		return "", err
+	}
+	return b.formatComposite(goType+suffix, entries), nil
 }
 
 // unionExpr builds a wrapper literal holding the given variant with its base
@@ -1138,12 +1254,16 @@ func (b *testValueBuilder) unionExpr(
 	// variant, so building it ends.
 	cut, encodes := cutVariant(form, v, b.table)
 	if b.visits[actual.QualifiedName] > 1 || (b.depth > 2 && encodes) {
-		return fmt.Sprintf(
-			"%s{Variant: %s%s{}}",
-			goType,
-			strings.TrimSuffix(goType, goName),
-			casing.VariantTypeName(goName, cut.Name),
-		), nil
+		if !encodes || b.variantReadsBack(form, cut) {
+			return fmt.Sprintf(
+				"%s{Variant: %s%s{}}",
+				goType,
+				strings.TrimSuffix(goType, goName),
+				casing.VariantTypeName(goName, cut.Name),
+			), nil
+		}
+		defer b.enterZeroMode()()
+		v = cut
 	}
 	b.depth++
 	defer func() { b.depth-- }()
@@ -1172,6 +1292,20 @@ func (b *testValueBuilder) unionExpr(
 	return fmt.Sprintf(
 		"%s{Variant: %s}", goType, b.formatComposite(variantType, embeds),
 	), nil
+}
+
+// variantReadsBack reports whether the empty variant v of form decodes as it was
+// encoded.
+func (b *testValueBuilder) variantReadsBack(
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+) bool {
+	return !slices.ContainsFunc(
+		append(slices.Clone(form.Extends), v.Type),
+		func(ref resolution.TypeRef) bool {
+			return !refZeroReadsBack(ref, b.table, set.New[string]())
+		},
+	)
 }
 
 // payloadExprs returns the expressions that populate the payload of the union variant
@@ -1398,9 +1532,8 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 
 // arrayExpr builds a literal of an array. prefix is the array part of the type: [] for
 // a slice, [N] for a fixed-size array. The array holds one element, or none in the zero
-// and empty collection modes. A fixed-size array of size unions, or of structs that
-// hold one, writes out each one, since a union left zero has no variant and does not
-// encode.
+// and empty collection modes. A fixed-size array writes out each of its size elements
+// when the Go zero value of one does not encode, or does not decode to itself.
 func (b *testValueBuilder) arrayExpr(
 	prefix string,
 	elemRef resolution.TypeRef,
@@ -1417,7 +1550,7 @@ func (b *testValueBuilder) arrayExpr(
 	}
 	count := int64(1)
 	switch {
-	case fixed && refHoldsUnion(elemRef, b.table, set.New[string]()):
+	case fixed && !refZeroReadsBack(elemRef, b.table, set.New[string]()):
 		count = size
 	case fixed && size == 0:
 		count = 0
@@ -1441,6 +1574,61 @@ func (b *testValueBuilder) arrayExpr(
 		return b.formatComposite(prefix+goType, elems), nil
 	}
 	return fmt.Sprintf("%s%s{%s}", prefix, goType, strings.Join(elems, ", ")), nil
+}
+
+// zeroReadsBack reports whether the Go zero value of the struct typ, with the type
+// arguments args, encodes and decodes to itself. seen guards against cycles.
+func zeroReadsBack(
+	typ resolution.Type,
+	args []resolution.TypeRef,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	key := typ.QualifiedName + fmt.Sprint(args)
+	if seen.Contains(key) {
+		return true
+	}
+	seen.Add(key)
+	argMap := resolution.TypeArgMap(resolution.TypeParams(typ.Form), args)
+	for _, f := range resolution.UnifiedFields(typ, table) {
+		if f.Optional || f.Type.Name == "nil" ||
+			domain.GetStringFromField(f, "go", "marshal") == "omit" {
+			continue
+		}
+		ref := resolution.SubstituteTypeRef(f.Type, argMap)
+		if !refZeroReadsBack(ref, table, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+// refZeroReadsBack reports whether the Go zero value of ref encodes and decodes to
+// itself. A union has no variant to encode, and a nil record encodes as {}, so it
+// decodes as an empty one. Lists and maps carry a presence bit that keeps nil.
+func refZeroReadsBack(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	if size, fixed := resolution.ArraySize(ref, table); fixed {
+		elem, ok := resolution.ArrayElement(ref, table)
+		return !ok || size == 0 || refZeroReadsBack(elem, table, seen)
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return true
+	}
+	actual, args := typemap.UnwrapTypeRef(resolved, ref, table)
+	switch form := actual.Form.(type) {
+	case resolution.UnionForm:
+		return false
+	case resolution.StructForm:
+		return zeroReadsBack(actual, args, table, seen)
+	case resolution.PrimitiveForm:
+		return form.Name != "record"
+	}
+	return true
 }
 
 // holdsUnion reports whether a required field of the struct typ, with the type
@@ -1537,7 +1725,7 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if prim, ok := typ.Form.(resolution.PrimitiveForm); ok {
 		// The template imports uuid itself.
-		if typemap.IsUUID(prim.Name) {
+		if prim.Name == "uuid" {
 			b.needsUUID = true
 			return goPrimitives.Map(prim.Name).TargetType, nil
 		}
@@ -1563,7 +1751,7 @@ func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {
 			alias = naming.DeriveVersionedAlias(goPath, b.packageName)
 		}
 	}
-	actualPkg := filepath.Base(importPath)
+	actualPkg := naming.AssumedImportName(importPath)
 	if alias == actualPkg {
 		if _, ok := b.imports[importPath]; !ok {
 			b.imports[importPath] = ""
@@ -1590,7 +1778,7 @@ func (b *testValueBuilder) aliasCollides(importPath, alias string) bool {
 			continue
 		}
 		if existing == "" {
-			existing = filepath.Base(path)
+			existing = naming.AssumedImportName(path)
 		}
 		if existing == alias {
 			return true

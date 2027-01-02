@@ -12,6 +12,7 @@ import "@/panel/Mosaic.css";
 import { panel, query } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
+import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -41,6 +42,13 @@ import {
 import { Scope, TabScope } from "@/panel/scope";
 import { Synnax } from "@/synnax";
 
+/** A flash of one tab of a {@link Mosaic}. */
+export interface MosaicFlash {
+  tabKey: panel.TabKey;
+  /** A new count starts the flash again, even while the last one still shows. */
+  count: number;
+}
+
 export interface MosaicProps extends Omit<
   Base.FrameProps,
   "onDrop" | "onCreate" | "onResize" | "onSelect" | "children" | "contextMenu"
@@ -63,7 +71,73 @@ export interface MosaicProps extends Omit<
   overlaid?: panel.TabKey;
   /** Called when the user requests to exit the overlaid state. */
   onStopOverlay?: () => void;
+  /** The tab that flashes once, together with the leaf that shows it. */
+  flashing?: MosaicFlash;
+  /** Called when the flash ends. */
+  onFlashEnd?: () => void;
+  /**
+   * The tab that shows the look of a flash, together with the leaf when the leaf shows
+   * it, until this changes. It never moves the layout or scrolls the tab into view.
+   */
+  marked?: panel.TabKey;
+  /** Called in place of onSelect when a drop opens the tab that already has the
+   * focus, so nothing else shows that the drop worked. */
+  onReopen?: (tabKey: panel.TabKey) => void;
 }
+
+interface FlashContextValue extends Pick<
+  MosaicProps,
+  "flashing" | "onFlashEnd" | "marked"
+> {}
+
+const [FlashContext, useFlash] = context.create<FlashContextValue>({
+  defaultValue: {},
+  displayName: "Panel.Mosaic.FlashContext",
+});
+
+const scrollIntoView = (el: HTMLElement | null): void =>
+  el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+interface FlashProps {
+  /** The tab whose flash this shows, absent in a leaf with no tabs. */
+  tabKey?: panel.TabKey;
+  part: "tab" | "leaf";
+}
+
+/**
+ * One half of a flash, laid over the tab or the leaf that renders it. Split from both
+ * so that a flash re-renders neither. Both halves last the same time, so the tab alone
+ * reports the end. A marked tab holds the same look, and a flash shows over it.
+ */
+const Flash = ({ tabKey, part }: FlashProps): ReactElement | null => {
+  const { flashing, onFlashEnd, marked } = useFlash();
+  if (tabKey == null) return null;
+  const held = marked === tabKey;
+  const flash = flashing != null && flashing.tabKey === tabKey;
+  if (!held && !flash) return null;
+  const className = CSS.cls(
+    CSS.BE("panel-mosaic", "flash"),
+    CSS.BEM("panel-mosaic", "flash", part),
+  );
+  return (
+    <>
+      {held && (
+        <span
+          className={CSS.cls(className, CSS.BEM("panel-mosaic", "flash", "held"))}
+        />
+      )}
+      {flash && (
+        <span
+          key={flashing.count}
+          ref={part === "tab" ? scrollIntoView : undefined}
+          className={className}
+          onAnimationEnd={part === "tab" ? onFlashEnd : undefined}
+        />
+      )}
+    </>
+  );
+};
+Flash.displayName = "Panel.Mosaic.Flash";
 
 interface TabProps extends Pick<MosaicProps, "tabName"> {
   tabKey: panel.TabKey;
@@ -95,6 +169,7 @@ const Tab = ({ tabKey, tabName, onClose, canEdit }: TabProps): ReactElement => {
     >
       <TabScope.Provider value={tabKey}>{tabName?.({})}</TabScope.Provider>
       {canEdit && <Tabs.Close onClick={handleClose} />}
+      <Flash tabKey={tabKey} part="tab" />
     </Tabs.Tab>
   );
 };
@@ -176,7 +251,6 @@ const Leaf = memo(
             {tabs.map((tabKey) => (
               <Tab key={tabKey} tabKey={tabKey} canEdit={canEdit} {...rest} />
             ))}
-            <Flex.Box grow />
             {canEdit && (
               <Flex.Box
                 align="center"
@@ -199,6 +273,7 @@ const Leaf = memo(
             )}
             <Base.Shield />
           </Tabs.Content>
+          <Flash tabKey={selected} part="leaf" />
         </Tabs.Frame>
       </Base.Leaf>
     );
@@ -238,7 +313,6 @@ const OverlaidLeaf = ({
   <Tabs.Frame grow className={CSS.BE("panel-mosaic", "overlaid-leaf")}>
     <Tabs.Selector align="start" onContextMenu={onContextMenu}>
       <Tab tabKey={overlaid} {...rest} />
-      <Flex.Box grow />
       <Button.Button
         variant="text"
         size="small"
@@ -253,6 +327,7 @@ const OverlaidLeaf = ({
     <Tabs.Content grow>
       <Portal.Out itemKey={overlaid} className={CSS.BE("panel-mosaic", "portal-out")} />
     </Tabs.Content>
+    <Flash tabKey={overlaid} part="leaf" />
   </Tabs.Frame>
 );
 
@@ -352,6 +427,10 @@ export const Mosaic = ({
   emptyContent,
   overlaid,
   onStopOverlay,
+  flashing,
+  onFlashEnd,
+  marked,
+  onReopen,
   className,
   ...rest
 }: MosaicProps): ReactElement | null => {
@@ -362,6 +441,13 @@ export const Mosaic = ({
 
   const moveToPanel = useMoveTabToPanel();
   const handleError = Status.useErrorHandler();
+
+  // The document keeps one tab per resource, so what a drop opens can land on the tab
+  // that already has the focus.
+  const handleLanded = (tabKey: panel.TabKey) => {
+    if (tabKey === selected[0]) onReopen?.(tabKey);
+    else onSelect?.(tabKey);
+  };
 
   const handleDrop = ({ nodeKey, tabKey, location, index, data }: Base.OnDropProps) => {
     const source = parseTabDragPayload(data);
@@ -383,7 +469,7 @@ export const Mosaic = ({
         index,
         location,
       });
-      if (landed != null) onSelect?.(landed);
+      if (landed != null) handleLanded(landed);
     }, "Failed to move tab");
   };
 
@@ -404,7 +490,7 @@ export const Mosaic = ({
       .map((tab) => landedTabKey(cached.root, tab))
       .filter((tabKey) => tabKey != null)
       .at(-1);
-    if (landed != null) onSelect?.(landed);
+    if (landed != null) handleLanded(landed);
   };
 
   const handleAdd = (path: number) => {
@@ -445,26 +531,28 @@ export const Mosaic = ({
             )}
             {...rest}
           >
-            {overlaid == null ? (
-              <Node
-                nodeKey={panel.ROOT_NODE_KEY}
-                onClose={handleClose}
-                onAdd={handleAdd}
-                onContextMenu={menuProps.open}
-                tabName={tabName}
-                emptyContent={emptyContent}
-                canEdit={canEdit}
-              />
-            ) : (
-              <OverlaidLeaf
-                overlaid={overlaid}
-                tabName={tabName}
-                onClose={handleClose}
-                onStopOverlay={onStopOverlay}
-                onContextMenu={menuProps.open}
-                canEdit={canEdit}
-              />
-            )}
+            <FlashContext value={{ flashing, onFlashEnd, marked }}>
+              {overlaid == null ? (
+                <Node
+                  nodeKey={panel.ROOT_NODE_KEY}
+                  onClose={handleClose}
+                  onAdd={handleAdd}
+                  onContextMenu={menuProps.open}
+                  tabName={tabName}
+                  emptyContent={emptyContent}
+                  canEdit={canEdit}
+                />
+              ) : (
+                <OverlaidLeaf
+                  overlaid={overlaid}
+                  tabName={tabName}
+                  onClose={handleClose}
+                  onStopOverlay={onStopOverlay}
+                  onContextMenu={menuProps.open}
+                  canEdit={canEdit}
+                />
+              )}
+            </FlashContext>
           </Base.Frame>
         </Menu.ContextMenu>
       </Select.Context>

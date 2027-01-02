@@ -90,7 +90,7 @@ export const Update = ({ level = "h4" }: UpdateProps): ReactElement => {
     if (progressPercent === 100)
       updateContent = (
         <Status.Summary level={level} variant="loading" gap="medium">
-          Update downloaded. Restarting
+          Update downloaded. Restarting.
         </Status.Summary>
       );
     else

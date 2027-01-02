@@ -73,13 +73,20 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
   retrieve: async ({ client }) => await client.enumerations.retrieveBuiltins(),
 });
 
-export const { useUpdate: useCreate } = Flux.createUpdate<
-  enumeration.New,
-  enumeration.Enumeration
->({
+export const createFormSchema = enumeration.enumerationZ
+  .pick({ key: true, name: true, entries: true })
+  .partial({ key: true });
+
+export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
+
+/** A form that creates an enumeration when the caller saves it. */
+export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   name: RESOURCE_NAME,
-  verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.enumerations.create(data),
+  initialValues: { name: "", entries: [] },
+  schema: createFormSchema,
+  update: async ({ client, value, reset }) => {
+    reset(await client.enumerations.create(value()));
+  },
 });
 
 export const formSchema = enumeration.enumerationZ.pick({ name: true, entries: true });
@@ -121,12 +128,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    // A dispatch reaches the Core only for a cached enumeration.
-    await client.enumerations.retrieve(key);
-    await client.enumerations.dispatch(
-      key,
-      enumeration.set({ path: ["name"], value: name }),
-    );
+    await client.enumerations.rename(key, name);
     return data;
   },
 });

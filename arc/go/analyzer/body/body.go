@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,24 +81,14 @@ func withFlowWrite(
 
 // takesOperator reports whether the arithmetic operator op works on a value of type t.
 func takesOperator(t types.Type, op string) bool {
-	switch {
-	case t.Kind == types.KindSeries:
+	if t.Kind == types.KindSeries {
 		// A flow cannot write a series to a variable.
 		return false
-	case t.Kind == types.KindString:
-		return op == "+"
-	case t.IsFloat() || untypedFloat(t):
-		// The compiler has no modulo for a float that is not in a series.
-		return op != "%"
-	default:
-		return t.IsNumeric()
 	}
-}
-
-// untypedFloat reports whether t is the type of a literal that defaults to a float.
-func untypedFloat(t types.Type) bool {
-	return t.Kind == types.KindVariable && t.Constraint != nil &&
-		t.Constraint.Kind != types.KindIntegerConstant
+	if t.Kind == types.KindString {
+		return op == "+"
+	}
+	return t.IsNumeric()
 }
 
 // isOperand reports whether node is one operand with no operator outside it.
@@ -216,9 +206,10 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 	return sym, true
 }
 
-// CollectDeclarations registers all sequences and their children in the symbol table.
-// This is called during the first pass of AnalyzeProgram to establish scopes before
-// analyzing function bodies that may reference sequences or stages.
+// CollectDeclarations declares in the symbol table each top-level sequence and stage,
+// the stages and sequences in their bodies, and each anonymous body in a flow.
+// AnalyzeProgram calls it before it analyzes a body, so a body can name a sequence or a
+// stage that the program declares after it.
 func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	var bodies []func()
 	for _, item := range ctx.AST.AllTopLevelItem() {

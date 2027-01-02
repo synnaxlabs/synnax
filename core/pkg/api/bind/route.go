@@ -26,6 +26,26 @@ type Route struct {
 	Keyed bool `json:"keyed" msgpack:"keyed"`
 }
 
+// LargeRoute is a unary route that takes larger requests than the others.
+type LargeRoute struct {
+	// Path is the path of the route below the API base, such as /table/dispatch.
+	Path string `json:"path" msgpack:"path"`
+	// SizeLimit is the size in bytes of the largest request that the route takes.
+	SizeLimit int64 `json:"size_limit" msgpack:"size_limit"`
+}
+
+// LargeRoutes returns the route of each server that takes larger requests than the
+// others.
+func LargeRoutes(servers ...freighter.Transport) []LargeRoute {
+	var routes []LargeRoute
+	for _, s := range servers {
+		if l, ok := s.(interface{ LargeRoute() LargeRoute }); ok {
+			routes = append(routes, l.LargeRoute())
+		}
+	}
+	return routes
+}
+
 // routed is a server that knows the path of its route.
 type routed interface {
 	// Route returns the path of the route below the API base.

@@ -13,9 +13,9 @@
         "upper": 3.4
       },
       "scale": {
-        "input_unit": "V",
+        "raw_unit": "V",
         "offset": 0.75,
-        "output_unit": "psi-custom",
+        "scaled_unit": "psi-custom",
         "slope": 2.5,
         "type": "linear"
       },
@@ -36,9 +36,9 @@
         "upper": 0.1368159204
       },
       "scale": {
-        "input_unit": "g",
-        "output_unit": "accel-custom",
-        "pre_scaled": {
+        "raw_unit": "g₀",
+        "scaled_unit": "accel-custom",
+        "raw": {
           "lower": -5.5,
           "upper": 5.5
         },
@@ -87,20 +87,20 @@
       "scale": {
         "breakpoints": [
           {
-            "pre_scaled": 0.001,
+            "raw": 0.001,
             "scaled": 1.5
           },
           {
-            "pre_scaled": 0.002,
+            "raw": 0.002,
             "scaled": 3.5
           },
           {
-            "pre_scaled": 0.004,
+            "raw": 0.004,
             "scaled": 7.5
           }
         ],
-        "input_unit": "A",
-        "output_unit": "amps-custom",
+        "raw_unit": "A",
+        "scaled_unit": "amps-custom",
         "type": "table"
       },
       "shunt_resistor_loc": "External",
@@ -123,20 +123,20 @@
       "scale": {
         "breakpoints": [
           {
-            "pre_scaled": -1.5,
+            "raw": -1.5,
             "scaled": -23.148537529412145
           },
           {
-            "pre_scaled": 0.5,
+            "raw": 0.5,
             "scaled": 12.125424420168265
           },
           {
-            "pre_scaled": 2.5,
+            "raw": 2.5,
             "scaled": 45.1947637478999
           }
         ],
-        "input_unit": "V/V",
-        "output_unit": "lb",
+        "raw_unit": "V/V",
+        "scaled_unit": "lbf",
         "type": "table"
       },
       "type": "ai_bridge",
@@ -158,9 +158,9 @@
         "upper": 1.69260417671
       },
       "scale": {
-        "input_unit": "mV/V",
-        "output_unit": "kN-custom",
-        "pre_scaled": {
+        "raw_unit": "mV/V",
+        "scaled_unit": "kN-custom",
+        "raw": {
           "lower": -2.5,
           "upper": 3.5
         },
@@ -283,20 +283,20 @@
       "scale": {
         "breakpoints": [
           {
-            "pre_scaled": -0.5,
+            "raw": -0.5,
             "scaled": -0.3792116511242599
           },
           {
-            "pre_scaled": 1.5,
+            "raw": 1.5,
             "scaled": 1.0686873804410961
           },
           {
-            "pre_scaled": 3.5,
+            "raw": 3.5,
             "scaled": 2.4476388390747683
           }
         ],
-        "input_unit": "mV/V",
-        "output_unit": "bar",
+        "raw_unit": "mV/V",
+        "scaled_unit": "bar",
         "type": "table"
       },
       "type": "ai_bridge",
@@ -318,9 +318,9 @@
         "upper": -0.052600263158
       },
       "scale": {
-        "input_unit": "V/V",
-        "output_unit": "Pa",
-        "pre_scaled": {
+        "raw_unit": "V/V",
+        "scaled_unit": "Pa",
+        "raw": {
           "lower": -1.25,
           "upper": 2.25
         },
@@ -376,20 +376,20 @@
       "scale": {
         "breakpoints": [
           {
-            "pre_scaled": -2.5,
+            "raw": -2.5,
             "scaled": -8736
           },
           {
-            "pre_scaled": 0.25,
+            "raw": 0.25,
             "scaled": 864
           },
           {
-            "pre_scaled": 2.75,
+            "raw": 2.75,
             "scaled": 9696
           }
         ],
-        "input_unit": "V/V",
-        "output_unit": "in·oz",
+        "raw_unit": "V/V",
+        "scaled_unit": "in·oz",
         "type": "table"
       },
       "type": "ai_bridge",
@@ -411,9 +411,9 @@
         "upper": 12.292702488
       },
       "scale": {
-        "input_unit": "mV/V",
-        "output_unit": "N·m",
-        "pre_scaled": {
+        "raw_unit": "mV/V",
+        "scaled_unit": "N·m",
+        "raw": {
           "lower": -0.75,
           "upper": 1.75
         },

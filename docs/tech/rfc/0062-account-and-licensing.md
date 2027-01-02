@@ -377,8 +377,8 @@ subscription. Nothing is self-serve, and nothing takes payment.
 ### 5.8 Desktop login
 
 Desktop follows RFC 8252 with a custom scheme of its own, `synnax-desktop://`,
-registered in `tauri.desktop.conf.json`. The Console keeps `synnax://`, so the two apps
-never claim each other's links.
+registered in `tauri.desktop.conf.json`. The Console registers no scheme, so the login
+link always opens Desktop.
 
 The app reads the fingerprint from its embedded Core, creates a one-time `state` value,
 and opens `portal.synnaxlabs.com/desktop/login?state=&fp=&name=&v=` in the system

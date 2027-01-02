@@ -140,8 +140,11 @@ class UnitLine(BaseModel):
         racks: Are the racks that a person can pick for a new record that needs one,
             when more than one fits.
         choice: Is what the apply does: the pick, or else the default. Absent when a
-            person must pick, and then the apply fails: one of racks, or the delete of a
-            channel with recorded data.
+            person must pick, and then the apply fails: one of racks, the delete of a
+            channel with recorded data, or a line with shortened above zero.
+        shortened: Is how many channels with recorded data the Core keeps for less time
+            because of the line, such as a shorter retention rule. Above zero, a person
+            must pick.
         running: Reports whether the record is a task that runs now, or an Arc whose
             task does. The apply does not deploy a changed task, so it goes on with its
             old config. The apply stops a task before it deletes it.
@@ -164,6 +167,7 @@ class UnitLine(BaseModel):
         default_factory=list
     )
     choice: UnitChoice | None = None
+    shortened: int = Field(ge=0, le=4294967295)
     running: bool
 
 
@@ -222,6 +226,16 @@ class TreeExportRequest(BaseModel):
 
     projects: list[project_.Key] = Field(default_factory=list)
     global_: bool = Field(default=False, alias="global")
+
+
+class TreeSchemaResponse(BaseModel):
+    """Holds one JSON Schema for every JSON file of a tree.
+
+    Attributes:
+        text: Is the text of the JSON Schema.
+    """
+
+    text: str
 
 
 class UnitFindRequest(BaseModel):
@@ -321,6 +335,20 @@ class MoveGroupsChange(BaseModel):
     parent: group_.Key | None = None
 
 
+class MoveToTierChange(BaseModel):
+    """Moves channels and channel folders to the top of a project or of the Global tier,
+    in one write, and heals each tombstone at a new path. A move that leaves a link from
+    one project to another, or from a global record to a record of a project, fails.
+    """
+
+    type: Literal["move_to_tier"] = "move_to_tier"
+    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    groups: list[group_.Key] = Field(default_factory=list)
+    project: project_.Key | None = None
+
+
 # Is a change that a plan covers. The import of a file has upload routes of its
 # own, which carry the file as the body (ImportPlanParams).
 Change = Annotated[
@@ -330,7 +358,8 @@ Change = Annotated[
     | MoveChannelsChange
     | RenameChannelChange
     | RenameGroupChange
-    | MoveGroupsChange,
+    | MoveGroupsChange
+    | MoveToTierChange,
     Field(discriminator="type"),
 ]
 
@@ -544,6 +573,13 @@ class MoveGroupsResponse(BaseModel):
     plan: Plan
 
 
+class MoveToTierResponse(BaseModel):
+    """Answers a move to a project or to the Global tier."""
+
+    type: Literal["move_to_tier"] = "move_to_tier"
+    plan: Plan
+
+
 class ImportResponse(BaseModel):
     """Answers an import of a file."""
 
@@ -560,6 +596,7 @@ Response = Annotated[
     | RenameChannelResponse
     | RenameGroupResponse
     | MoveGroupsResponse
+    | MoveToTierResponse
     | ImportResponse,
     Field(discriminator="type"),
 ]

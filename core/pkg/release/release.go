@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore Dwfvabp
+
 // Package release downloads the files of a Synnax release and checks their signatures.
 package release
 
@@ -24,6 +26,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -43,6 +46,8 @@ type Config struct {
 	MLDSAKeys map[string]string
 	// StallTimeout is how long Download waits for data before it fails.
 	StallTimeout time.Duration
+	// Clock times StallTimeout.
+	Clock xtime.Clock
 }
 
 // mlDSAKey is the public key of the ML-DSA-87 release signing key, with key ID 1.
@@ -105,16 +110,18 @@ var DefaultConfig = Config{
 	Ed25519Keys:  map[string]string{"1": ed25519Key},
 	MLDSAKeys:    map[string]string{"1": mlDSAKey},
 	StallTimeout: time.Minute,
+	Clock:        xtime.Real,
 }
 
 // Validate returns an error when c has no URL, no Ed25519 or ML-DSA public keys, a
-// public key that does not parse, or a stall timeout that is not positive.
+// public key that does not parse, a stall timeout that is not positive, or no clock.
 func (c Config) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("url", c.URL)
 	validateKeys(v, "ed25519_keys", c.Ed25519Keys, parseEd25519Key, Ed25519)
 	validateKeys(v, "mldsa_keys", c.MLDSAKeys, parseMLDSAKey, MLDSA87)
 	v.Positive("stall_timeout", c.StallTimeout)
+	v.NotNil("clock", c.Clock)
 	return v.Error()
 }
 
@@ -235,12 +242,12 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	// The file comes first, so a version or platform with no release fails with
 	// ErrNotFound and not with ErrSignature.
 	hash := sha512.New()
-	body, err := fetch(ctx, url, cfg.StallTimeout)
+	body, err := fetch(ctx, cfg, url)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, body.Close()) }()
-	signed, err := fetchSignatures(ctx, url, cfg.StallTimeout)
+	signed, err := fetchSignatures(ctx, cfg, url)
 	if err != nil {
 		return err
 	}
@@ -267,10 +274,10 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	want := Statement{File: name, Version: file.Version}
 	copy(want.SHA512[:], hash.Sum(nil))
 	if err = verifyStatement(ed25519Keys, signed.ed25519, want); err != nil {
-		return errors.Wrapf(err, "%s", url)
+		return errors.Wrapf(err, "failed to verify %s", url)
 	}
 	if err = verifyStatement(mldsaKeys, signed.mldsa, want); err != nil {
-		return errors.Wrapf(err, "%s", url)
+		return errors.Wrapf(err, "failed to verify %s", url)
 	}
 	return nil
 }
@@ -282,14 +289,14 @@ type signatures struct{ ed25519, mldsa []byte }
 // fails as fetchStatements does.
 func fetchSignatures(
 	ctx context.Context,
+	cfg Config,
 	url string,
-	stall time.Duration,
 ) (signatures, error) {
-	ed25519, err := fetchStatements(ctx, url, ".ed25519", "Ed25519", stall)
+	ed25519, err := fetchStatements(ctx, cfg, url, ".ed25519", "Ed25519")
 	if err != nil {
 		return signatures{}, err
 	}
-	mldsa, err := fetchStatements(ctx, url, ".mldsa", "ML-DSA", stall)
+	mldsa, err := fetchStatements(ctx, cfg, url, ".mldsa", "ML-DSA")
 	if err != nil {
 		return signatures{}, err
 	}
@@ -301,14 +308,14 @@ func fetchSignatures(
 // release has no such file or the body is larger than maxStatementsSize.
 func fetchStatements(
 	ctx context.Context,
+	cfg Config,
 	url, ext, kind string,
-	stall time.Duration,
 ) ([]byte, error) {
-	b, err := fetchSignature(ctx, url+ext, maxStatementsSize, stall)
+	b, err := fetchSignature(ctx, cfg, url+ext, maxStatementsSize)
 	if errors.Is(err, ErrNotFound) {
 		return nil, errors.Wrapf(
 			ErrSignature,
-			"%s has no %s signature; install it by hand with --file",
+			"the file %s has no %s signature; install it by hand with --file",
 			url,
 			kind,
 		)
@@ -320,11 +327,11 @@ func fetchStatements(
 // ErrSignature when the body is larger than limit.
 func fetchSignature(
 	ctx context.Context,
+	cfg Config,
 	url string,
 	limit int64,
-	stall time.Duration,
 ) ([]byte, error) {
-	body, err := fetch(ctx, url, stall)
+	body, err := fetch(ctx, cfg, url)
 	if err != nil {
 		return nil, err
 	}
@@ -333,24 +340,20 @@ func fetchSignature(
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, errors.Wrapf(ErrSignature, "%s is larger than %d bytes", url, limit)
+		return nil, errors.Wrapf(
+			ErrSignature, "the file %s is larger than %d bytes", url, limit,
+		)
 	}
 	return b, nil
 }
 
-// fetch returns the body of url. The request fails when no response arrives for stall,
-// or when no data arrives for stall after a read of the body starts.
-func fetch(
-	ctx context.Context,
-	url string,
-	stall time.Duration,
-) (io.ReadCloser, error) {
+// fetch returns the body of url. The request fails when no response arrives for
+// cfg.StallTimeout, or when a read of the body waits that long for data.
+func fetch(ctx context.Context, cfg Config, url string) (io.ReadCloser, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	timer := time.AfterFunc(stall, func() {
-		cancel(errors.Newf("failed to download %s: no data for %s", url, stall))
-	})
-	r := &stallReader{cancel: cancel, timer: timer, stall: stall}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	r := &stallReader{cancel: cancel, cfg: cfg, url: url}
+	defer r.startTimer().Stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return nil, errors.Combine(err, r.Close())
 	}
@@ -361,8 +364,6 @@ func fetch(
 	if r.ReadCloser, err = body(res, url); err != nil {
 		return nil, errors.Combine(err, r.Close())
 	}
-	// The caller may wait before its first read, so the wait for data starts there.
-	r.timer.Stop()
 	return r, nil
 }
 
@@ -373,37 +374,37 @@ func body(res *http.Response, url string) (io.ReadCloser, error) {
 	case http.StatusOK:
 		return res.Body, nil
 	case http.StatusNotFound:
-		err = errors.Wrapf(ErrNotFound, "%s", url)
+		err = errors.Wrapf(ErrNotFound, "failed to download %s", url)
 	default:
 		err = errors.Newf("failed to download %s: %s", url, res.Status)
 	}
 	return nil, errors.Combine(err, res.Body.Close())
 }
 
-// stallReader reads a response body and cancels its request when no data arrives for
-// stall.
+// stallReader reads the response body of url and cancels its request when a read waits
+// for data for cfg.StallTimeout.
 type stallReader struct {
 	io.ReadCloser
-	cancel  context.CancelCauseFunc
-	timer   *time.Timer
-	stall   time.Duration
-	reading bool
+	cancel context.CancelCauseFunc
+	cfg    Config
+	url    string
+}
+
+// startTimer cancels the request after cfg.StallTimeout, unless the caller stops the
+// timer first.
+func (r *stallReader) startTimer() xtime.Timer {
+	stall := r.cfg.StallTimeout
+	return r.cfg.Clock.RunAt(r.cfg.Clock.Now().Add(stall), func() {
+		r.cancel(errors.Newf("failed to download %s: no data for %s", r.url, stall))
+	})
 }
 
 func (r *stallReader) Read(p []byte) (int, error) {
-	if !r.reading {
-		r.reading = true
-		r.timer.Reset(r.stall)
-	}
-	n, err := r.ReadCloser.Read(p)
-	if n > 0 {
-		r.timer.Reset(r.stall)
-	}
-	return n, err
+	defer r.startTimer().Stop()
+	return r.ReadCloser.Read(p)
 }
 
 func (r *stallReader) Close() (err error) {
-	r.timer.Stop()
 	r.cancel(nil)
 	if r.ReadCloser != nil {
 		err = r.ReadCloser.Close()

@@ -9,8 +9,10 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Draw } from "@/schematic/edge/spec";
+import { type Draw, tubular } from "@/schematic/edge/spec";
 import { Flow } from "@/schematic/flow";
+import { Form } from "@/schematic/node/common/form";
+import type { ColorFallback } from "@/schematic/node/spec";
 
 interface Kind {
   name: string;
@@ -48,6 +50,13 @@ export const VARIANTS: Record<schematic.EdgeConfigType, Kind> = {
   hydraulic: { name: "Hydraulic signal", draw: "hydraulic", states: TUBE },
   data: { name: "Data", draw: { glyph: "circle" }, wire: true, states: [MESSAGES] },
 };
+
+const signalFallback: ColorFallback = (theme) => theme.colors.gray.l9;
+
+/** @returns what gives the color of a line of the kind that has none of its own. It is
+ * the color that the line layer draws. */
+export const strokeFallbackOf = (variant: schematic.EdgeConfigType): ColorFallback =>
+  tubular(VARIANTS[variant].draw) ? Form.defaultFallback : signalFallback;
 
 /** changeVariant turns a line into another kind, and keeps only the bindings that the
  * new kind reads. */

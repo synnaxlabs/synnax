@@ -1,0 +1,67 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/numbers"
+@pb
+
+Shipped enum {
+    success = "success"
+    error   = "error"
+
+    @pb legacy_numbers
+}
+
+Code enum {
+    success = 0
+    error   = 3
+
+    @pb legacy_numbers
+}
+
+Trimmed enum {
+    success = "success"
+    error   = "error"
+
+    @pb legacy_numbers
+    @pb reserved       1
+    @removed pending   "v1_drop_pending_statuses"
+}
+
+Session struct {
+    key     string
+    hash    bytes  {
+        @pb omit
+    }
+    subject string {
+        @pb number 5
+    }
+
+    @pb reserved 4 3
+}
+
+Status struct {
+    shipped Shipped
+    code    Code
+    trimmed Trimmed
+}
+
+Change struct {
+    path string
+}
+
+Arc union on type {
+    automation {
+        program string?
+        changes Change[] {
+            @pb number 3
+        }
+
+        @pb reserved 2
+    }
+}

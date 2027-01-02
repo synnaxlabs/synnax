@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { lineplot } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
   client,
+  createChannelIn,
   createPreloadedState,
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
@@ -24,10 +26,10 @@ import {
   queryIconButton,
 } from "@/testutil";
 
-const renderAxesTab = async () => {
+const renderAxesTab = async (linePlot: Partial<lineplot.New> = {}) => {
   const name = uniqueName("plot");
   const handle = await renderLinePlot(Toolbar, {
-    linePlot: { name },
+    linePlot: { name, ...linePlot },
     preloadedState: (key) => createPreloadedState(key),
   });
   fireEvent.click(await screen.findByText("Axes"));
@@ -142,6 +144,27 @@ describe("lineplot/toolbar/Axes", () => {
     });
   });
 
+  it("marks a refused bound until the next accepted one", async () => {
+    await renderAxesTab();
+    await setBound("Lower bound", "100");
+    const commit = (value: string): void => {
+      const input = getLabeledInput("Upper bound");
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    const invalid = () => getLabeledInput("Upper bound").getAttribute("aria-invalid");
+    expect(invalid()).toBeNull();
+    commit("0");
+    expect(getLabeledInput("Upper bound").value).toBe("");
+    expect(invalid()).toBe("true");
+    const reason = "Upper bound must be above the lower bound";
+    expect(within(getInputItem("Upper bound")).getByText(reason)).toBeDefined();
+    commit("200");
+    await waitFor(() => expect(invalid()).toBeNull());
+    expect(screen.queryByText(reason)).toBeNull();
+    expect(getLabeledInput("Upper bound").value).toBe("200");
+  });
+
   it("clears the bounds when both edges return to auto", async () => {
     const { key } = await renderAxesTab();
     await setBound("Lower bound", "0");
@@ -166,6 +189,27 @@ describe("lineplot/toolbar/Axes", () => {
     });
   });
 
+  it("raises a tick spacing too small to read to the least of the axis", async () => {
+    const { key } = await renderAxesTab();
+    const commit = (value: string): void => {
+      const input = getLabeledInput("Tick spacing");
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    commit("0");
+    await waitFor(async () => {
+      const { axes } = await client.linePlots.retrieve(key);
+      expect(axes.x1.tickSpacing).toBe(50);
+    });
+    fireEvent.click(screen.getByText("Y1"));
+    await screen.findByText("Label direction");
+    commit("-5");
+    await waitFor(async () => {
+      const { axes } = await client.linePlots.retrieve(key);
+      expect(axes.y1.tickSpacing).toBe(15);
+    });
+  });
+
   it("marks the upper bound as manual when edited", async () => {
     const { key } = await renderAxesTab();
     const input = getLabeledInput("Upper bound");
@@ -178,12 +222,17 @@ describe("lineplot/toolbar/Axes", () => {
     });
   });
 
-  it("persists a label size change to the server", async () => {
-    const { key } = await renderAxesTab();
-    fireEvent.click(screen.getByText("M"));
+  it("saves the unit of the axis with a typed bound", async () => {
+    const { key: psi } = await createChannelIn("psi");
+    const { key } = await renderAxesTab({ channels: { y1: [psi] } });
+    fireEvent.click(screen.getByText("Y1"));
+    await screen.findByText("Units");
+    const input = getLabeledInput("Upper bound");
+    fireEvent.change(input, { target: { value: "800" } });
+    fireEvent.blur(input);
     await waitFor(async () => {
-      const plot = await client.linePlots.retrieve(key);
-      expect(plot.axes.x1.labelLevel).toBe("h4");
+      const { y1 } = (await client.linePlots.retrieve(key)).axes;
+      expect(y1).toMatchObject({ units: "psi", bounds: { upper: 800 } });
     });
   });
 

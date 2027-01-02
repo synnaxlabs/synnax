@@ -427,6 +427,22 @@ var _ = Describe("An inheriting writer", func() {
 			Start:    13 * telem.SecondTS,
 		}))
 	}
+	// otherFrame holds the stamp of second at on the clock, and value on data and
+	// other.
+	otherFrame := func(
+		other cesium.ChannelKey,
+		at telem.TimeStamp,
+		value int64,
+	) cesium.Frame {
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{clock, data, other},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(at),
+				telem.NewSeriesV(value),
+				telem.NewSeriesV(value),
+			},
+		)
+	}
 	heldBy := func(holder any) types.GomegaMatcher {
 		return SatisfyAll(
 			MatchError(ContainSubstring("held by another writer")),
@@ -443,23 +459,13 @@ var _ = Describe("An inheriting writer", func() {
 		cfg := next(clock, data, other)
 		cfg.Holder = "next"
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		frame := func(stamp, value int64) cesium.Frame {
-			return telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data, other},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(telem.TimeStamp(stamp)),
-					telem.NewSeriesV(value),
-					telem.NewSeriesV(value),
-				},
-			)
-		}
-		Expect(w.Write(ctx, frame(14, 9), nil)).Error().To(SatisfyAll(
+		Expect(w.Write(ctx, otherFrame(other, 14, 9), nil)).Error().To(SatisfyAll(
 			heldBy(BeNil()),
 			MatchError(ContainSubstring("reaches the claim of another writer")),
 			MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", clock))),
 		))
 		Expect(first.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, frame(15, 7))
+		mustWrite(ctx, w, otherFrame(other, 15, 7))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other).
@@ -499,14 +505,7 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(committedFirst(ctx, clock, data).Close(ctx)).To(Succeed())
 		holder := openOther(ctx, other)
 		w := MustSucceed(db.OpenWriter(ctx, next(clock, data, other)))
-		fr := telem.MultiFrame(
-			[]cesium.ChannelKey{clock, data, other},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(14),
-				telem.NewSeriesV[int64](5),
-				telem.NewSeriesV[int64](5),
-			},
-		)
+		fr := otherFrame(other, 14, 5)
 		Expect(w.Write(ctx, fr, nil)).Error().To(heldBy(BeNil()))
 		_, skipped := MustSucceed2(w.Write(ctx, fr, func(k cesium.ChannelKey) bool {
 			return k == other
@@ -529,14 +528,11 @@ var _ = Describe("An inheriting writer", func() {
 		// domain writes a sample at second at, and returns its alignment domain.
 		domain := func(at telem.TimeStamp) uint32 {
 			GinkgoHelper()
-			fr, skipped := MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data, other},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(at),
-					telem.NewSeriesV[int64](5),
-					telem.NewSeriesV[int64](5),
-				},
-			), func(k cesium.ChannelKey) bool { return k == other }))
+			fr, skipped := MustSucceed2(w.Write(
+				ctx,
+				otherFrame(other, at, 5),
+				func(k cesium.ChannelKey) bool { return k == other },
+			))
 			Expect(skipped).To(BeTrue())
 			return fr.Get(data).Series[0].Alignment.DomainIndex()
 		}
@@ -554,14 +550,7 @@ var _ = Describe("An inheriting writer", func() {
 		Expect(committedFirst(ctx, clock, data).Close(ctx)).To(Succeed())
 		holder := openOther(ctx, other)
 		w := MustSucceed(db.OpenWriter(ctx, next(clock, data, other)))
-		fr := telem.MultiFrame(
-			[]cesium.ChannelKey{clock, data, other},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(14),
-				telem.NewSeriesV[int64](5),
-				telem.NewSeriesV[int64](5),
-			},
-		)
+		fr := otherFrame(other, 14, 5)
 		skipAll := func(cesium.ChannelKey) bool { return true }
 		var (
 			skipped bool

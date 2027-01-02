@@ -77,7 +77,7 @@ func TestMain(m *testing.M) {
 		cmd.RunMain(opts)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	m.Run()
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
@@ -94,7 +94,7 @@ func launchCore(flags ...string) (*gexec.Session, io.WriteCloser) {
 		MustSucceed(os.Executable()),
 		append([]string{
 			"start", "--mem", "--insecure", "--no-driver",
-			"--password", "test-password",
+			"--password", "synnax-test-password",
 			"--listen", "127.0.0.1:0", "--data", dir, "--config", config,
 		}, flags...)...,
 	)

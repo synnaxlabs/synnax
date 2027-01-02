@@ -9,13 +9,13 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { dropHighlight, withMotion } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, resolve, withMotion } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Schematic } from "@/feature/schematic";
 import { Layers } from "@/feature/schematic/layers";
@@ -174,6 +174,25 @@ describe("Layers.Panel", () => {
       );
       expect(isOpen("g")).toBe(true);
       expect(isSelected("g")).toBe(true);
+    });
+
+    it("should show what a selected group holds fainter than the group", async () => {
+      const { key, store } = await renderLayers();
+      fireEvent.click(getLayer("g"));
+      await waitFor(() => expect(isOpen("g")).toBe(true));
+      const backgroundOf = (k: string): string =>
+        getComputedStyle(getLayer(k)).backgroundColor;
+      const whole = resolve("var(--pluto-selected-list-bg)", "background-color");
+      const part = resolve(
+        "color-mix(in srgb, var(--pluto-selected-list-bg) 35%, transparent)",
+        "background-color",
+      );
+      await waitFor(() => expect(backgroundOf("g")).toBe(whole));
+      expect(backgroundOf("a")).toBe(part);
+      act(() => {
+        store.dispatch(Session.Schematic.setSelected({ key, selected: ["a"] }));
+      });
+      await waitFor(() => expect(backgroundOf("a")).toBe(whole));
     });
 
     it("should only open and close a group on a click on its caret", async () => {
@@ -427,6 +446,17 @@ describe("Layers.Panel", () => {
       expect(documentOf(store, key)?.layers.hidden).toBe(false);
     });
 
+    it("should draw the panel icon on its button, open and closed", async () => {
+      const { store, key } = await renderLayers();
+      const icon = (name: string) =>
+        screen.getByRole("button", { name }).querySelector(".lyra-icon--sidebar");
+      expect(icon("Hide layers")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Hide layers" }));
+      fireEvent.animationEnd(getLayers(), { animationName: FOLD });
+      await waitFor(() => expect(documentOf(store, key)?.layers.hidden).toBe(true));
+      expect(icon("Show layers")).not.toBeNull();
+    });
+
     it("should open and fold with the duration and curve of a dialog", async () => {
       await renderLayers();
       const island = getLayers();
@@ -439,6 +469,8 @@ describe("Layers.Panel", () => {
       const { key, store } = await renderLayers();
       const handle = getLayers().querySelector<HTMLElement>(".lyra-resize__handle");
       if (handle == null) throw new Error("no resize handle");
+      // Firefox captures only a real pointer, and these events are not from one.
+      handle.setPointerCapture = vi.fn();
       const { left, top } = handle.getBoundingClientRect();
       // The resize tracks the pointer on the window, and takes moves on the next frame.
       fireEvent.pointerDown(handle, {

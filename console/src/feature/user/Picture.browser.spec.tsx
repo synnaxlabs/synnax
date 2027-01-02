@@ -265,6 +265,7 @@ describe("User.ProfileSettings picture", () => {
       .poll(async () => (await readStored((await retrieve())[0])).colorAt(128, 128))
       .toEqual(BLUE);
     await press(CHANGE);
+    expect(await screen.findByRole("dialog", { name: "Picture" })).toBeTruthy();
     await clickAndSettle("Remove picture");
     await screen.findByLabelText(UPLOAD);
     expect(container.querySelector("img")).toBeNull();

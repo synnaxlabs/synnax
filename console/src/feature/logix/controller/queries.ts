@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,71 +9,27 @@
 
 import { actions, logix, query as clientQuery, rack } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "Allen-Bradley controller";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
 export type RetrieveQuery = logix.controller.RetrieveSingleParams;
 
-/** The Logix controller with the key, with its status. */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  logix.controller.Controller
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.logix.controllers.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.logix.controllers.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.logix.controllers.watch(query).getCached(),
-});
-
-/** The Logix controllers that match the query, with their statuses. */
-export const { use: useMultiple } = Flux.createRetrieve<
-  logix.controller.RetrieveRequest,
-  logix.controller.Controller[]
->({
-  name: "Allen-Bradley controllers",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.logix.controllers.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.logix.controllers.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.logix.controllers.watch(query).getCached()?.records,
-});
-
-export interface RenameParams extends Pick<
-  logix.controller.Controller,
-  "key" | "name"
-> {}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.logix.controllers.dispatch(
-      key,
-      logix.controller.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
-});
-
-export type DeleteParams = logix.controller.Key | logix.controller.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.logix.controllers.delete(data);
-    return data;
-  },
-});
+/** The Logix controllers, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<
+    logix.controller.Controller,
+    logix.controller.RetrieveRequest,
+    logix.controller.Action
+  >({
+    name: RESOURCE_NAME,
+    pluralName: "Allen-Bradley controllers",
+    table: (client) => client.logix.controllers,
+    set: logix.controller.set,
+  });
 
 /** The form values of a controller. A new controller has an empty key. */
 export const formSchema = logix.controller.controllerZ.extend({
@@ -94,12 +50,11 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
 
 export const ZERO_FORM_VALUES: FormValues = {
   key: "",
+  handle: "",
   rack: 0,
   name: "",
   address: { host: "" },
-  path: "1,0",
-  reads: [],
-  writes: [],
+  path: logix.controller.controllerZ.shape.path.parse(undefined),
 };
 
 type Stored = Omit<logix.controller.Controller, "key" | "status">;

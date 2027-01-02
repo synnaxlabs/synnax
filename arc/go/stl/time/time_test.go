@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,6 +63,15 @@ func swept(day stdtime.Time, n int) bool {
 	newYear := (day.Month() == stdtime.January && day.Day() <= 7) ||
 		(day.Month() == stdtime.December && day.Day() >= 25)
 	return newYear || n%97 == 0
+}
+
+// spanConfig returns the config of a node of nodeType that has span as its input param.
+func spanConfig(nodeType, param string, span telem.TimeSpan) node.Config {
+	spec := stltestutil.NodeSpec{
+		Type:   nodeType,
+		Inputs: types.Params{{Name: param, Type: types.TimeSpan()}},
+	}
+	return spec.Config(span)
 }
 
 var _ = Describe("Time", func() {
@@ -176,10 +185,10 @@ var _ = Describe("Time", func() {
 		It(
 			"Should warn and return an empty string for an invalid zone",
 			func(ctx SpecContext) {
-				Expect(format(ctx, 0, "", "America/Denvr")).To(BeEmpty())
+				Expect(format(ctx, 0, "", "America/Nowhere")).To(BeEmpty())
 				Expect(reports).To(Equal([][2]string{{
 					"Failed to format timestamp",
-					`The time zone "America/Denvr" is invalid.`,
+					`The time zone "America/Nowhere" is invalid.`,
 				}}))
 			},
 		)
@@ -755,83 +764,24 @@ var _ = Describe("Time", func() {
 			}
 			Expect(factory.Create(cfg)).Error().To(MatchError(query.ErrNotFound))
 		})
-		It(
-			"Should error at construction when the period input value is invalid",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "interval",
-						Inputs: types.Params{
-							{
-								Name:  "period",
-								Type:  types.String(),
-								Value: "not-a-timespan",
-							},
-						},
-					},
-					State: s.Node("interval_1"),
-				}
-				Expect(factory.Create(cfg)).Error().To(BeAValidationPathError())
-			},
-		)
-		It(
-			"Should error at construction when the period has no value",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "interval",
-						Inputs: types.Params{
-							{Name: "period", Type: types.TimeSpan()},
-						},
-					},
-					State: s.Node("interval_1"),
-				}
-				Expect(factory.Create(cfg)).Error().To(BeAValidationPathError())
-			},
-		)
-		It(
-			"Should error at construction when the period is zero",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "interval",
-						Inputs: types.Params{
-							{
-								Name:  "period",
-								Type:  types.TimeSpan(),
-								Value: telem.TimeSpan(0),
-							},
-						},
-					},
-					State: s.Node("interval_1"),
-				}
-				Expect(factory.Create(cfg)).Error().To(SatisfyAll(
+		It("Should create an interval of a graph that came as JSON", func(
+			ctx SpecContext,
+		) {
+			Expect(factory.Create(stltestutil.GraphConfig(
+				ctx, NewGraphRoot(nil), "interval", msgpack.EncodedJSON{"period": 1e9},
+			))).ToNot(BeNil())
+		})
+		DescribeTable("Should error at construction when the period is not positive",
+			func(span telem.TimeSpan, message string) {
+				Expect(
+					factory.Create(spanConfig("interval", "period", span)),
+				).Error().To(SatisfyAll(
 					BeAValidationPathError(),
-					MatchError(ContainSubstring("period: must be positive, not 0s")),
+					MatchError(ContainSubstring(message)),
 				))
 			},
-		)
-		It(
-			"Should error at construction when the period is negative",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "interval",
-						Inputs: types.Params{
-							{
-								Name:  "period",
-								Type:  types.TimeSpan(),
-								Value: -telem.Second,
-							},
-						},
-					},
-					State: s.Node("interval_1"),
-				}
-				Expect(factory.Create(cfg)).Error().To(SatisfyAll(
-					BeAValidationPathError(),
-					MatchError(ContainSubstring("period: must be positive, not - 1s")),
-				))
-			},
+			Entry("zero", telem.TimeSpan(0), "period: must be positive, not 0s"),
+			Entry("negative", -telem.Second, "period: must be positive, not - 1s"),
 		)
 		It("Should allow a computed period at construction", func() {
 			cfg := node.Config{
@@ -1129,46 +1079,17 @@ var _ = Describe("Time", func() {
 				Expect(n).ToNot(BeNil())
 			},
 		)
-		It(
-			"Should error at construction when the duration input value is invalid",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.String(),
-								Value: "not-a-timespan",
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				Expect(factory.Create(cfg)).Error().To(BeAValidationPathError())
-			},
-		)
-		It(
-			"Should error at construction when the duration is zero",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.TimeSpan(0),
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				Expect(factory.Create(cfg)).Error().To(SatisfyAll(
+		DescribeTable("Should error at construction when the duration is not positive",
+			func(span telem.TimeSpan, message string) {
+				Expect(
+					factory.Create(spanConfig("wait", "duration", span)),
+				).Error().To(SatisfyAll(
 					BeAValidationPathError(),
-					MatchError(ContainSubstring("duration: must be positive, not 0s")),
+					MatchError(ContainSubstring(message)),
 				))
 			},
+			Entry("zero", telem.TimeSpan(0), "duration: must be positive, not 0s"),
+			Entry("negative", -telem.Second, "duration: must be positive, not - 1s"),
 		)
 		It("Should not fire before duration elapses", func(ctx SpecContext) {
 			n, _ := createWait()

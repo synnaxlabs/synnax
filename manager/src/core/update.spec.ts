@@ -11,7 +11,7 @@ import type { installation } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import { pretendMove, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 describe("Core.listUpdateSteps", () => {
   const list = (update: Partial<installation.Update>): [string, string][] =>
@@ -60,7 +60,7 @@ describe("Core.canUpdate", () => {
     ["starting", false],
     ["stopping", false],
     ["updating", false],
-    // The updater refuses to end the hold of an administrator.
+    ["moving", false],
     ["held", false],
     ["unknown", false],
   ])("should tell whether a Core that is %s can update", (condition, can) => {
@@ -74,5 +74,12 @@ describe("Core.canUpdate", () => {
     expect(Core.canUpdate(withUpdate(download))).toBe(false);
     expect(Core.canUpdate(withUpdate({ ...download, phase: "waiting" }))).toBe(true);
     expect(Core.canUpdate(withUpdate({ phase: "failed" }))).toBe(true);
+  });
+
+  it("should not update while the data moves", () => {
+    const withMove = (phase: installation.MovePhase): Core.Snapshot =>
+      pretendSnapshot("running", { snapshot: { move: pretendMove({ phase }) } });
+    expect(Core.canUpdate(withMove("copying"))).toBe(false);
+    expect(Core.canUpdate(withMove("done"))).toBe(true);
   });
 });

@@ -13,14 +13,15 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
 // nextFile is what a log knows of the file of the next log.
 type nextFile struct {
 	// ready is the newest generation whose file is ready.
 	ready uint64
-	// err is the last failure of the file, in its Prepare or at its header, at
-	// failedAt. It is nil before a failure and once the file is ready.
+	// err is the last failure of the file, in its Prepare, at its open, or at its
+	// header, at failedAt. It is nil before a failure and once the file is ready.
 	err      error
 	failedAt time.Time
 	// asked is true while the log waits for the answer to a Prepare that it asked again
@@ -115,20 +116,26 @@ func (l *Log) switchIfReady(flush func()) error {
 }
 
 // advance switches to the next log, whose file is ready: it writes and syncs both
-// header copies of it, reports the switch, and asks for the log after it. When the
-// header does not reach the file, as on a full disk, the live log goes on. Any other
-// error fails the log.
+// header copies of it, reports the switch, and asks for the log after it. When the file
+// does not open, as while another program holds it, or the header does not reach it, as
+// on a full disk, the live log goes on. Any other error fails the log.
 func (l *Log) advance() {
 	next := l.gen + 1
 	old := l.file
-	if err := l.open(next); err != nil {
+	file, size, err := l.openFile(next)
+	if err != nil {
+		// The file holds no header, so the live log can go on beside it.
+		l.Prepared(next, err)
+		return
+	}
+	if err = l.begin(file, size, next); err != nil {
 		l.discardNext(err)
 		return
 	}
 	l.mu.Lock()
 	l.mu.switchAsked = false
 	l.mu.Unlock()
-	if err := old.Close(); err != nil {
+	if err = old.Close(); err != nil {
 		l.fail(err)
 		return
 	}
@@ -136,17 +143,18 @@ func (l *Log) advance() {
 	l.cfg.Prepare(next + 1)
 }
 
-// discardNext removes the file of the next log, whose open failed with err, so the log
-// asks for it again as after a failed Prepare. Recovery refuses a live log that went on
-// past the frame that a later header links to, so the removal must be durable before
-// the next frame. A failed sync, or a removal that is not durable, fails the log.
+// discardNext removes the file of the next log, whose header failed with err, so the
+// log asks for it again as after a failed Prepare. Recovery refuses a live log that
+// went on past the frame that a later header links to, so the removal must be durable
+// before the next frame. A failed sync, or a removal that is not durable, fails the
+// log.
 func (l *Log) discardNext(err error) {
 	if errors.Is(err, ErrSyncFailed) {
 		l.fail(err)
 		return
 	}
 	next := l.gen + 1
-	rmErr := l.cfg.FS.Remove(Name(next))
+	rmErr := xfs.Remove(l.cfg.FS, Name(next))
 	if rmErr == nil {
 		rmErr = l.cfg.FS.SyncDir("")
 	}

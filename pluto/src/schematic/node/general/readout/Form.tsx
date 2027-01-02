@@ -9,16 +9,17 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
-import type { FormProps } from "@/schematic/node/spec";
+import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
+import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
@@ -28,6 +29,11 @@ import { Value } from "@/vis/value";
 export const NAME = "Readout";
 
 const path = deep.path<schematic.ReadoutNodeConfig>();
+
+export const colorFallbacks = {
+  // The quiet border of the box.
+  strokeColor: (t) => t.colors.gray.l6,
+} satisfies ColorFallbacks;
 
 const TelemForm = (): ReactElement => {
   const draftName = Label.useDraftName(NAME);
@@ -41,43 +47,14 @@ const TelemForm = (): ReactElement => {
   );
 };
 
-const TextColorField = (): ReactElement => {
-  const fill = Color.useResolve()(
-    Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined,
-  );
+const TextFields = (): ReactElement => {
+  const t = Theming.use();
+  const fillColor = Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined;
+  const [fill] = Color.useValues([fillColor]);
   return (
-    <Form.ColorField
-      path={path.textColor}
-      label="Text"
-      fallback={(t) => theme.textOn(t, t.colors.gray.l11, fill)}
-    />
+    <Text.FormFields path={path} fallback={theme.textOn(t, t.colors.gray.l11, fill)} />
   );
 };
-
-// The width is automatic until a person types one or drags the side of the readout.
-const WidthField = (): ReactElement => (
-  <Base.Field path={path.inlineSize} label="Width" padHelpText={false}>
-    {({ value, onChange }) => {
-      const auto = value == null;
-      const clear = (): void => onChange(undefined);
-      return (
-        <Input.Numeric
-          {...Form.VALUE_WIDTH_INPUT_PROPS}
-          value={value}
-          onChange={onChange}
-          onClear={clear}
-          // A drag with no width to start from would start at zero.
-          showDragHandle={!auto}
-          endContent={
-            auto ? <Input.AutoBadge /> : Form.VALUE_WIDTH_INPUT_PROPS.endContent
-          }
-        >
-          {!auto && <Input.AutoButton onClick={clear} />}
-        </Input.Numeric>
-      );
-    }}
-  </Base.Field>
-);
 
 export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactElement => {
   const tabs: Properties.TabKey[] = ["telemetry", "style", "label"];
@@ -87,12 +64,21 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
         <Base.Sections x>
+          <Base.Section title="Text">
+            <TextFields />
+          </Base.Section>
           <Base.Section title="Appearance">
-            <Form.ColorField path={path.strokeColor} label="Stroke" />
+            <Form.ColorField
+              path={path.strokeColor}
+              label="Stroke"
+              fallback={colorFallbacks.strokeColor}
+            />
             <Form.FillField />
-            <TextColorField />
-            <Form.LevelSizeField />
-            <WidthField />
+            <Form.AutoWidthField
+              path={path.inlineSize}
+              label="Width"
+              inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
+            />
           </Base.Section>
         </Base.Sections>
       </Tabs.Content>
@@ -103,7 +89,7 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
         <TelemForm />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} markable />
+        <Value.RedlineForm path={path.redline} />
       </Tabs.Content>
     </Properties.Tabs>
   );

@@ -9,54 +9,77 @@
 
 import "@/schematic/node/common/indicator/Indicator.css";
 
-import { Badge } from "@synnaxlabs/lyra/badge";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Staleness } from "@/vis/staleness";
+import { Problem } from "@/vis/problem";
 
-/** Unknown shows that a state has no data, or names no entry. */
-const Unknown = (): ReactElement => (
-  <Badge.Badge
-    status="warning"
-    className={CSS.B("unknown-badge")}
-    role="img"
-    aria-label="Unknown"
-  >
-    <Status.Indicator variant="warning">
-      <Icon.QuestionMark className={CSS.BE("unknown-badge", "icon")} />
-    </Status.Indicator>
-  </Badge.Badge>
-);
-
-export interface BadgesProps {
-  stale: boolean;
-  unknown?: boolean;
+interface Problems extends Problem.Lost, Pick<Problem.Report, "unset"> {
+  /** Whether the device did not respond to what a person sent from the symbol. */
+  unapplied?: boolean;
 }
 
-/** Badges shows the stale and unknown badges side by side. */
-export const Badges = ({ stale, unknown = false }: BadgesProps): ReactElement => (
-  <Flex.Box x align="center" gap="tiny">
-    {stale && <Staleness.Badge />}
-    {unknown && <Unknown />}
-  </Flex.Box>
+export interface NamedProps extends Problems {
+  /** What the badges sit beside. Defaults to the name. */
+  beside?: "name" | "body";
+}
+
+/**
+ * Named shows the badges of a symbol beside its name, on the side away from the symbol.
+ * Render it in the item that holds the name. A name inside the drawing has no room
+ * beside it, so render it beside the body there. It takes no room, so a badge that
+ * comes or goes moves nothing.
+ */
+export const Named = ({
+  beside = "name",
+  unapplied,
+  ...problems
+}: NamedProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.B("node-indicator"),
+      CSS.BM("node-indicator", `beside-${beside}`),
+    )}
+  >
+    <Problem.Badges {...Problem.badgesOf(problems)} unapplied={unapplied} />
+  </div>
 );
 
 /**
- * Corner shows the badges of a symbol on the top right corner of its body, or nothing.
- * It takes no room, so a badge that comes or goes moves nothing.
+ * Unnamed shows the badges of a symbol that shows no name at the right of its body. It
+ * leaves out a problem that a named symbol shows for the same channel.
  */
-export const Corner = ({
+export const Unnamed = ({
   stale,
-  unknown = false,
-}: BadgesProps): ReactElement | null => {
-  if (!stale && !unknown) return null;
+  missing,
+  unmatched,
+  unreadable,
+  deleted,
+  unset = false,
+  unapplied = false,
+}: Problems): ReactElement | null => {
+  const showsStale = !Problem.useIsRepeated("stale", stale);
+  const showsMissing = !Problem.useIsRepeated("missing", missing);
+  const showsUnmatched = !Problem.useIsRepeated("unmatched", unmatched);
+  const showsUnreadable = !Problem.useIsRepeated("unreadable", unreadable);
+  const showsDeleted = !Problem.useIsRepeated("deleted", deleted);
+  const showsUnknown = showsMissing || showsUnmatched || showsUnreadable;
+  if (!showsStale && !showsUnknown && !showsDeleted && !unset && !unapplied)
+    return null;
   return (
-    <div className={CSS.B("badge-corner")}>
-      <Badges stale={stale} unknown={unknown} />
+    <div
+      className={CSS.cls(
+        CSS.B("node-indicator"),
+        CSS.BM("node-indicator", "beside-body"),
+      )}
+    >
+      <Problem.Badges
+        stale={showsStale}
+        deleted={showsDeleted}
+        unknown={showsUnknown}
+        unset={unset}
+        unapplied={unapplied}
+      />
     </div>
   );
 };

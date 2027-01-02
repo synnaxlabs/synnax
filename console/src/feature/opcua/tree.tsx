@@ -25,6 +25,9 @@ const TreeItem = Device.createStatusTreeItem({
   useDelete: Server.useDelete,
   useRename: Server.useRename,
   useConnectModal: Server.useConnectModal,
+  children: Device.listChannels,
+  canDrop: Device.canDropChannels,
+  useDrop: Device.useDropChannels,
   location: {
     value: ({ connection }) => connection.endpoint,
     format: Server.NETWORK.location,
