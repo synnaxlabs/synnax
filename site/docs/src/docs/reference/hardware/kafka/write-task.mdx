@@ -9,7 +9,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Kafka write task sends a record to a Kafka topic each time you write a value to a
@@ -88,17 +88,18 @@ of the topic hold. When one record key sent those records, the target takes it a
 record key. The first target creates an ICD named after the cluster, and each new target
 adds a message to it. To send a message of another ICD, select it in **Message format**.
 
-When you start the task, the Console creates a command channel for each field that sends
+When you start the task, the Core creates a command channel for each field that sends
 commands. For a cluster named "Plant cluster", the topic `plant.pumps`, the record key
 `pump-1`, and the field `speed`, it creates
-`Plant_cluster_plant_pumps_pump_1_speed_cmd`. Two targets share a command channel when
-they send the same field of the same ICD message to the same topic with the same record
-key in one task. To rename a channel, edit **Channel** after you start.
+`Plant_cluster_plant_pumps_pump_1_speed_cmd`. To send one command from two targets,
+select the same **Channel** in both. To rename a channel, edit its **Name** after you
+start.
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -142,7 +143,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
@@ -346,8 +348,8 @@ The command channel of a target was deleted, or a channel binding has no channel
 </Problem.Cause>
 <Problem.Fix>
 
-Start the task in the Console. The Console creates a command channel for each binding
-that has no channel, or whose channel was deleted.
+Start the task in the Console. The Core creates a command channel for each binding that
+has no channel, or whose channel was deleted.
 
 </Problem.Fix>
 </Problem.Item>

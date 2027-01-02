@@ -480,7 +480,7 @@ section [Segments](#401-segments), we placed no restriction on the size of the d
 slice for a Segment. At its lowest capacity, a Segment holds only a single sample. When
 writing single sample segments, Cesium will perform worse than a standard key-value
 store (as it needs to do writes to both KV and disk). This is less of an issue than it
-seems. A single sample segment is most likely channelled with a low data rate (i.e. a
+seems. A single sample segment is most likely channeled with a low data rate (i.e. a
 sample arrives every 15 seconds or greater). In this case, high performance doesn't
 really matter. Even if we execute writes with an extremely low throughput of 1 sample
 per second, we're still far below the threshold needed to satisfy the query.

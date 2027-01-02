@@ -243,6 +243,33 @@ ch -> g(a=%s)`),
 			codes.DivisionByZero.Code, "integer division by zero"),
 	)
 
+	DescribeTable("elements of a series",
+		func(bCtx SpecContext, body string, code diagnostics.ErrorCode, msg string) {
+			expectDiagnostic(analyze(bCtx, inFunc(body)), code, msg)
+		},
+		Entry("a series and a scalar", "s series i8 := [1, 100] + 100",
+			codes.ConstantOverflow.Code, "constant overflow: 200 overflows i8"),
+		Entry("a scalar and a series", "s series u8 := 1 - [1, 2]",
+			codes.ConstantOverflow.Code, "constant overflow: -1 overflows u8"),
+		Entry("two series", "s series i8 := [1, 16] * [1, 8]",
+			codes.ConstantOverflow.Code, "constant overflow: 128 overflows i8"),
+		Entry("a negated series", "s series i8 := -([-128] + 0)",
+			codes.ConstantOverflow.Code, "constant overflow: 128 overflows i8"),
+		Entry("a negated unsigned series", "s series u8 := -[0, 1]",
+			codes.InvalidOperand.Code,
+			"invalid operand: operator - not supported for type series u8"),
+		Entry("parentheses", "s series i8 := ([100] + 27) + 1",
+			codes.ConstantOverflow.Code, "constant overflow: 128 overflows i8"),
+		Entry("an assignment", "s series i8 := [1]\ns = [100] + 100",
+			codes.ConstantOverflow.Code, "constant overflow: 200 overflows i8"),
+		Entry("an element that overflows", "s series i8 := [1, 100 + 28] + 1",
+			codes.ConstantOverflow.Code, "constant overflow: 128 overflows i8"),
+		Entry("division by zero", "s series i64 := [1] / 0",
+			codes.DivisionByZero.Code, "integer division by zero"),
+		Entry("modulo by a zero element", "s series i64 := [1, 2] % [1, 0]",
+			codes.DivisionByZero.Code, "division by zero: integer modulo by zero"),
+	)
+
 	DescribeTable("accepted expressions",
 		func(bCtx SpecContext, body string) {
 			Expect(analyze(bCtx, inFunc(body))).To(BeEmpty())
@@ -260,5 +287,12 @@ ch -> g(a=%s)`),
 		Entry("a channel read divided by zero", "x := ich / 0"),
 		Entry("a channel read that can overflow", "x i32 := ich + 2147483647"),
 		Entry("a variable divisor of zero", "y := 0\nx := 1 / y"),
+		Entry("a series in range", "s series i8 := [100, -100] + 27"),
+		Entry("a negated series in range", "s series i8 := -[127, 0]"),
+		Entry("a series with an element that is not constant",
+			"x i8 := 100\ns series i8 := [x] + 100"),
+		Entry("an empty series", "y := []\nz := y + 1"),
+		Entry("a float series divided by zero", "s series f32 := [1] / 0"),
+		Entry("a series of a cast", "s series i8 := [i8(100)] + 1"),
 	)
 })

@@ -1,0 +1,102 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Publishes the OpenSSL FIPS module as a release of its own. A person dispatches it once
+# for each version of the module. The Synnax programs hold the published files, which
+# Bazel pins by SHA-256, so every build has the same module.
+name: Release - OpenSSL FIPS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-openssl-fips
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Find the version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # A second build gives other files, so a published module is never replaced.
+      - name: Find the version and check that it is new
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/^OPENSSL_FIPS_VERSION=//p' .github/scripts/build_openssl_fips.sh)
+          TAG="openssl-fips/v$VERSION"
+          TAGS=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -qxF "refs/tags/$TAG" <<< "$TAGS"; then
+            echo "::error::$TAG is already published"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.openssl-fips.yaml
+    with:
+      sign: true
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+
+  publish:
+    name: Publish the FIPS module
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built module
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: openssl-fips-*
+          merge-multiple: true
+          path: files
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: openssl-fips/v${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          (cd files && sha256sum ./*.tar.gz) | tee sums.txt
+          {
+            echo "The validated OpenSSL FIPS provider $VERSION. The Synnax build puts it"
+            echo "inside the Synnax programs, so you do not need to download it."
+            echo
+            echo '```'
+            cat sums.txt
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest=false \
+            --title "OpenSSL FIPS module $VERSION" --notes-file notes.md files/*.tar.gz

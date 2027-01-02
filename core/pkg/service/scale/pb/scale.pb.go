@@ -79,30 +79,32 @@ func (x *ResourceIdList) GetValues() []*pb.ID {
 	return nil
 }
 
-// Scale turns the reading of a sensor into a value in its engineering unit. An input
-// holds its key, so one scale serves each input that reads the sensor. It also records
-// the calibration of the sensor.
+// Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+// An input holds its key, so one scale serves each input that reads the sensor. It also
+// records the calibration of the sensor.
 type Scale struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key of the scale.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the scale in files, links, and scripts. It is unique in its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// name is the name of the scale.
-	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// input_unit is the unit of the readings that the scale takes, such as V.
-	InputUnit string `protobuf:"bytes,3,opt,name=input_unit,json=inputUnit,proto3" json:"input_unit,omitempty"`
-	// output_unit is the unit of the values that the scale gives, such as psi.
-	OutputUnit string `protobuf:"bytes,4,opt,name=output_unit,json=outputUnit,proto3" json:"output_unit,omitempty"`
-	// curve turns a reading into a value.
-	Curve *pb1.Curve `protobuf:"bytes,5,opt,name=curve,proto3" json:"curve,omitempty"`
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// raw_unit is the unit of the raw readings that the scale takes, such as V.
+	RawUnit string `protobuf:"bytes,4,opt,name=raw_unit,json=rawUnit,proto3" json:"raw_unit,omitempty"`
+	// scaled_unit is the unit of the scaled values that the scale gives, such as psi.
+	ScaledUnit string `protobuf:"bytes,5,opt,name=scaled_unit,json=scaledUnit,proto3" json:"scaled_unit,omitempty"`
+	// curve turns a raw reading into a scaled value.
+	Curve *pb1.Curve `protobuf:"bytes,6,opt,name=curve,proto3" json:"curve,omitempty"`
 	// serial_number is the serial number of the sensor. Empty when it has none.
-	SerialNumber string `protobuf:"bytes,6,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
+	SerialNumber string `protobuf:"bytes,7,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
 	// calibrated is midnight UTC of the day of the last calibration.
-	Calibrated *int64 `protobuf:"varint,7,opt,name=calibrated,proto3,oneof" json:"calibrated,omitempty"`
+	Calibrated *int64 `protobuf:"varint,8,opt,name=calibrated,proto3,oneof" json:"calibrated,omitempty"`
 	// due is midnight UTC of the day when the next calibration is due.
-	Due *int64 `protobuf:"varint,8,opt,name=due,proto3,oneof" json:"due,omitempty"`
+	Due *int64 `protobuf:"varint,9,opt,name=due,proto3,oneof" json:"due,omitempty"`
 	// uses are the resources that use the scale and that the caller can read, filled only
 	// when a retrieve request asks for them.
-	Uses          *ResourceIdList `protobuf:"bytes,9,opt,name=uses,proto3" json:"uses,omitempty"`
+	Uses          *ResourceIdList `protobuf:"bytes,10,opt,name=uses,proto3" json:"uses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -144,6 +146,13 @@ func (x *Scale) GetKey() string {
 	return ""
 }
 
+func (x *Scale) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
+}
+
 func (x *Scale) GetName() string {
 	if x != nil {
 		return x.Name
@@ -151,16 +160,16 @@ func (x *Scale) GetName() string {
 	return ""
 }
 
-func (x *Scale) GetInputUnit() string {
+func (x *Scale) GetRawUnit() string {
 	if x != nil {
-		return x.InputUnit
+		return x.RawUnit
 	}
 	return ""
 }
 
-func (x *Scale) GetOutputUnit() string {
+func (x *Scale) GetScaledUnit() string {
 	if x != nil {
-		return x.OutputUnit
+		return x.ScaledUnit
 	}
 	return ""
 }
@@ -355,8 +364,10 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb2.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name          *pb2.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name          *pb2.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -419,6 +430,13 @@ func (x *Where) GetKey() *UuidSet {
 	return nil
 }
 
+func (x *Where) GetHandle() *pb2.String {
+	if x != nil {
+		return x.Handle
+	}
+	return nil
+}
+
 func (x *Where) GetName() *pb2.String {
 	if x != nil {
 		return x.Name
@@ -426,11 +444,11 @@ func (x *Where) GetName() *pb2.String {
 	return nil
 }
 
-// RawReadings says where a task saves the readings of an input, before the scale and
-// the tare.
+// RawReadings says where a task saves the raw readings of an input, before the scale
+// and the tare.
 type RawReadings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// channel is the channel that the readings are written to. Zero until it exists.
+	// channel is the channel that the raw readings are written to. Zero until it exists.
 	Channel       uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -479,24 +497,24 @@ const file_core_pkg_service_scale_pb_scale_proto_rawDesc = "" +
 	"\n" +
 	"%core/pkg/service/scale/pb/scale.proto\x12\x10service.scale.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x19x/go/curve/pb/curve.proto\x1a\x1bx/go/filter/pb/filter.proto\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xca\x02\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xde\x02\n" +
 	"\x05Scale\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x19\n" +
+	"\braw_unit\x18\x04 \x01(\tR\arawUnit\x12\x1f\n" +
+	"\vscaled_unit\x18\x05 \x01(\tR\n" +
+	"scaledUnit\x12'\n" +
+	"\x05curve\x18\x06 \x01(\v2\x11.x.curve.pb.CurveR\x05curve\x12#\n" +
+	"\rserial_number\x18\a \x01(\tR\fserialNumber\x12#\n" +
 	"\n" +
-	"input_unit\x18\x03 \x01(\tR\tinputUnit\x12\x1f\n" +
-	"\voutput_unit\x18\x04 \x01(\tR\n" +
-	"outputUnit\x12'\n" +
-	"\x05curve\x18\x05 \x01(\v2\x11.x.curve.pb.CurveR\x05curve\x12#\n" +
-	"\rserial_number\x18\x06 \x01(\tR\fserialNumber\x12#\n" +
-	"\n" +
-	"calibrated\x18\a \x01(\x03H\x00R\n" +
+	"calibrated\x18\b \x01(\x03H\x00R\n" +
 	"calibrated\x88\x01\x01\x12\x15\n" +
-	"\x03due\x18\b \x01(\x03H\x01R\x03due\x88\x01\x01\x124\n" +
-	"\x04uses\x18\t \x01(\v2 .service.scale.pb.ResourceIdListR\x04usesB\r\n" +
+	"\x03due\x18\t \x01(\x03H\x01R\x03due\x88\x01\x01\x124\n" +
+	"\x04uses\x18\n" +
+	" \x01(\v2 .service.scale.pb.ResourceIdListR\x04usesB\r\n" +
 	"\v_calibratedB\x06\n" +
-	"\x04_dueJ\x04\b\n" +
-	"\x10\v\"<\n" +
+	"\x04_dueJ\x04\b\v\x10\f\"<\n" +
 	"\tWhereList\x12/\n" +
 	"\x06values\x18\x01 \x03(\v2\x17.service.scale.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -504,16 +522,18 @@ const file_core_pkg_service_scale_pb_scale_proto_rawDesc = "" +
 	"\aUuidSet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\tH\x00R\x02eq\x88\x01\x01\x12*\n" +
 	"\x02in\x18\x02 \x01(\v2\x1a.service.scale.pb.UuidListR\x02inB\x05\n" +
-	"\x03_eq\"\x92\x02\n" +
+	"\x03_eq\"\xcf\x02\n" +
 	"\x05Where\x12-\n" +
 	"\x03and\x18\x01 \x01(\v2\x1b.service.scale.pb.WhereListR\x03and\x12+\n" +
 	"\x02or\x18\x02 \x01(\v2\x1b.service.scale.pb.WhereListR\x02or\x12.\n" +
 	"\x03not\x18\x03 \x01(\v2\x17.service.scale.pb.WhereH\x00R\x03not\x88\x01\x01\x120\n" +
-	"\x03key\x18\x04 \x01(\v2\x19.service.scale.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x19.service.scale.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
-	"\x05_nameJ\x04\b\x06\x10\a\"'\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
+	"\x05_nameJ\x04\b\a\x10\b\"'\n" +
 	"\vRawReadings\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\rR\achannelB\xb7\x01\n" +
 	"\x14com.service.scale.pbB\n" +
@@ -554,12 +574,13 @@ var file_core_pkg_service_scale_pb_scale_proto_depIdxs = []int32{
 	2,  // 6: service.scale.pb.Where.or:type_name -> service.scale.pb.WhereList
 	5,  // 7: service.scale.pb.Where.not:type_name -> service.scale.pb.Where
 	4,  // 8: service.scale.pb.Where.key:type_name -> service.scale.pb.UuidSet
-	9,  // 9: service.scale.pb.Where.name:type_name -> x.filter.pb.String
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	9,  // 9: service.scale.pb.Where.handle:type_name -> x.filter.pb.String
+	9,  // 10: service.scale.pb.Where.name:type_name -> x.filter.pb.String
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_scale_pb_scale_proto_init() }

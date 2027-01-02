@@ -24,9 +24,13 @@
         padding-left: 2rem;
 
         & .lyra-shortcut__keys {
-            gap: 0;
             height: auto;
             padding: 0;
+        }
+
+        /* Glyphs read as one unit. Spelled out keys, such as Alt, keep their gap. */
+        & .lyra-shortcut__keys:not(.lyra-shortcut__keys--spelled) {
+            gap: 0;
         }
 
         & .lyra-text--keyboard {

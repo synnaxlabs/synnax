@@ -7,15 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
   setExpression,
 } from "@/calculation/actions.gen";
@@ -23,16 +21,14 @@ import { type Calculation, operationZ } from "@/calculation/types.gen";
 import { channel } from "@/channel";
 
 // The fields that path actions edit, checked for shape only. The Core validates them,
-// and sets reads from each compile.
+// and sets the reads from each compile, and the units at the first unit of a channel.
 const documentZ = z.object({
   expression: z.string(),
   operations: operationZ.array(),
   primary: zod.nullToUndefined(channel.keyZ),
   reads: channel.keyZ.array(),
+  units: channel.unitUseZ.array(),
 });
-
-const applyPath = (state: Draft<Calculation>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const handlers: Handlers = {
   create: (state, { calculation }) => actions.replace(state, calculation),
@@ -42,12 +38,16 @@ const handlers: Handlers = {
     state.expression = expression;
     return { inverse: [setExpression({ expression: prev })], targets: ["expression"] };
   },
-  ...actions.createPathHandlers(applyPath),
+  followUnit: (state, { channel }) => {
+    state.units = state.units.filter((u) => u.channel !== channel);
+    return { inverse: [], targets: ["units"] };
+  },
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**
  * Applies actions to a calculation in order. Path actions edit the expression, the
- * operations, the primary, and the reads.
+ * operations, the primary, the reads, and the units.
  * @throws {Error} if the calculation cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

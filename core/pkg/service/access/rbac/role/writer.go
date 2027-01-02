@@ -26,6 +26,7 @@ type Writer struct {
 	allowInternal bool
 	table         *gorp.Table[Key, *Role]
 	named         group.NamedTable[Key, *Role]
+	handled       group.HandledTable[Key, *Role]
 	dispatcher    actions.Dispatcher[Key, Action]
 }
 
@@ -53,6 +54,9 @@ func (w Writer) Create(ctx context.Context, r *Role) error {
 	if r.Internal && !w.allowInternal {
 		return errors.Wrap(validate.ErrValidation, "cannot create internal role")
 	}
+	if err := w.handled.Take(ctx, w.tx, r, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	return w.write(ctx, r, func(ctx context.Context, tx gorp.Tx) error {
 		return w.named.Create(ctx, tx, r)
 	})
@@ -76,7 +80,7 @@ func (w Writer) replace(ctx context.Context, id resource.ID, r *Role) (err error
 					stored.Name,
 				)
 			}
-			r.Internal = stored.Internal
+			r.Handle, r.Internal = stored.Handle, stored.Internal
 			return r, nil
 		}).
 		Exec))

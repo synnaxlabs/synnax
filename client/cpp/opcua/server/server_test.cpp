@@ -35,11 +35,10 @@ TEST(Server, AppliesDefaults) {
     ASSERT_TRUE(std::holds_alternative<AnonymousAuth>(server.connection.auth));
     ASSERT_TRUE(std::holds_alternative<NoneSecurity>(server.connection.security));
     ASSERT_EQ(server.connection.client_timeout, x::telem::SECOND * 5);
-    ASSERT_TRUE(server.reads.empty());
     ASSERT_FALSE(server.status.has_value());
 }
 
-/// @brief it should round trip a secured server with bindings through JSON.
+/// @brief it should round trip a secured server through JSON.
 TEST(Server, RoundTrips) {
     x::json::Parser parser(valid_server());
     auto server = Server::parse(parser);
@@ -52,14 +51,9 @@ TEST(Server, RoundTrips) {
     security.policy = SECURITY_POLICY_BASIC_256_SHA_256;
     PinnedTrust trust;
     trust.certificate = x::uuid::create();
+    trust.unconfirmed = true;
     security.server_trust = trust;
     server.connection.security = security;
-    server.reads.push_back(
-        Read{.key = "4", .node = "nsu=urn:plc;s=Temp", .channel = 4}
-    );
-    server.writes.push_back(
-        Write{.key = "5", .node = "nsu=urn:plc;s=Valve", .channel = 5}
-    );
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
@@ -73,8 +67,7 @@ TEST(Server, RoundTrips) {
         std::get<PinnedTrust>(parsed_security.server_trust).certificate,
         trust.certificate
     );
-    ASSERT_EQ(parsed.reads.at(0).node, "nsu=urn:plc;s=Temp");
-    ASSERT_EQ(parsed.writes.at(0).node, "nsu=urn:plc;s=Valve");
+    ASSERT_TRUE(std::get<PinnedTrust>(parsed_security.server_trust).unconfirmed);
 }
 
 /// @brief it should refuse a server whose rack is zero.
@@ -121,8 +114,7 @@ TEST(Server, RequiresPinnedCertificate) {
     EXPECT_EQ(parser.errors->at(0)["message"], "This field is required");
 }
 
-/// @brief it should round trip a server with its unions and bindings through
-/// protobuf.
+/// @brief it should round trip a server with its unions through protobuf.
 TEST(Server, RoundTripsProto) {
     x::json::Parser parser(valid_server());
     auto server = Server::parse(parser);
@@ -135,10 +127,6 @@ TEST(Server, RoundTripsProto) {
     security.policy = SECURITY_POLICY_BASIC_256_SHA_256;
     security.client_certificate = x::uuid::create();
     server.connection.security = security;
-    server.reads.push_back(
-        Read{.node = "nsu=urn:plc;s=Temp", .field = "a.b", .channel = 4}
-    );
-    server.writes.push_back(Write{.node = "i=2258", .channel = 5});
     x::testutil::expect_proto_round_trip(server);
 }
 
@@ -221,8 +209,8 @@ TEST(Order, RejectsUnknownField) {
     );
 }
 
-/// @brief it should round trip a retrieve response with a pinned trust, unresolved
-/// bindings, and a status through protobuf.
+/// @brief it should round trip a retrieve response with a pinned trust and a status
+/// through protobuf.
 TEST(RetrieveResponse, RoundTripsProto) {
     x::json::Parser parser(valid_server());
     auto server = Server::parse(parser);
@@ -231,13 +219,6 @@ TEST(RetrieveResponse, RoundTripsProto) {
     security.policy = SECURITY_POLICY_BASIC_256_SHA_256;
     security.server_trust = PinnedTrust{.certificate = x::uuid::create()};
     server.connection.security = security;
-    ReadUnresolved read;
-    read.node = "ns=2;s=Temp";
-    read.channel = 4;
-    WriteUnresolved write;
-    write.node = "ns=2;s=Valve";
-    write.channel = 5;
-    server.unresolved = {read, write};
     Status status;
     status.key = "status";
     status.variant = "success";
@@ -248,17 +229,4 @@ TEST(RetrieveResponse, RoundTripsProto) {
     x::testutil::expect_proto_round_trip(res);
 }
 
-/// @brief it should reject two writes that bind the same channel.
-TEST(Server, RejectsDuplicateWriteChannel) {
-    x::json::Parser parser(valid_server());
-    auto server = Server::parse(parser);
-    ASSERT_NIL(parser.error());
-    server.writes.push_back(Write{.key = "5", .node = "i=2258", .channel = 5});
-    server.writes.push_back(Write{.key = "6", .node = "i=2259", .channel = 5});
-    x::json::Parser round(server.to_json());
-    Server::parse(round);
-    ASSERT_EQ(round.errors->size(), 1);
-    ASSERT_EQ(round.errors->at(0)["path"], "writes.1.channel");
-    ASSERT_EQ(round.errors->at(0)["message"], "must be unique");
-}
 }

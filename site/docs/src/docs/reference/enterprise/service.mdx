@@ -6,9 +6,9 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Platform } from "@/components/platform";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Synnax Core started from a terminal stops when the terminal closes. As a service, the
@@ -97,10 +97,12 @@ To install with no questions, run the installer with `/S` as an administrator:
 ```
 
 It installs the service, starts it now and when Windows starts, and keeps its data in
-`C:\ProgramData\Synnax\data`. It does not open the Synnax Core tool. With
+`C:\ProgramData\Synnax\data`. It does not open Synnax Core Manager. With
 `/S /NOAUTOSTART`, the service does not start when Windows starts. When the computer has
 a Core service, the installer updates that Core and keeps its settings. The exit code is
-not 0 when the install or the update fails, or when the Core does not start.
+not 0 when the install or the update fails, or when the Core does not start. The file
+`setup-error.txt` in the folder of the Core, by default `C:\Program Files\Synnax\Core`,
+then says why.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
@@ -131,9 +133,10 @@ settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 Only administrators and SYSTEM can open `C:\ProgramData\Synnax` and the data folder,
 with all files in them, so do not keep files that other accounts need in the data
 folder. The one exception is the `state` folder, which holds the
-[status of the Core](#start-stop-and-check-the-service). The service checks this access
-each time it starts. When another account owns one of the two folders, the service makes
-the Administrators group the owner and removes the access that was given there.
+[status and the log of the Core](#start-stop-and-check-the-service) with no secrets. The
+service checks this access each time it starts. When another account owns one of the two
+folders, the service makes the Administrators group the owner and removes the access
+that was given there.
 
 The service cannot protect a data folder that is on a network share, is the root of a
 drive, such as `D:\`, or is behind a link that another account owns.
@@ -255,16 +258,28 @@ macOS starts it again, except after an error that only you can fix, such as a co
 value that is not valid.
 
 To change the port, run `sudo synnax service set port <port>`. To change another
-setting, edit `config.yaml`, then run `sudo synnax service restart`. Running
+setting, edit `config.yaml`, then run `synnax service restart`. Running
 `synnax service install` again does not change `config.yaml` when it exists. For each
 `service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
 
-### Keep the data of a Core that you started by hand
+### Keep the data of a Core that you started in a terminal
 
-A Core that you start in a terminal keeps its data in the `synnax-data` folder of the
-folder where you start it, or in the folder of its `--data` flag. The service has a data
-folder of its own, so it starts with no channels and none of your users. To move the old
-data to the service:
+A Core that you start in a terminal reads its settings from
+`/usr/local/synnax/config.yaml` when that file exists. The installer then gives the
+service those settings and a copy of the data. Stop the old Core with **Ctrl+C** before
+you open the installer. When it cannot copy the data, for example because a path in the
+file is not a full path or the folder is on another disk, it installs nothing and tells
+you what to do. The old folder does not change. Keep `/usr/local/synnax`, because the
+service still uses the certificates in it and each file that the settings name. To
+install with no old data, rename `/usr/local/synnax/config.yaml` first.
+
+The installer copies the data only once. When you uninstall the service and install it
+again, it opens the settings and the data that it had. To copy the data of the old Core
+again, rename `/Library/Application Support/synnax-core` before you install.
+
+When you have no `/usr/local/synnax/config.yaml`, the service starts with no channels
+and none of your users. The old data is in the `synnax-data` folder of the folder where
+you started the Core, or in the folder of its `--data` flag. To move it to the service:
 
 1. Stop the old Core with **Ctrl+C**.
 2. Stop the service, and put its new data aside:
@@ -330,9 +345,9 @@ For a Core that runs only while you use the computer, use
 
 ## Control the Core with no terminal
 
-On Windows and macOS, the service comes with a tool named Synnax Core. Its icon is in
-the notification area of the Windows taskbar or in the macOS menu bar. The installer
-opens it, and it starts at the next login of each user. The Start menu and the
+On Windows and macOS, the service comes with a tool named Synnax Core Manager. Its icon
+is in the notification area of the Windows taskbar or in the macOS menu bar. The
+installer opens it, and it starts at the next login of each user. The Start menu and the
 Applications folder also open it. It needs no Synnax account.
 
 The icon shows the state of the Core:
@@ -347,32 +362,38 @@ The icon shows the state of the Core:
 | `?`        | The tool cannot see what the Core does   |
 
 - **Finish the setup** -> a new Core has a password that it made itself. Enter one of
-  your own for the user `synnax`, and click **Finish setup**. It needs an administrator.
-  The tool deletes the file with the old password and opens the Console in your browser.
-- **See what records** -> click the icon. The panel shows the address of the Core and
-  the tasks and clients that save data now. When the Core cannot start, it shows the
-  cause.
+  your own, with 15 to 256 characters, for the user `synnax`, and click **Finish
+  setup**. It needs an administrator. The tool deletes the file with the old password
+  and opens the Console in your browser.
+- **See what records** -> click the icon. It shows the version and the address of the
+  Core, and the tasks and clients that save data now. When the Core cannot start, it
+  shows the cause.
+- **See how much data the Core holds** -> open Synnax Core Manager. It shows the size of
+  the data and the free space of the disk. Click the folder of the data to show it in
+  File Explorer or Finder.
 - **Open the Console** -> click **Open Console**.
-- **Start the Core** -> every user can start a stopped Core.
-- **Stop or restart the Core** -> the tool lists what the stop interrupts, and which
-  tasks do not start again by themselves. Then Windows or macOS asks for an
-  administrator. After a stop from the tool, the Core stays stopped, also after a
-  restart of the computer, until an administrator starts it.
-- **Change the port** -> when another program uses the port of the Core, open Synnax
-  Core and click **Use another port**. It needs an administrator.
+- **Start or restart the Core** -> every user can do both. Before a restart interrupts a
+  recording, the tool asks, and tells you about tasks that do not start again by
+  themselves.
+- **Stop the Core** -> click the icon, then **Stop Core**. A line under it says how many
+  recordings that interrupts. It needs an administrator, and then stops the Core at
+  once. The Core stays stopped, also after a restart of the computer, until an
+  administrator starts it.
+- **Change the settings** -> open Synnax Core Manager and click **Settings**. See
+  [Change the settings of the Core](#change-the-settings-of-the-core). When another
+  program uses the port of the Core, click **Change port**.
 - **Change who can connect** -> see
   [Let other computers connect](#let-other-computers-connect).
-- **Read the log** -> open Synnax Core and click **Log**. It opens a copy of the recent
-  log. It needs an administrator.
-- **Save a support file** -> open Synnax Core and click **Save support file**. See
-  [Get help with a problem](#get-help-with-a-problem).
-- **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
-  the version, and select **Uninstall the Core…**. It needs an administrator. On
-  Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
-  it, then uninstall again. The data, the settings, and the certificates stay, and a new
-  install uses them again. They include `ca.key`, the private key of the CA. To remove
-  them also, delete `/Library/Application Support/synnax-core` or
-  `C:\ProgramData\Synnax`.
+- **Read the log** -> open Synnax Core Manager and click **Log**. It opens a copy of the
+  recent log.
+- **Save a support file** -> open Synnax Core Manager, then the **More** menu, and
+  select **Save support file**. See [Get help with a problem](#get-help-with-a-problem).
+- **Uninstall the Core** -> on macOS, open Synnax Core Manager, then the **More** menu,
+  and select **Uninstall Core**. It needs an administrator. On Windows, use
+  **Settings** > **Apps**. When it fails, a message names the cause. Fix it, then
+  uninstall again. The data, the settings, and the certificates stay, and a new install
+  uses them again. They include `ca.key`, the private key of the CA. To remove them
+  also, delete `/Library/Application Support/synnax-core` or `C:\ProgramData\Synnax`.
 
 The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
 have. The Windows installer installs it with no internet, but `synnax update` does not.
@@ -381,23 +402,104 @@ run the installer again. It keeps the data and the settings of the Core.
 
 <Divider.Divider x />
 
+## Change the settings of the Core
+
+On Windows and macOS, open Synnax Core Manager and click **Settings**. A save needs an
+administrator.
+
+- **Connections from** -> the computers that can connect. See
+  [Let other computers connect](#let-other-computers-connect).
+- **Port** -> the port of the Core. After a change, every Console, script, and Driver
+  must use the new port.
+- **Security** -> with **TLS**, the connections of other computers are encrypted.
+- **Folder** -> where the data is. See [Move the data](#move-the-data).
+- **Free space to keep** -> when the disk has less free space, the Core stops saving
+  data. Live values and control go on.
+- **Built-in Driver** -> connects the hardware of this computer to the Core.
+- **Updates from the Console** -> see
+  [Update from the Console](#update-from-the-console).
+- **Detailed log** -> the log has more detail, to find a problem.
+
+Nothing changes until you click **Save and restart**. The Core then restarts one time
+with all of your changes. When the restart interrupts recordings, the tool lists them
+and asks first. When the Core does not start with the new settings, the old ones come
+back, and the page says why. A change of only **Updates from the Console** needs no
+restart. You can change the settings of a stopped Core too: **Save and start** saves
+them and starts it.
+
+The other settings are in `config.yaml`. On Windows, **Open settings file** opens it in
+Notepad. On macOS, **Show settings file** selects it in Finder. Only an administrator
+can read it, so edit it in a terminal:
+
+```bash
+sudo nano "/Library/Application Support/synnax-core/config.yaml"
+```
+
+The Core uses a change to the file after a restart. When the file has more than one
+listener, or a listener has more than one network, change the network settings in the
+file.
+
+To change the same settings in a terminal, see
+[`synnax service set`](/reference/enterprise/cli-reference#service-set).
+
+<Divider.Divider x />
+
+## Move the data
+
+On Windows and macOS, you can move the data of the Core to another folder, such as one
+on a larger disk. The Core records while its data is copied, and stops only for the last
+part, which takes seconds for most Cores, and longer for one that records many fast
+channels.
+
+1. Open Synnax Core Manager and click **Settings**. Beside **Folder**, click **Move…**
+   and pick a folder. The data goes into a new folder `Synnax Core` there. In an empty
+   folder, it goes directly into that folder.
+2. The tool shows the new folder and lists the recordings that the restart at the end
+   interrupts. Click **Move**. Windows or macOS asks for an administrator.
+3. You can close the tool and log out. The Settings page, the home page, and the icon
+   show the progress. Do not turn off the computer.
+
+When the data has moved, the Core uses the new folder. The old folder stays: check your
+data, then delete that folder. During a move, you cannot restart or update the Core or
+change its settings. To end a move while it still copies, click **Cancel**: the Core
+keeps its folder, and the copy is removed. When the move fails, the Core uses the old
+folder again, and the tool says why.
+
+The new folder must be on a disk of the computer, with the format NTFS on Windows or
+APFS on macOS, and with room for all of the data. Only administrators can open it, and
+no other user can have the right to move a folder above it. macOS sets each external
+disk to ignore who owns a file. Turn that off first: select the disk in Finder, choose
+**File** > **Get Info**, and under **Sharing & Permissions**, turn off **Ignore
+ownership on this volume**.
+
+Keep the disk connected. While it is not there, the Core does not start, and says that
+its data folder is not there. It starts within a minute after you connect the disk, or
+when you click **Try again**.
+
+To move the data in a terminal, see
+[`synnax service move`](/reference/enterprise/cli-reference#service-move).
+
+<Divider.Divider x />
+
 ## Let other computers connect
 
 A new Core from the Windows or macOS installer accepts connections from programs on the
 same computer only. To connect a Console, a script, or a Driver on another computer:
 
-1. Open Synnax Core and turn on **Let other computers connect**. The window lists what
-   the restart of the Core interrupts. Windows or macOS then asks for an administrator.
-   On Windows, the Core also gets two rules in Windows Firewall.
-2. In the Console on the other computer,
+1. Open Synnax Core Manager and click **Settings**. In **Connections from**, select
+   **All networks**, or one network to let in only the computers that connect through
+   it.
+2. Click **Save and restart**. Windows or macOS asks for an administrator. On Windows,
+   the Core also gets two rules in Windows Firewall.
+3. In the Console on the other computer,
    [add the Core](/reference/enterprise/console#add-a-core) with the name or address of
    its computer, and set **Security** to **TLS**.
-3. The Console shows a **Certificate code**. Compare it with the **Certificate code** in
-   the Synnax Core window. When they are the same, click **The codes match**.
+4. The Console shows a **Certificate code**. Compare it with the **Certificate code** in
+   Synnax Core Manager. When they are the same, click **The codes match**.
 
 The connection is encrypted, and the Console accepts only this Core from then on. A
-browser, a script, and a standalone Driver do not compare a code. Click the download
-icon beside the code to save `ca.crt`, then
+browser, a script, and a standalone Driver do not compare a code. Move the pointer over
+the code in Synnax Core Manager, and click the download icon to save `ca.crt`. Then
 [install it](/reference/enterprise/certificates) on their computer.
 
 <Note.Note variant="info">
@@ -408,7 +510,9 @@ icon beside the code to save `ca.crt`, then
 On Windows, one firewall rule lets in each computer on private and domain networks. The
 other lets in only computers of the same subnet on public networks, because Windows
 calls a network with no internet access public. Both are only for the program of the
-Core, and go away when you turn the switch off or uninstall the Core.
+Core, and go away when you select **This computer only** or uninstall the Core. When
+Windows Firewall has no rule for the Core, Synnax Core Manager shows a warning. To add
+the rules, click **Add rule**.
 
 On the computer of the Core, programs connect to `localhost` without TLS, so a script
 there needs no certificate. This traffic does not leave the computer.
@@ -418,7 +522,8 @@ there needs no certificate. This traffic does not leave the computer.
 An update does not change who can connect. A Core that an earlier installer set up runs
 without TLS and accepts connections from every computer. To encrypt them:
 
-1. Open Synnax Core and turn on **Encrypt connections**. The Core restarts.
+1. Open Synnax Core Manager and click **Settings**. In **Security**, select **TLS**,
+   then click **Save and restart**.
 2. On each other computer, change the Core in the Console: set **Security** to **TLS**,
    and compare the code. In scripts and Drivers, turn on TLS and give them `ca.crt`.
 
@@ -429,25 +534,21 @@ and `node.key` of your own stay there as they are, but the Core does not serve t
 serve them, see
 [Use your own certificate](/reference/enterprise/tls#use-your-own-certificate).
 
-The Synnax Core window does not show the two switches for a Core with more than one
-listener. The commands `synnax service set encryption` and
-`synnax service set other-computers` do the same as the switches. They refuse a Core
-with more than one listener. When `config.yaml` names a certificate of your own in
-`node-cert` or `node-key`, they also refuse to turn on encryption or to let in only this
-computer. For these, edit `config.yaml`. See the
-[CLI reference](/reference/enterprise/cli-reference#service-set).
+When `config.yaml` names a certificate of your own in `node-cert` or `node-key`, Synnax
+Core Manager cannot turn on TLS, and cannot limit the Core to this computer or to one
+network. For these, edit `config.yaml`. See
+[Serve multiple listeners](/reference/enterprise/listeners).
 
 <Divider.Divider x />
 
 ## Update the Core with no terminal
 
-The Synnax Core tool looks for a new version of the Core once a day. When there is one,
-its icon shows an arrow. To look now, open the menu beside the version and select
-**Check for updates**. With no internet access, only **Check for updates** shows an
-error, and you can [update from a file](#update-from-a-file). Each change here needs an
-administrator.
+Synnax Core Manager looks for a new version of the Core once a day. When there is one,
+its icon shows an arrow. To look now, open the **More** menu and select **Check for
+updates**. With no internet access, only **Check for updates** shows an error, and you
+can [update from a file](#update-from-a-file). Each change here needs an administrator.
 
-1. Open Synnax Core and click **Update to** with the new version.
+1. Open Synnax Core Manager and click **Update** beside the new version.
 2. When a task or a client records, choose when to update:
 
    - **Update now** -> the recordings stop. The tool lists them, and names the tasks
@@ -462,17 +563,17 @@ fails, the old Core comes back by itself and the tool says why. The update also 
 the tool.
 
 When the new version failed on your data, the Core does not install it again until you
-allow it. Fix the cause first, then allow the version with the button below the error.
-After you dismiss the error, the button is beside the version.
+allow it. Fix the cause first, then click **Allow again** in Synnax Core Manager.
 
 ### Update from the Console
 
 An administrator can also update the Core from a Console on another computer. Allow it
 once, on the computer of the Core:
 
-1. Open Synnax Core and turn on **Encrypt connections**, if it is off.
-2. Turn on **Allow updates from the Console**. It is off on every new Core. The Core
-   does not restart.
+1. Open Synnax Core Manager and click **Settings**.
+2. Select **Updates from the Console**. It is off on every new Core.
+3. When **Security** is **None**, select **TLS**.
+4. Click **Save**, or **Save and restart** when you changed **Security**.
 
 Then, in the Console, open **Settings**, then **Core**, and click **Update the Core**.
 It asks when to update and shows each step, as the tool does. The page connects again by
@@ -482,9 +583,10 @@ count, so on the computer of the Core, use the tool.
 
 The Core installs only a version that is newer than its own and has the signature of
 Synnax. When the page cannot start the update, it says why. An update that waits still
-installs after you turn off **Allow updates from the Console**. To stop it, click
-**Cancel update** in Synnax Core. After a version fails and the old Core comes back, fix
-the cause and allow that version again in Synnax Core before you install it again.
+installs after you turn off **Updates from the Console**. To stop it, click **Cancel**
+beside it in Synnax Core Manager. After a version fails and the old Core comes back, fix
+the cause and allow that version again in Synnax Core Manager before you install it
+again.
 
 The computer of the Console needs internet access to find a new version, and the
 computer of the Core needs it to download that version. With no internet access,
@@ -493,22 +595,24 @@ computer of the Core needs it to download that version. With no internet access,
 ### Update from a file
 
 On a computer with internet access, download the Core for the operating system. Copy the
-file to the computer of the Core. In Synnax Core, open the menu beside the version and
+file to the computer of the Core. In Synnax Core Manager, open the **More** menu and
 select **Update from a file…**. The tool accepts only a file that has the code signature
 of Synnax.
 
 ### Go back
 
-After an update, select **Go back to** with the earlier version. The Core stops, puts
-back the metadata from before the update, and starts the earlier version. The changes to
-channels, users, and settings since the update are lost. When the earlier version cannot
-read the telemetry from after the update, the tool says so before you confirm. On
-Windows, version 0.62 and earlier have no tool, so going back to one of them removes it.
+After an update, open the **More** menu in Synnax Core Manager and select **Go back to**
+with the earlier version. The Core stops, puts back the metadata from before the update,
+and starts the earlier version. The changes to channels, users, and settings since the
+update are lost. When the earlier version cannot read the telemetry from after the
+update, the tool says so before you confirm. On Windows, version 0.62 and earlier have
+no tool, so going back to one of them removes it.
 
 Version 0.62 does not send its CA certificate, so a Console that compared a
-**Certificate code** cannot connect to it. Before you go back to version 0.62, turn off
-**Encrypt connections**. Then edit the Core in each Console on another computer, and set
-**Security** to **None**.
+**Certificate code** cannot connect to it. Before you go back to version 0.62, set
+**Security** to **None** in the settings of Synnax Core Manager. Then do the same for
+the Core in each Console on another computer. Version 0.62 also ignores a limit to one
+network, so computers on every network can connect to it.
 
 To do these steps in a terminal, see the
 [CLI reference](/reference/enterprise/cli-reference#update).
@@ -524,19 +628,24 @@ These commands apply to Windows and macOS:
   the Core cannot start, it prints the cause, such as the program that uses the port.
 - **Stop** -> only an administrator can run `synnax service stop`. The Core starts again
   when the computer starts.
-- **Restart** -> only an administrator can run `synnax service restart`. It stops the
-  Core, starts it, and waits until the Core is ready.
+- **Restart** -> every user can run `synnax service restart`. It stops the Core, starts
+  it, and waits until the Core is ready. The Core refuses during an update, and while an
+  administrator keeps it stopped. On Windows, only an administrator can restart a Core
+  that hangs while it starts or stops.
 - **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
   Core then stays stopped, also after a restart of the computer, until an administrator
-  runs `synnax service start`. `synnax update` refuses until then.
+  runs `synnax service start`, or changes a setting that restarts the Core.
+  `synnax update` refuses until then.
 - **Status** -> every user can run `synnax service status`. It shows why the Core
-  stopped, its addresses, and the tasks and clients that save data now. An administrator
-  also sees the settings and the last errors.
+  stopped, its last errors, its settings, its addresses, and the tasks and clients that
+  save data now.
+- **Log** -> every user can run `synnax service log`.
 
-The Core keeps this status in a folder that each user of the computer can read:
-`C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. It
-holds the names of tasks and clients, and the username of a first setup that is left,
-but no telemetry and no password.
+The Core keeps its status in a folder that each user of the computer can read:
+`C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. The
+folder also holds copies of the log, the crash log, and the config file, without the
+passwords, keys, and other secrets of the config file. The log can name channels, tasks,
+users, and computers. The folder holds no telemetry.
 
 <Divider.Divider x />
 
@@ -544,9 +653,9 @@ but no telemetry and no password.
 
 For a Core that runs as a service on Linux, Windows, or macOS, the Console has a
 **Core** page in **Settings**. It shows the state of the Core, its address, its version,
-the last backup, the free disk space, and the last 256 KB of the log. When the disk is
-full, it says that data is not being saved, and which folder is on that disk. Only a
-user with the Owner role sees the page.
+the last backup, and the last 256 KB of the log. When the disk is full, it says that
+data is not being saved, and which folder is on that disk. Only a user with the Owner
+role sees the page.
 
 On Linux, journald keeps the log, and the user of the service cannot read it. So the
 page shows only what the Core logged since its last start. For an older log, such as
@@ -577,10 +686,10 @@ ways:
 - **Console** -> open **Settings**, then **Core**, and click **Save support file**. On
   Linux with no `--log-file-path`, the log in this file begins at the last start of the
   Core, and is at most 1 MB. After a crash, use the terminal.
-- **Synnax Core tool** -> click **Save support file**. This also works when the Core
-  cannot start.
-- **Terminal** -> run `synnax service support-file` as an administrator, or with `sudo`
-  on Linux and macOS.
+- **Synnax Core Manager** -> open the **More** menu and select **Save support file**.
+  This also works when the Core cannot start.
+- **Terminal** -> run `synnax service support-file`, on Linux with `sudo`. On Windows
+  and macOS, every user can run it, and only an administrator gets the list of backups.
 
 The file holds no password, license key, or other secret from the config file, and not
 the password that a new Core made. It shows only the settings that the Core knows are
@@ -619,6 +728,6 @@ read the file before you give it to someone. Synnax sends it nowhere.
   these values, see the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Note.Note variant="warning">
-  Do not start a Core in production with `--debug`. It serves profiling routes to every
-  network with no login.
+  Do not start a Core in production with `--profiler-port`. It serves profiles with no
+  login to every program on the computer.
 </Note.Note>

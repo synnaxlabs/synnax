@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@ import {
   location,
   notation,
   type scale,
-  text,
   type TimeSpan,
   TimeStamp,
   xy,
@@ -25,12 +24,15 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
+import { command } from "@/vis/command/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 import { sparkline } from "@/vis/sparkline/aether";
 import { RecentWidth } from "@/vis/value/aether/recentWidth";
+import { unitsLook } from "@/vis/value/aether/sizes";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
@@ -43,21 +45,21 @@ const MIN_LEGIBLE_CONTRAST = 1.5;
 // The most space between the room of a text at the top or bottom and the edge there.
 const MAX_TEXT_INSET = 5;
 
-/** The least space between a number and the footer under it, in pixels. */
-export const FOOTER_GAP = 2;
+// The least space between a number and the footer under it, in pixels.
+const FOOTER_GAP = 2;
 
 const missingZ = z.enum(["samples", "numbers"]);
 
 export type Missing = z.infer<typeof missingZ>;
 
-const valueState = live.stateZ.extend({
+const valueState = live.stateZ.extend(command.waitStateZ(z.number()).shape).extend({
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
   // its color.
   stalenessColor: color.colorZ.optional(),
   box: box.box,
   telem: telem.numberSourceSpecZ,
-  level: text.levelZ.default("p"),
-  color: color.colorZ.optional(),
+  // look is how the number draws. With no color, it takes one that reads on the fill.
+  look: text.lookZ.default(text.UNLOADED),
   // fill is the color that the host draws behind the text. Absent, the text draws on
   // the theme's background.
   fill: color.colorZ.optional(),
@@ -83,8 +85,8 @@ const valueState = live.stateZ.extend({
   // placeholder shows in the quiet color of the fill while the value is empty. It draws
   // from the number atlas, so it holds only the characters that a number can.
   placeholder: z.string().default(""),
-  // group draws the number and its units as one group in the middle of the box, with
-  // the decimal point held still. It takes the place of minWidth and the x of location.
+  // group draws the number and its units as one, with the decimal point held still. It
+  // takes the place of minWidth.
   group: z
     .object({
       // width is the width of the host for the number and its units. A number too wide
@@ -93,14 +95,25 @@ const valueState = live.stateZ.extend({
       width: z.number().optional(),
       // range is where the number stays, when it is known.
       range: bounds.boundsZ<number>().optional(),
+      // units is the text after the number until a sample says its unit.
       units: z.string().default(""),
+      // optional draws the group only when unitsRequired is true.
+      optional: z.boolean().default(false),
     })
     .optional(),
-  // sparkline draws the recent samples of the value beside it or behind it. It takes no
-  // group.
+  // asked draws a check after the value while the device reports what it was asked for.
+  // It is absent while a person types another value.
+  asked: command.askedZ(z.number()).optional(),
+  // sparkline draws the recent samples of the value beside it or behind it.
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
+  // units is the text that belongs after the number, as the last sample says it. Absent
+  // before a sample arrives, and while an empty value has no placeholder.
+  units: z.string().optional(),
+  // unitsRequired is true when the number is not in the unit of its channel, so a host
+  // with little room still shows the units.
+  unitsRequired: z.boolean().default(false),
   // missing reports why the sparkline has no line after its read: the channel has no
   // samples, or it has only NaN.
   missing: missingZ.optional(),
@@ -114,15 +127,17 @@ type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
 interface Group {
   text: string;
   x: number;
+  /** The width that the number, its units, and the space around them take. */
+  room: number;
   /** The width of the host, which grows past the one it has to hold the group. */
   groupWidth: number;
   /** The part of the host left of the units. */
   width: number;
+  /** Where the number and its units end. */
+  end: number;
 }
 
 const PASSES = [render.UPPER_2D];
-
-const UNITS_WEIGHT = 400;
 
 // How many digits a group with no width and no range holds, decimals included.
 const DIGITS = 4;
@@ -148,6 +163,25 @@ export const widestOf = (
   const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
   return notation.stringifyNumber(whole, precision, n);
 };
+
+/**
+ * @returns a value with all its decimals, or an empty string for NaN. Other programs
+ * read it as a number, so an exponent has a plain E.
+ */
+export const textOf = (
+  value: number,
+  precision?: number,
+  n?: notation.Notation,
+): string =>
+  Number.isNaN(value)
+    ? ""
+    : notation
+        .stringifyNumber(
+          value,
+          precision ?? valueState.shape.precision.parse(undefined),
+          n ?? valueState.shape.notation.parse(undefined),
+        )
+        .replace("ᴇ", "E");
 
 /** What sets the room that {@link groupEdge} returns, in px. */
 export interface GroupEdgeOptions {
@@ -176,6 +210,44 @@ export const groupEdge = ({
   return Math.max(base * 2, Math.ceil(signWidth + base / 2), sign);
 };
 
+/** What sets the place that {@link middleOf} returns, in px. */
+export interface MiddleOptions {
+  y: location.XY["y"];
+  /** The height of the box, with the footer. */
+  height: number;
+  /** The height at the bottom of the box that the host draws in. */
+  footer: number;
+  /** The size of the font. */
+  fontHeight: number;
+  /** The height of a digit. */
+  digitHeight: number;
+  /** The base size of the theme. */
+  base: number;
+}
+
+/**
+ * @returns how far the middle of a number is from the top of its box. A host that shows
+ * a text beside numbers puts the middle of the text there, so all of them are level.
+ */
+export const middleOf = ({
+  y,
+  height,
+  footer,
+  fontHeight,
+  digitHeight,
+  base,
+}: MiddleOptions): number => {
+  // The room of the number above and below its digits. A box with less centers it.
+  const room = fontHeight + base * 2;
+  const inset = (within: number): number =>
+    Math.min(MAX_TEXT_INSET, (within - room) / 2) + room / 2;
+  const free = height - footer;
+  if (y === "bottom") return free - inset(free);
+  const level = y === "top" ? inset(height) : height / 2;
+  const lowest = free - (footer > 0 ? FOOTER_GAP : 0) - digitHeight / 2;
+  return Math.min(level, Math.max(lowest, digitHeight / 2));
+};
+
 // The whole part, the decimals with their point, and the exponent of a shown number.
 const NUMBER_PARTS = /^([^.ᴇ]*)([^ᴇ]*)(.*)$/;
 
@@ -196,10 +268,14 @@ interface Layout extends render.BoxedLayout {
   fontHeight: number;
   color: color.Color;
   clip: { region: box.Box; radius?: border.CrudeRadius } | null;
+  /** Where the check draws. Null while the value is not what was asked for. */
+  check: box.Box | null;
   sparkline: sparkline.Layout | null;
   /** The width that the value asks main for after this frame. */
   width: number;
   groupWidth?: number;
+  units?: string;
+  unitsRequired: boolean;
   /** Why the sparkline has no line. Undefined while it has one, or is absent. */
   missing?: Missing;
   /** The width at the right of the sparkline that its marks take. */
@@ -231,12 +307,18 @@ interface InternalState {
   // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
+  // The units that unitsWidth measures. Undefined before the first group.
+  units?: string;
   unitsWidth: number;
   // A text as wide as a group with no width holds.
   widest: string;
   // The room that recent numbers took on each side of their decimals.
   recentWhole: RecentWidth;
   recentExponent: RecentWidth;
+  // The last request, and the value that the device reported when it went out.
+  asked?: command.Asked<number>;
+  from?: number;
+  wait: command.LeafWait<number>;
   sparkline?: sparkline.Sparkline;
   // Lays the group out again when a held width expires, as data may have stopped.
   release?: ReturnType<typeof setTimeout>;
@@ -253,11 +335,18 @@ export class Value
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    i.wait ??= new command.LeafWait(this, () => {
+      const { data, mismatched } = i.live.source.value();
+      const value = Number.isNaN(data) ? null : data;
+      return { value, mismatched, precision: this.state.precision };
+    });
     i.live = new live.Live(ctx, i.live, this, {
       source: this.state.telem,
       // A set width can cut the decimals of a number, which then rounds from its value.
       look: (v) => (this.state.group?.width == null ? this.format(v) : v),
+      onChange: () => i.wait.update(),
       onRepeat: (v) => {
+        i.wait.update();
         // No number shows, so the room that the last one took expires.
         if (Number.isNaN(v)) return;
         const now = TimeStamp.now();
@@ -266,15 +355,15 @@ export class Value
       },
     });
     i.textColor = this.pickTextColor();
-    i.fontString = theme.fontString(i.live.theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
     const { group } = this.state;
-    i.unitsWidth = this.measureUnits(group?.units ?? "");
+    i.unitsWidth = this.measureUnits(i.units ?? "");
     i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
+    this.followAsked();
+    i.wait.update();
     if (this.state.sparkline == null) {
       i.sparkline?.cleanup();
       i.sparkline = undefined;
@@ -287,12 +376,40 @@ export class Value
   override afterDelete(): void {
     const { internal: i } = this;
     clearTimeout(i.release);
+    i.wait.stop();
     i.sparkline?.cleanup();
     i.live.cleanup();
   }
 
+  // followAsked keeps the value that the device reported when a request went out.
+  private followAsked(): void {
+    const { internal: i } = this;
+    const { asked } = this.state;
+    if (asked == null) return;
+    if (asked.value === i.asked?.value && asked.sends === i.asked.sends) return;
+    // The first request that the field knows of can be old, unless the field sent it.
+    const isNew = i.asked != null || asked.sends > 0;
+    const { data } = i.live.source.value();
+    i.from = isNew && !Number.isNaN(data) ? data : undefined;
+    i.asked = asked;
+  }
+
+  private agrees({ data, mismatched }: telem.Result<number>): boolean {
+    const { asked, stale, precision } = this.state;
+    const reported = mismatched === true ? null : data;
+    const { from } = this.internal;
+    return command.showsCheck(asked?.value, reported, stale, { from, precision });
+  }
+
   get box(): box.Box {
     return this.state.box;
+  }
+
+  /** The last value as {@link textOf} gives it, or null while it loads. */
+  get text(): string | null {
+    const { data: value, status } = this.internal.live.source.value();
+    if (Number.isNaN(value) && status.variant === "loading") return null;
+    return textOf(value, this.state.precision, this.state.notation);
   }
 
   private get missing(): Missing | undefined {
@@ -305,13 +422,17 @@ export class Value
   }
 
   private get fontHeight(): number {
-    const { theme } = this.internal.live;
-    return theme.typography[this.state.level].size * theme.sizes.base;
+    return this.state.look.size;
   }
 
   private get textColor(): color.Color {
     const { stale, stalenessColor } = this.state;
     return (stale ? stalenessColor : undefined) ?? this.internal.textColor;
+  }
+
+  // side is the space from a side of the box to a number there.
+  private get side(): number {
+    return this.state.side ?? 6 + this.fontHeight * 0.75;
   }
 
   private get placeholderColor(): color.Color {
@@ -321,7 +442,10 @@ export class Value
   private pickTextColor(): color.Color {
     const { theme: t } = this.internal.live;
     const { l0, l11 } = t.colors.gray;
-    const { fill = color.TRANSPARENT, color: c } = this.state;
+    const {
+      fill = color.TRANSPARENT,
+      look: { color: c },
+    } = this.state;
     if (c == null) return theme.textOn(t, l11, fill);
     const opacity = color.opacity(fill);
     const background = color.over(fill, l0, opacity);
@@ -342,9 +466,18 @@ export class Value
   private measureUnits(units: string): number {
     if (units.length === 0) return 0;
     const { renderCtx, theme: t } = this.internal.live;
-    const level = text.downLevel(this.state.level);
-    const font = theme.fontString(t, { level, weight: UNITS_WEIGHT });
+    const font = theme.fontString(t, unitsLook(this.state.look.size));
     return renderCtx.text.width(units, font) + t.sizes.base;
+  }
+
+  // changeUnits also drops the room of recent numbers, which were in the last units.
+  private changeUnits(units: string): void {
+    const { internal: i } = this;
+    if (units === i.units) return;
+    i.units = units;
+    i.unitsWidth = this.measureUnits(units);
+    i.recentWhole = new RecentWidth();
+    i.recentExponent = new RecentWidth();
   }
 
   private get groupEdge(): number {
@@ -390,7 +523,13 @@ export class Value
 
   private layoutGroup({ width }: GroupState, value: number, full: string): Group {
     const { unitsWidth } = this.internal;
+    const { side } = this;
+    const { x } = this.state.location;
     const edge = this.groupEdge;
+    // The sign of a number at the left sits in that space, so its other end needs less.
+    let edges = 2 * edge;
+    if (x === "left") edges = side + this.internal.live.theme.sizes.base;
+    else if (x === "right") edges = edge + side;
     const total = width ?? this.defaultGroupWidth;
     const now = TimeStamp.now();
     let text = full;
@@ -399,21 +538,33 @@ export class Value
       ? { lead: 0, width: this.textWidth(text) }
       : this.slot(unsigned(text), now);
     if (width != null && !empty) {
-      const room = total - 2 * edge - unitsWidth;
-      for (let p = this.state.precision - 1; p >= 0 && slot.width > room; p--) {
+      // The number keeps the room of a check, so one that shows moves nothing.
+      const check =
+        this.internal.asked == null ? 0 : command.CHECK_GAP + this.fontHeight;
+      const most = total - edges - unitsWidth - check;
+      for (let p = this.state.precision - 1; p >= 0 && slot.width > most; p--) {
         text = this.format(value, p);
         slot = this.slot(unsigned(text), now);
       }
     }
-    const side = Math.max(edge, (total - slot.width - unitsWidth) / 2);
-    const left = side + slot.width;
-    const groupWidth = Math.max(total, Math.ceil(left + unitsWidth + side));
+    const content = slot.width + unitsWidth;
+    const room = Math.ceil(content + edges);
+    const groupWidth = Math.max(total, room);
+    let start = Math.max(edge, (total - content) / 2);
+    if (x === "left") start = side;
+    else if (x === "right") start = groupWidth - content - side;
     return {
       text,
-      x: side + slot.lead,
+      x: start + slot.lead,
+      room,
       groupWidth,
-      width: unitsWidth > 0 ? Math.ceil(left) : groupWidth,
+      width: unitsWidth > 0 ? Math.ceil(start + slot.width) : groupWidth,
+      end: start + content,
     };
+  }
+
+  start(): void {
+    this.internal.live.start();
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
@@ -423,49 +574,54 @@ export class Value
     const { location, box: b, group: groupState, footer } = this.state;
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
-    const value = source.value().data;
+    const result = source.value();
+    const { data: value, unit: units, converted, mismatched } = result;
+    const unitsRequired = converted === true || mismatched === true;
+    const grouped = groupState != null && (!groupState.optional || unitsRequired);
+    if (grouped) this.changeUnits(units ?? groupState.units);
     const empty = Number.isNaN(value);
     let text = empty ? this.state.placeholder : this.format(value);
-    const group = groupState == null ? null : this.layoutGroup(groupState, value, text);
+    const group = grouped ? this.layoutGroup(groupState, value, text) : null;
     if (group != null) ({ text } = group);
     const negative = !empty && text[0] === "-";
     if (negative) text = unsigned(text);
-    const fontHeight = this.fontHeight;
+    const { fontHeight } = this;
+    const { base } = theme.sizes;
     const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
     const width =
       group?.width ??
       nextWidth(
         this.state.width,
-        dims.width + theme.sizes.base * 2 + fontHeight,
+        dims.width + base * 2 + fontHeight,
         this.state.minWidth,
         fontHeight,
       );
     const offset = { ...xy.ZERO };
-    const { side = 6 + fontHeight * 0.75 } = this.state;
+    const { side } = this;
     if (group != null) offset.x = group.x;
     else if (location.x === "left") offset.x = side;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
     else offset.x = box.width(b) - dims.width - side;
-    const height = box.height(b) - footer;
-    // The room of the text above and below its digits. A box with less centers it.
-    const room = fontHeight + theme.sizes.base * 2;
-    const inset = (within: number): number =>
-      Math.min(MAX_TEXT_INSET, (within - room) / 2) + room / 2;
-    if (location.y === "bottom") offset.y = height - inset(height);
-    else {
-      const full = box.height(b);
-      const level = location.y === "top" ? inset(full) : full / 2;
-      const lowest = height - (footer > 0 ? FOOTER_GAP : 0) - dims.height / 2;
-      offset.y = Math.min(level, Math.max(lowest, dims.height / 2));
-    }
-    offset.y += dims.height / 2;
+    const middle = middleOf({
+      y: location.y,
+      height: box.height(b),
+      footer,
+      fontHeight,
+      digitHeight: dims.height,
+      base,
+    });
+    offset.y = middle + dims.height / 2;
     const position = xy.translate(topLeft, offset);
+    const end = { x: group?.end ?? offset.x + dims.width, y: middle };
+    const check = this.agrees(result)
+      ? command.checkBox(xy.translate(topLeft, end), fontHeight)
+      : null;
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
       : null;
     const plot = this.internal.sparkline?.layout({
-      box: box.construct(topLeft, box.width(b), height),
-      number: { width, height: room },
+      box: box.construct(topLeft, box.width(b), box.height(b) - footer),
+      number: { width: group?.room ?? width, height: fontHeight + base * 2 },
       location,
       precision: this.state.precision,
       notation: this.state.notation,
@@ -473,7 +629,9 @@ export class Value
     });
     return {
       box: viewportScale.box(
-        plot != null ? b : this.drawnBox(text, negative, position, fontHeight, clip),
+        plot != null
+          ? b
+          : this.drawnBox({ text, negative, position, fontHeight, clip, check }),
       ),
       transform: viewportScale,
       text,
@@ -482,9 +640,12 @@ export class Value
       fontHeight,
       color: empty ? this.placeholderColor : this.textColor,
       clip,
+      check,
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
+      units: text.length === 0 ? undefined : units,
+      unitsRequired,
       missing: this.missing,
       gutter: plot?.gutter ?? 0,
     };
@@ -492,13 +653,17 @@ export class Value
 
   // drawnBox returns a box that holds every pixel that draw paints, in the units of the
   // value's box.
-  private drawnBox(
-    text: string,
-    negative: boolean,
-    position: xy.XY,
-    fontHeight: number,
-    clip: Layout["clip"],
-  ): box.Box {
+  private drawnBox({
+    text,
+    negative,
+    position,
+    fontHeight,
+    clip,
+    check,
+  }: Pick<
+    Layout,
+    "text" | "negative" | "position" | "fontHeight" | "clip" | "check"
+  >): box.Box {
     const { live, fontString } = this.internal;
     const textBox = (value: string, at: xy.XY): box.Box =>
       live.renderCtx.text.box(value, fontString, at, FILL_TEXT_OPTIONS);
@@ -507,6 +672,7 @@ export class Value
       parts.push(
         textBox("-", xy.translateX(position, -fontHeight * NEGATIVE_SIGN_OFFSET)),
       );
+    if (check != null) parts.push(check);
     const drawn = box.bound(parts);
     return clip == null ? drawn : box.intersection(drawn, clip.region);
   }
@@ -530,12 +696,7 @@ export class Value
     canvas.globalAlpha = live.fade.opacity;
     if (clip != null) canvas.scissor(clip.region, xy.ZERO, clip.radius);
     if (layout.sparkline != null)
-      this.internal.sparkline?.draw(
-        canvas,
-        layout.sparkline,
-        live.fade.opacity,
-        this.state.stale,
-      );
+      this.internal.sparkline?.draw(canvas, layout.sparkline);
     canvas.font = fontString;
     canvas.textAlign = "left";
     canvas.textBaseline = "alphabetic";
@@ -549,20 +710,36 @@ export class Value
         FILL_TEXT_OPTIONS,
       );
     canvas.fillText(layout.text, ...xy.couple(position), FILL_TEXT_OPTIONS);
+    if (layout.check != null)
+      command.drawCheck(
+        canvas,
+        layout.check,
+        fade.ink(command.checkColor(live.theme, this.state.fill), this.state.faded),
+      );
   }
 
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
     this.internal.live.continueFade();
-    const { width, groupWidth, missing, gutter } = layout;
+    const { width, groupWidth, units, unitsRequired, missing, gutter } = layout;
     const { state } = this;
     if (
       width === state.width &&
       groupWidth === state.groupWidth &&
+      units === state.units &&
+      unitsRequired === state.unitsRequired &&
       missing === state.missing &&
       gutter === state.gutter
     )
       return;
-    this.setState((p) => ({ ...p, width, groupWidth, missing, gutter }));
+    this.setState((p) => ({
+      ...p,
+      width,
+      groupWidth,
+      units,
+      unitsRequired,
+      missing,
+      gutter,
+    }));
   }
 }

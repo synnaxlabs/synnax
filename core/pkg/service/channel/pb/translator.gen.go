@@ -19,12 +19,63 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
 )
+
+// UnitUseToPB converts UnitUse to UnitUse.
+func UnitUseToPB(r channel.UnitUse) (*UnitUse, error) {
+	pb := &UnitUse{
+		Channel: uint32(r.Channel),
+		Unit:    uint32(r.Unit),
+	}
+	return pb, nil
+}
+
+// UnitUseFromPB converts UnitUse to UnitUse.
+func UnitUseFromPB(pb *UnitUse) (channel.UnitUse, error) {
+	var r channel.UnitUse
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Unit, err = xpb.Narrow[channel.UnitKey](pb.Unit)
+	if err != nil {
+		return channel.UnitUse{}, err
+	}
+	r.Channel = channel.Key(pb.Channel)
+	return r, nil
+}
+
+// UnitUsesToPB converts a slice of UnitUse to UnitUse.
+func UnitUsesToPB(rs []channel.UnitUse) ([]*UnitUse, error) {
+	result := make([]*UnitUse, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = UnitUseToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// UnitUsesFromPB converts a slice of UnitUse to UnitUse.
+func UnitUsesFromPB(pbs []*UnitUse) ([]channel.UnitUse, error) {
+	result := make([]channel.UnitUse, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = UnitUseFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
 
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
@@ -34,6 +85,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Description: r.Description,
+		Unit:        uint32(r.Unit),
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -42,6 +94,12 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Project != nil {
 		v := r.Project.String()
 		pb.Project = &v
+	}
+	if r.Units != nil {
+		pb.Units = make(map[uint32]string, len(r.Units))
+		for k, v := range r.Units {
+			pb.Units[uint32(k)] = v
+		}
 	}
 	return pb, nil
 }
@@ -56,6 +114,11 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
+	var err error
+	r.Unit, err = xpb.Narrow[channel.UnitKey](pb.Unit)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.RawKey = channel.Key(pb.Key)
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
@@ -74,6 +137,16 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Project = &v
+	}
+	if pb.Units != nil {
+		r.Units = make(map[channel.UnitKey]string, len(pb.Units))
+		for k, v := range pb.Units {
+			key, err := xpb.Narrow[channel.UnitKey](k)
+			if err != nil {
+				return channel.Channel{}, err
+			}
+			r.Units[key] = v
+		}
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -98,58 +171,6 @@ func ChannelsFromPB(pbs []*Channel) ([]channel.Channel, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = ChannelFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairToPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairToPB(r channel.CommandStatePair) (*CommandStatePair, error) {
-	pb := &CommandStatePair{
-		Command: uint32(r.Command),
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// CommandStatePairFromPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairFromPB(pb *CommandStatePair) (channel.CommandStatePair, error) {
-	var r channel.CommandStatePair
-	if pb == nil {
-		return r, nil
-	}
-	r.Command = channel.Key(pb.Command)
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// CommandStatePairsToPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsToPB(rs []channel.CommandStatePair) ([]*CommandStatePair, error) {
-	result := make([]*CommandStatePair, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = CommandStatePairToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairsFromPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsFromPB(pbs []*CommandStatePair) ([]channel.CommandStatePair, error) {
-	result := make([]channel.CommandStatePair, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = CommandStatePairFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -482,6 +503,16 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Projects != nil {
 		pb.Projects = &ProjectKeyList{Values: lo.Map(r.Projects, func(u project.Key, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Devices != nil {
+		vals, err := resourcepb.IDSToPB(r.Devices)
+		if err != nil {
+			return nil, err
+		}
+		pb.Devices = &ResourceIdList{Values: vals}
+	}
+	if r.Global != nil {
+		pb.Global = r.Global
+	}
 	return pb, nil
 }
 
@@ -620,6 +651,16 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 			return channel.Where{}, err
 		}
 		r.Projects = xpb.ListValues(vals)
+	}
+	if pb.Devices != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Devices.Values)
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Devices = xpb.ListValues(vals)
+	}
+	if pb.Global != nil {
+		r.Global = pb.Global
 	}
 	return r, nil
 }

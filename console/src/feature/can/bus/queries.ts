@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,8 +9,10 @@
 
 import { actions, can, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "CAN bus";
 
@@ -18,55 +20,14 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = can.bus.RetrieveSingleParams;
 
-/** The CAN bus with the key, with its status, from the typed bus table. */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  can.bus.Bus
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.can.buses.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.can.buses.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.can.buses.watch(query).getCached(),
-});
-
-/** The CAN buses that match the query, from the typed bus table. */
-export const { use: useMultiple } = Flux.createRetrieve<
-  can.bus.RetrieveRequest,
-  can.bus.Bus[]
->({
-  name: "CAN buses",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.can.buses.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.can.buses.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) => client.can.buses.watch(query).getCached()?.records,
-});
-
-export type DeleteParams = can.bus.Key | can.bus.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.can.buses.delete(data);
-    return data;
-  },
-});
-
-export const { useUpdate: useRename } = Flux.createUpdate<
-  record.KeyedNamed<can.bus.Key>
->({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.can.buses.dispatch(key, can.bus.set({ path: ["name"], value: name }));
-    return data;
-  },
-});
+/** The CAN buses, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<can.bus.Bus, can.bus.RetrieveRequest, can.bus.Action>({
+    name: RESOURCE_NAME,
+    pluralName: "CAN buses",
+    table: (client) => client.can.buses,
+    set: can.bus.set,
+  });
 
 const IDENTITY_FIELDS = [
   "rack",
@@ -120,7 +81,7 @@ export const INITIAL_VALUES: FormValues = {
   rack: 0,
   name: "",
   adapter: EMPTY_ADAPTERS.socketcan,
-  bitrate: 500000,
+  bitrate: can.bus.busZ.shape.bitrate.parse(undefined),
   listenOnly: false,
 };
 

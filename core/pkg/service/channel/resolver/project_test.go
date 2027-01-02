@@ -107,9 +107,7 @@ var _ = Describe("Readers in projects", Ordered, func() {
 			Virtual:  true,
 			Project:  stand3,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &top)
-		})).To(Succeed())
+		Create(ctx, db, svc, &top)
 		Expect(resolver.New(svc, db, stand3).Resolve(ctx, top.Name)).To(id(top))
 		for _, reader := range []*project.Key{nil, stand4} {
 			Expect(resolver.New(svc, db, reader).Resolve(ctx, top.Name)).Error().

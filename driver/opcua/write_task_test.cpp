@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <set>
 #include <string>
 #include <thread>
@@ -28,6 +29,16 @@
 #include "driver/secret/testutil/testutil.h"
 
 namespace driver::opcua {
+namespace {
+/// @brief returns a frame of one command of value on ch.
+x::telem::Frame
+uint32_command(const synnax::channel::Channel &ch, const std::uint32_t value) {
+    x::telem::Frame fr(1);
+    fr.emplace(ch.key, x::telem::Series(value, x::telem::UINT32_T));
+    return fr;
+}
+}
+
 class TestWriteTask : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
@@ -443,8 +454,8 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     auto wt = create_task();
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -455,8 +466,8 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     );
 
     wt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -675,7 +686,7 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        bad_cmd.name +
+        "Channel " + bad_cmd.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
     );
@@ -745,7 +756,7 @@ TEST_F(TestWriteTask, testRejectedNodeDelaysNoCommand) {
     EXPECT_EQ(warning->message, "Failed to write commands");
     EXPECT_EQ(
         warning->description,
-        this->float_cmd_channel.name +
+        "Channel " + this->float_cmd_channel.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
     );
@@ -759,11 +770,7 @@ TEST_F(TestWriteTask, testWritesNamespaceURINode) {
         "nsu=urn:open62541.server.application;s=TestUInt32"
     );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(2468), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 2468);
     ASSERT_NIL(sink->write(fr));
     auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.nsu] "));
     const auto result = ASSERT_NIL_P(
@@ -780,15 +787,12 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
         "nsu=urn:missing;s=TestUInt32"
     );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1357), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 1357);
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        this->uint32_cmd_channel.name + ": the server has no namespace urn:missing."
+        "Channel " + this->uint32_cmd_channel.name +
+            ": the server has no namespace urn:missing."
     );
     ASSERT_NIL(sink->stop());
 }
@@ -819,7 +823,7 @@ TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        cmd.name + ": -1 is out of range for a UInt32 node."
+        "Channel " + cmd.name + ": -1 is out of range for a UInt32 node."
     );
     ASSERT_NIL(sink->stop());
 }
@@ -889,11 +893,7 @@ TEST_F(TestWriteTask, testStartsWhileServerOff) {
     server->stop();
     const auto sink = this->create_sink(std::move(*cfg));
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(777), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 777);
     ASSERT_OCCURRED_AS(sink->write(fr), errors::UNREACHABLE);
     ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(sink->write(fr));
@@ -921,11 +921,7 @@ TEST_F(TestWriteTask, testSlowConnectSendsNothing) {
     );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     server->stop();
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(778), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 778);
     ASSERT_OCCURRED_AS(sink->write(fr), errors::NOT_OPENED);
     ASSERT_TRUE(server->start_and_wait());
     auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.slow] "));
@@ -956,11 +952,7 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     this->create_secured_server(secured->endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     ASSERT_NIL(sink->write(fr));
     const auto next = ASSERT_NIL_P(store->regenerate());
     secured->stop();
@@ -986,11 +978,7 @@ TEST_F(TestWriteTask, testWriteWaitsForServerCertificatePin) {
     );
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     const auto err = sink->write(fr);
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNPINNED);
     ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
@@ -1032,11 +1020,7 @@ TEST_F(TestWriteTask, testWriteLogsInWithPasswordSecret) {
     );
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     ASSERT_NIL(sink->write(fr));
     ASSERT_NIL(sink->stop());
 }
@@ -1054,11 +1038,7 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
     this->create_secured_server(secured.endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=99;I=99999");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     ASSERT_NIL_P(store->regenerate());
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
@@ -1134,7 +1114,8 @@ TEST_F(TestWriteTask, testRequiresDevice) {
     EXPECT_TRUE(empty.field_has_err("device"));
 }
 
-/// @brief it should reject two channels that take commands from one channel.
+/// @brief it should reject two nodes that take commands from one channel, and name a
+/// node by its browse name and id, or by its id when it has no name.
 TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     x::json::json task_cfg{
         {"device", this->opc_server.key.to_string()},
@@ -1142,6 +1123,7 @@ TEST_F(TestWriteTask, testDuplicateCommandChannel) {
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
                {"node_id", "NS=1;S=TestBoolean"},
+               {"node_name", "Pump"},
                {"cmd_channel", this->bool_cmd_channel.key},
                {"disabled", false}},
               {{"key", "NS=2;I=2"},
@@ -1153,6 +1135,37 @@ TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     auto p = x::json::Parser(task_cfg);
     const auto parsed = std::make_unique<WriteTaskConfig>(ctx->client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1.cmd_channel");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "Pump (NS=1;S=TestBoolean) and NS=1;S=TestUInt16 both use channel " +
+            this->bool_cmd_channel.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
+}
+
+/// @brief it should accept the command channel of another output that is disabled.
+TEST_F(TestWriteTask, testAcceptsADisabledEntryOnASharedChannel) {
+    x::json::json task_cfg{
+        {"device", this->opc_server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestBoolean"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", false}},
+              {{"key", "NS=2;I=2"},
+               {"node_id", "NS=1;S=TestUInt16"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", true}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    const auto parsed = std::make_unique<WriteTaskConfig>(ctx->client, p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(parsed->channels.size(), 1);
 }
 
 }

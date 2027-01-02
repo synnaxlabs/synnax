@@ -162,14 +162,11 @@ type routineOptions struct {
 	useBreaker bool
 	// breakerCfg is used to direct control flow in the case where the routine panics.
 	breakerCfg breaker.Config
-	// callerSkip is the number of stack frames to skip when logging.
-	callerSkip int
 }
 
 type routine struct {
 	span  alamos.Span
 	ctx   *core
-	L     *alamos.Logger
 	state struct {
 		// err is the error that cause the routine to exit.
 		err   error
@@ -343,9 +340,7 @@ func (r *routine) zapFields() []zap.Field {
 	}
 	deferralKeys := make([]string, len(r.deferrals))
 	for i, def := range r.deferrals {
-		if def.key != "" {
-			deferralKeys[i] = def.key
-		}
+		deferralKeys[i] = def.key
 	}
 	if len(deferralKeys) > 0 {
 		opts = append(opts, zap.Strings("deferrals", deferralKeys))
@@ -355,7 +350,7 @@ func (r *routine) zapFields() []zap.Field {
 
 func (r *routine) path() string {
 	insP := r.ctx.Meta.Path
-	if len(insP) > 0 {
+	if insP != "" {
 		return insP + "." + r.key
 	}
 	return r.key
@@ -400,22 +395,13 @@ func (r *routine) goRun(f func(context.Context) error) {
 				(recovered || withoutContextErrors(err) == nil) {
 				err = r.ctx.Err()
 			}
-			err = r.runPostlude(err)
-			return err
+			return r.runPostlude(err)
 		})
 	})
 }
 
 func newRoutine(c *core, opts []RoutineOption) *routine {
-	r := &routine{
-		ctx:            c,
-		L:              c.L,
-		routineOptions: newRoutineOptions(opts),
-	}
-	if r.callerSkip > 0 {
-		r.L = c.L.WithOptions(zap.AddCallerSkip(r.callerSkip))
-	}
-	return r
+	return &routine{ctx: c, routineOptions: newRoutineOptions(opts)}
 }
 
 func newRoutineOptions(opts []RoutineOption) routineOptions {

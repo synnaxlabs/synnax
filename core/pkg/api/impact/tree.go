@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,8 @@ package impact
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"slices"
 
 	"github.com/samber/lo"
@@ -33,6 +35,24 @@ func (r TreeExportRequest) Named() []resource.ID {
 		ids[i] = project.ResourceID(key)
 	}
 	return ids
+}
+
+// TreeSchema returns the JSON Schema of the files that ExportTree writes and of the
+// files of devices, as session.Schema makes it. It holds no record, so each user can
+// read it.
+func (s *Service) TreeSchema(
+	context.Context,
+	struct{},
+) (TreeSchemaResponse, error) {
+	schema, err := session.Schema(s.cfg.ImEx)
+	if err != nil {
+		return TreeSchemaResponse{}, err
+	}
+	encoded, err := json.Marshal(schema, jsontext.WithIndent("  "))
+	if err != nil {
+		return TreeSchemaResponse{}, err
+	}
+	return TreeSchemaResponse{Text: string(encoded) + "\n"}, nil
 }
 
 // ExportTree returns the files of the units of req, as session.Applier.Export writes

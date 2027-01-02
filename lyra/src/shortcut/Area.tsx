@@ -36,8 +36,6 @@ export interface Node {
   focus: RefObject<Element | null> | null;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
-  /** The name of the area, such as the type of a tab. */
-  name: RefObject<string | undefined>;
 }
 
 /**
@@ -55,6 +53,8 @@ export type Provide = (
 export interface AreaContextValue {
   node: Node;
   provide: Provide;
+  /** Registers an overlay while it shows, returning the unregister. */
+  show: (overlay: Node) => destructor.Destructor;
   /** @returns a number higher than any it returned before. */
   next: () => number;
 }
@@ -69,9 +69,9 @@ const INERT: AreaContextValue = {
     overlay: false,
     focus: null,
     mounted: { current: 0 },
-    name: { current: undefined },
   },
   provide: () => () => {},
+  show: () => () => {},
   next: () => 0,
 };
 
@@ -119,7 +119,9 @@ export interface AreaProps extends PropsWithChildren {
   keysActive?: Condition;
   /**
    * Whether the area shows over the page, as a dialog or a menu does. The overlay
-   * opened last shows on top, so it wins a key whatever its depth. Defaults to false.
+   * opened last shows on top, so it wins a key whatever its depth. A key with no
+   * modifier but Shift, such as "R", runs only the commands inside it. Defaults to
+   * false.
    */
   overlay?: boolean;
   /**
@@ -128,11 +130,6 @@ export interface AreaProps extends PropsWithChildren {
    * inside the area shows.
    */
   focus?: RefObject<Element | null>;
-  /**
-   * The name of the area, such as "Schematic". A list of keys, such as a shortcut
-   * sheet, groups the commands of the area under it.
-   */
-  name?: string;
 }
 
 /**
@@ -147,13 +144,11 @@ export const Area = ({
   keysActive = true,
   overlay = false,
   focus,
-  name,
   children,
 }: AreaProps): ReactElement => {
   const parent = useAreaContext();
   const activeRef = useSyncedRef(active);
   const keysActiveRef = useSyncedRef(keysActive);
-  const nameRef = useSyncedRef(name);
   const mounted = useRef(0);
   const [value] = useState<AreaContextValue>(() => ({
     node: {
@@ -164,13 +159,14 @@ export const Area = ({
       overlay,
       focus: focus ?? null,
       mounted,
-      name: nameRef,
     },
     provide: parent.provide,
+    show: parent.show,
     next: parent.next,
   }));
   useEffect(() => {
     mounted.current = parent.next();
+    return overlay ? parent.show(value.node) : undefined;
   }, [parent]);
   return <AreaContext value={value}>{children}</AreaContext>;
 };

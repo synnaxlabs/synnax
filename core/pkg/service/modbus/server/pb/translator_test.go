@@ -47,47 +47,6 @@ var _ = Describe("Translator", func() {
 				WriteFunction:     server.WriteFunctionSingle,
 				Delay:             telem.Millisecond,
 			},
-			Reads: []server.Read{
-				{
-					Key: "2",
-					Location: server.Location{Variant: server.HoldingRegisterLocation{
-						BaseLocation: server.BaseLocation{Address: 40},
-						Value: server.Value{Variant: server.WholeValue{
-							Number: server.Number{
-								DataType: telem.NumericDataTypeFloat32,
-							},
-						}},
-					}},
-					Channel: 2,
-				},
-				{
-					Key: "3",
-					Location: server.Location{Variant: server.InputRegisterLocation{
-						Value: server.Value{
-							Variant: server.StringValue{Length: 8},
-						},
-					}},
-					Channel: 3,
-				},
-				{
-					Key: "4",
-					Location: server.Location{Variant: server.DiscreteInputLocation{
-						BaseLocation: server.BaseLocation{Address: 7},
-					}},
-					Channel: 4,
-				},
-			},
-			Writes: []server.Write{{
-				Key: "5",
-				Location: server.WriteLocation{
-					Variant: server.HoldingRegisterWriteLocation{
-						Value: server.WriteValue{Variant: server.BitWriteValue{
-							RegisterBit: server.RegisterBit{Bit: 5},
-						}},
-					},
-				},
-				Channel: 5,
-			}},
 		}
 		encoded := MustSucceed(pb.ServerToPB(s))
 		Expect(pb.ServerFromPB(encoded)).To(Equal(s))

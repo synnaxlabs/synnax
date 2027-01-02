@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import { binary, zip } from "@synnaxlabs/x";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { sizeChecked, ValidationError } from "@/errors";
 import { imex } from "@/imex";
@@ -76,7 +76,7 @@ export interface ExportOptions {
 
 /** The inputs of a {@link Client}. */
 export interface ClientConfig {
-  /** unary finds the project of a unit. */
+  /** unary finds the project of a unit, and retrieves the schemas. */
   unary: UnaryClient;
   /** file moves the files of a tree with no time limit, and makes one attempt. */
   file: FileTransport;
@@ -118,6 +118,21 @@ export class Client {
     );
     const body = await new Response(stream).arrayBuffer();
     return binary.JSON_CODEC.decode(body, imex.exportedFilesZ);
+  }
+
+  /**
+   * Returns the text of one JSON Schema for every JSON file of a tree, in the form
+   * that {@link export} writes with this version of the Core. An editor can use it to
+   * check a file as a person types.
+   */
+  async schema(): Promise<string> {
+    const { text } = await this.cfg.unary.send(
+      "/impact/tree/schema",
+      undefined,
+      z.void(),
+      impact.treeSchemaResponseZ,
+    );
+    return text;
   }
 
   /**

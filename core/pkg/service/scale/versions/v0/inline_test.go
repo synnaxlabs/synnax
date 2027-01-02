@@ -16,8 +16,8 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
-	"github.com/synnaxlabs/x/spatial"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
 var _ = Describe("InlineList", func() {
@@ -48,8 +48,8 @@ var _ = Describe("InlineList", func() {
 				PreScaledMin: 0.5, PreScaledMax: 4.5, ScaledMin: 0, ScaledMax: 500,
 			},
 			curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-				Scaled:    spatial.Endpoints{Lower: 0, Upper: 500},
+				Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+				Scaled: spatial.Endpoints{Lower: 0, Upper: 500},
 			},
 		),
 		Entry("a map whose readings fall, with both pairs turned around",
@@ -57,8 +57,8 @@ var _ = Describe("InlineList", func() {
 				PreScaledMin: 4.5, PreScaledMax: 0.5, ScaledMin: 0, ScaledMax: 500,
 			},
 			curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-				Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+				Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+				Scaled: spatial.Endpoints{Lower: 500, Upper: 0},
 			},
 		),
 		Entry("a polynomial",
@@ -70,9 +70,9 @@ var _ = Describe("InlineList", func() {
 				PreScaledVals: []float64{0, 1, 2}, ScaledVals: []float64{0, 10, 40},
 			},
 			curve.TableCurve{Breakpoints: []curve.Breakpoint{
-				{PreScaled: 0, Scaled: 0},
-				{PreScaled: 1, Scaled: 10},
-				{PreScaled: 2, Scaled: 40},
+				{Raw: 0, Scaled: 0},
+				{Raw: 1, Scaled: 10},
+				{Raw: 2, Scaled: 40},
 			}},
 		),
 		Entry("a table out of order, sorted by reading",
@@ -80,9 +80,9 @@ var _ = Describe("InlineList", func() {
 				PreScaledVals: []float64{2, 0, 1}, ScaledVals: []float64{40, 0, 10},
 			},
 			curve.TableCurve{Breakpoints: []curve.Breakpoint{
-				{PreScaled: 0, Scaled: 0},
-				{PreScaled: 1, Scaled: 10},
-				{PreScaled: 2, Scaled: 40},
+				{Raw: 0, Scaled: 0},
+				{Raw: 1, Scaled: 10},
+				{Raw: 2, Scaled: 40},
 			}},
 		),
 	)

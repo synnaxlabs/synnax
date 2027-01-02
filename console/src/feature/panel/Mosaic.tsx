@@ -9,7 +9,7 @@
 
 import "@/feature/panel/Mosaic.css";
 
-import { NotFoundError, panel, resource } from "@synnaxlabs/client";
+import { NotFoundError, panel, resource, TooLargeError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -21,7 +21,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { errors, strings } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { useDispatch } from "react-redux";
 
@@ -40,7 +40,9 @@ const corpseName = (error: Error): string | undefined =>
 const TabNameContent = ({ name }: Flux.Tombstone): ReactElement => (
   <>
     <Icon.Warning />
-    <Text.Text status="warning">{name ?? "Not found"}</Text.Text>
+    <Text.Text status="warning" overflow="fade">
+      {name ?? "Not found"}
+    </Text.Text>
   </>
 );
 
@@ -89,6 +91,8 @@ const Tombstone = ({
   </Flex.Box>
 );
 
+const TOO_LARGE = "The resource is larger than the Core takes.";
+
 // Renders the deleted state of a resource tab: the corpse's name plus Close and,
 // for restorable document types, Restore. Every delete lands here, local or
 // remote; the tab is never closed out from under the user.
@@ -98,15 +102,19 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
   const { restore, Icon: TabIcon } = PlatformPanel.useTab();
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
+  const addStatus = Status.useAdder();
   const name = corpse ?? "This resource";
   const handleRestore = (): void => {
-    handleError(
-      async () => {
-        if (client == null || restore == null) return;
+    const heading = { message: "Failed to restore resource", name: corpse ?? "" };
+    handleError(async () => {
+      if (client == null || restore == null) return;
+      try {
         await restore({ client, resource });
-      },
-      { message: "Failed to restore resource", name: corpse ?? "" },
-    );
+      } catch (e) {
+        if (!TooLargeError.matches(e)) throw errors.fromUnknown(e);
+        addStatus({ ...heading, variant: "error", description: TOO_LARGE });
+      }
+    }, heading);
   };
   const restorable = client != null && restore != null;
   return (
@@ -211,9 +219,8 @@ const LiveContent = (): ReactElement => {
 // Escape that clears a selection before it ends the overlay.
 const Content = (): ReactElement => {
   const focused = Session.Panel.useSelectIsTabFocused();
-  const { title } = PlatformPanel.useTab();
   return (
-    <Shortcut.Area active={focused} name={title}>
+    <Shortcut.Area active={focused}>
       {focused && <TabCommands />}
       <Shortcut.Area active>
         <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
@@ -257,13 +264,30 @@ const EmptyTabContent = ({
   );
 };
 
+type MarkedTabQuery = Panel.RetrieveQuery & { resource: resource.ID | null };
+
+// Selects the tab key alone, so a change elsewhere in the panel does not render the
+// mosaic again.
+const useMarkedTab = Panel.Scope.bindHook(
+  Panel.createSelector<panel.TabKey | undefined, MarkedTabQuery>(
+    ({ root }, { resource: id }) =>
+      id == null ? undefined : panel.findTabByResource(root, id)?.key,
+  ),
+);
+
 const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const selected = Session.Panel.useSelectSelectedTabs();
+  const markedResource = Session.Panel.useSelectMarked() ?? null;
+  const marked = useMarkedTab({ resource: markedResource });
   const handleSelect = Session.Panel.useSelectTab();
   const focusedTab = Session.Panel.useSelectFocusedTab();
   const isOverlaid = Session.Panel.useSelectIsTabOverlaid(undefined, focusedTab);
   const dispatch = useDispatch();
+  const flashing = Session.Panel.useSelectFlashing();
   const handleStopOverlay = () => dispatch(Session.Panel.stopOverlaying({}));
+  const handleReopen = (tabKey: panel.TabKey) =>
+    dispatch(Session.Panel.flashTab({ tabKey }));
+  const handleFlashEnd = () => dispatch(Session.Panel.endFlash({}));
   return (
     <Panel.Mosaic
       className={CSS.B("mosaic")}
@@ -271,6 +295,10 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
       onSelect={handleSelect}
       overlaid={isOverlaid ? focusedTab : undefined}
       onStopOverlay={handleStopOverlay}
+      flashing={flashing}
+      onFlashEnd={handleFlashEnd}
+      marked={marked}
+      onReopen={handleReopen}
       onCreateTab={onCreateTab}
       onFileDrop={onFileDrop}
       resolveDroppedTab={resolveDroppedTab}

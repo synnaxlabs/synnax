@@ -55,6 +55,7 @@ export const Controls = ({
   const annotationsVisible = Session.LinePlot.useSelectAnnotationsVisible();
   const mode = Session.LinePlot.useSelectViewportMode();
   const measureMode = Session.LinePlot.useSelectMeasureMode();
+  const legend = LinePlot.useLegend();
   const dispatch = Session.useDispatch();
 
   const handleModeChange = (mode: Viewport.Mode): void => {
@@ -200,6 +201,8 @@ export const Controls = ({
           </Button.Toggle>
         </Flex.Box>
       )}
+      {/* A shown legend already says which lines lost data. */}
+      <Vis.Problems pinned={legend.hidden} />
     </Vis.Controls>
   );
 };

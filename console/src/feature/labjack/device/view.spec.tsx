@@ -33,7 +33,6 @@ describe("LabJack.Device.useView", async () => {
       connection: "LJM_ctUSB",
       model,
       identifier,
-      ports: { model },
     });
 
   const renderView = async (key: string) => {

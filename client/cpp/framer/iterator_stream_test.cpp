@@ -14,6 +14,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/testutil/testutil.h"
@@ -41,28 +42,27 @@ grpc::framer::IteratorResponse data(const std::string &buffer) {
     return res;
 }
 
-/// @returns a data response whose proto frame holds channel 1, timed by clock 9, and
-/// the series of clock 9 at at.
-grpc::framer::IteratorResponse clocked(const std::int64_t at) {
-    x::telem::Frame fr(2);
-    auto data = x::telem::Series(1.5f);
-    data.clock = 9;
-    auto time = x::telem::Series(x::telem::Timestamp(at));
-    time.clock = 9;
-    fr.emplace(1, std::move(data));
-    fr.emplace(9, std::move(time));
-    grpc::framer::IteratorResponse res;
-    res.set_variant(static_cast<std::int32_t>(IteratorResponseVariant::Data));
-    *res.mutable_frame() = fr.to_proto();
-    return res;
+/// @returns a data response of codec that holds a sample of channel 1 and its time on
+/// clock 9.
+grpc::framer::IteratorResponse clocked(Codec &codec, const std::int64_t at) {
+    x::telem::Frame fr(1, x::telem::Series(1.5f));
+    fr.series->at(0).clock = 9;
+    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(at)));
+    std::vector<std::uint8_t> bytes;
+    EXPECT_NIL(codec.encode(fr, bytes, {9}));
+    return data(std::string(bytes.begin(), bytes.end()));
 }
 
-Client scripted_client(const std::shared_ptr<Script> &script) {
+Client scripted_client(
+    const std::shared_ptr<Script> &script,
+    std::shared_ptr<const connection::Versions> versions = nullptr
+) {
     return {
         nullptr,
         nullptr,
         freighter::testutil::scripted_client(script),
         channel::Client(),
+        std::move(versions),
     };
 }
 
@@ -121,13 +121,31 @@ TEST(IteratorStream, StopsAfterFrameThatDoesNotDecode) {
     ASSERT_OCCURRED_AS(iter.close(), x::errors::DECODE);
 }
 
-/// @brief it should keep only the channels that the read names from proto frames, and
-/// keep the time of the clock that it does not name from each response.
+/// @brief it should name both versions in the error for a frame that does not decode.
+TEST(IteratorStream, AddsVersionsToAFrameThatDoesNotDecode) {
+    const auto script = std::make_shared<Script>();
+    script->responses.push_back(ack(true));
+    script->responses.push_back(data("\xFF"));
+    script->responses.push_back(ack(true));
+    const auto versions = std::make_shared<connection::Versions>("0.63.0");
+    versions->set_core("0.61.2");
+    const auto client = scripted_client(script, versions);
+    auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
+    const auto [_, err] = iter.next();
+    ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
+    ASSERT_TRUE(
+        err.data().ends_with("(the Core is at 0.61.2 and this client is at 0.63.0)")
+    ) << err.data();
+}
+
+/// @brief it should keep the time of the clock that the read does not name from each
+/// response.
 TEST(IteratorStream, KeepsTheTimesOfAClockThatItDoesNotName) {
     const auto script = std::make_shared<Script>();
     script->responses.push_back(ack(true));
-    script->responses.push_back(clocked(5));
-    script->responses.push_back(clocked(6));
+    Codec codec({1}, {x::telem::FLOAT32_T});
+    script->responses.push_back(clocked(codec, 5));
+    script->responses.push_back(clocked(codec, 6));
     script->responses.push_back(ack(true));
     const auto client = scripted_client(script);
     auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));

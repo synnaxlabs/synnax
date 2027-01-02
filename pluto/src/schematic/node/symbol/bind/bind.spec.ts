@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Bind } from "@/schematic/node/symbol/bind";
@@ -162,20 +162,60 @@ describe("Bind.commandChannels", () => {
   });
 });
 
+describe("Bind.commandTargets", () => {
+  it("should give a channel once for each unit that a command writes it in", () => {
+    const ask = (key: string): schematic.symbol.Command => ({
+      key,
+      name: key,
+      state: key,
+      value: { type: "ask" },
+    });
+    expect(
+      Bind.commandTargets(
+        { commands: [ask("low"), ask("high"), ask("raw"), ask("again")] },
+        [
+          { key: "low", source: { type: "channel", command: 2 }, units: "psi" },
+          { key: "high", source: { type: "channel", command: 2 }, units: "bar" },
+          { key: "raw", source: { type: "channel", command: 2 } },
+          { key: "again", source: { type: "channel", command: 2 }, units: "psi" },
+        ],
+        [],
+      ),
+    ).toEqual([
+      { type: "channel", channel: 2, units: "psi" },
+      { type: "channel", channel: 2, units: "bar" },
+      { type: "channel", channel: 2 },
+    ]);
+  });
+});
+
 describe("Bind.sinks", () => {
-  it("should build a number sink for each channel, by its key", () => {
-    expect(Bind.sinks([2, 5])).toEqual({
-      2: control.setChannelValue({ channel: 2 }),
-      5: control.setChannelValue({ channel: 5 }),
+  it("should build a number sink for each target, in its unit", () => {
+    expect(
+      Bind.sinks([
+        { type: "channel", channel: 2 },
+        { type: "channel", channel: 2, units: "psi" },
+      ]),
+    ).toEqual({
+      "2": control.setChannelValue({ channel: 2 }),
+      "2 psi": control.setChannelValue({ channel: 2, units: "psi" }),
     });
   });
 });
 
 describe("Bind.sources", () => {
-  it("should build a number source for each channel, by its key", () => {
-    expect(Bind.sources([1, 2])).toEqual({
-      1: telem.streamChannelValue({ channel: 1 }),
-      2: telem.streamChannelValue({ channel: 2 }),
+  it("should build a number source for each channel and unit that a state reads", () => {
+    expect(
+      Bind.sources([
+        { key: "active", source: { type: "channel", key: 1, command: 2 } },
+        { key: "level", source: { type: "channel", key: 1 }, units: "bar" },
+        { key: "speed", source: { type: "local", value: 3 } },
+        { key: "flow" },
+      ]),
+    ).toEqual({
+      "1": telem.streamChannelValue({ channel: 1 }),
+      "2": telem.streamChannelValue({ channel: 2 }),
+      "1 bar": telem.streamChannelValue({ channel: 1, units: "bar" }),
     });
   });
 });
@@ -226,18 +266,30 @@ describe("Bind.stale", () => {
   });
 });
 
-describe("Bind.missing", () => {
-  it.each([
-    ["one channel has no data", [{ value: 1 }, { value: NaN }], true],
-    ["every state has a value, stale or zero", [{ value: 0, stale: true }], false],
-    ["no state has a source", [], false],
-  ])("should tell when %s", (_, readings, expected) => {
-    expect(Bind.missing(new Map(readings.map((r, i) => [`${i}`, r])))).toBe(expected);
+describe("Bind.channelsWhere", () => {
+  const STATES: Bind.Sourced[] = [
+    { key: "open", source: { type: "channel", key: 1 } },
+    { key: "closed", source: { type: "channel", key: 1 } },
+    { key: "fault", source: { type: "channel", key: 2 } },
+    { key: "mode", source: { type: "local", value: 3 } },
+    { key: "level" },
+  ];
+
+  it.each<[string, string[], channel.Key[]]>([
+    ["the channel of a state", ["fault"], [2]],
+    ["a channel that two states read once", ["open", "closed"], [1]],
+    ["the channel 0 for a local value", ["mode"], [0]],
+    ["nothing for a state with no source", ["level"], []],
+    ["nothing when no state passes", [], []],
+  ])("should give %s", (_, passing, expected) => {
+    expect(Bind.channelsWhere(STATES, (key) => passing.includes(key))).toEqual(
+      expected,
+    );
   });
 });
 
 describe("Bind.commanded", () => {
-  it("should read the newest value on the command channel of each state", () => {
+  it("should read the newest value on each command channel", () => {
     expect(
       Bind.commanded(
         [
@@ -253,11 +305,6 @@ describe("Bind.commanded", () => {
           4: { value: null, stale: false },
         },
       ),
-    ).toEqual(
-      new Map([
-        ["active", 1],
-        ["open", 0],
-      ]),
-    );
+    ).toEqual({ 2: 1, 3: 0 });
   });
 });

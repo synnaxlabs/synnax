@@ -12,13 +12,13 @@ import "@/feature/arc/editor/toolbar/text/Toolbar.css";
 import { arc } from "@synnaxlabs/client";
 import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Arc } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
+import { Empty } from "@/platform/empty";
 import { Export } from "@/platform/export";
 import { Toolbar as Base } from "@/platform/toolbar";
 
@@ -45,9 +45,7 @@ export const Toolbar = (): ReactElement => {
           <Core.CopyLinkToolbarButton name={name} resourceID={arc.resourceID(key)} />
         </Flex.Box>
       </Base.Header>
-      <Flex.Box center>
-        <Text.Text status="disabled">No content</Text.Text>
-      </Flex.Box>
+      <Empty.Action x message="No properties to configure" />
     </Base.Content>
   );
 };

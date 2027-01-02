@@ -135,6 +135,12 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   private readonly changes = { count: 0 };
   /** The keys, as text, that changes named since the last refetch, or all of them. */
   private named: Set<string> | "all" = new Set();
+  /**
+   * The maintained queries whose members depend on uses, which only the Core checks.
+   * Each one fetches again when a change to one of the keys, or to any key when it gets
+   * none, can change its answer.
+   */
+  private readonly selections = new Set<(keys?: ReadonlySet<string>) => void>();
   /** The members of each maintained query that asks for uses. */
   private readonly watchers = new Set<() => readonly K[]>();
   /** The keys of records that this client is creating and the table does not hold. */
@@ -145,8 +151,6 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   constructor(cfg: UsesConfig<K, R, Q> & Predicate<Q | Single<K>>) {
     const { name, cache, table, key } = cfg;
     const selects = cfg[membership];
-    const selections =
-      selects == null ? undefined : new Set<(keys: Set<string>) => void>();
     this.cfg = cfg;
     // No table fetch, so the reconcile after a reconnect cannot write uses.
     // The uses show in views of the records, so a failure names the records.
@@ -187,7 +191,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       this.changes.count++;
       if (keys === "all") this.named = "all";
       else {
-        selections?.forEach((notify) => notify(keys));
+        for (const notify of this.selections) notify(keys);
         this.name(keys);
       }
       this.refetch();
@@ -212,14 +216,14 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       ...base,
       [membership]: selects,
       attach: (params, onEvent, members) => {
-        if (selections != null && selects?.(params) === true) {
-          const notify = (keys: Set<string>): void => {
+        if (selects?.(params) === true) {
+          const notify = (keys?: ReadonlySet<string>): void => {
             if (selects(params, keys)) onEvent("refetch");
           };
           // The query may have missed a link while it had no subscribers.
           if (this.changes.count > 0) onEvent("refetch");
-          selections.add(notify);
-          return () => selections.delete(notify);
+          this.selections.add(notify);
+          return () => this.selections.delete(notify);
         }
         const detach = base.attach(params, onEvent, members);
         if (params.includeUses !== true) return detach;
@@ -265,11 +269,13 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   /**
    * Refetches the uses of each record that the client holds and that affected picks,
-   * and of the records whose fetch is in flight. Call it for a change to a holder that
-   * keeps its links.
+   * and of the records whose fetch is in flight. It also fetches each query whose
+   * members depend on uses again. Call it for a change to a holder that keeps its
+   * links.
    */
   refresh(affected: (uses: NonNullable<R["uses"]>) => boolean): void {
     this.changes.count++;
+    for (const notify of this.selections) notify();
     const keys = this.store.keys().filter((key) => {
       const uses = this.usesOf(key);
       return uses != null && affected(uses);
@@ -305,10 +311,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
    */
   created(keys: K[]): destructor.Destructor {
     const fresh = keys.filter((key) => this.cfg.table.get(key) == null);
-    fresh.forEach((key) => this.creating.add(key));
+    for (const key of fresh) this.creating.add(key);
     const restore = this.store.set(fresh.map((key) => ({ key, uses: [] })));
     return () => {
-      fresh.forEach((key) => this.creating.delete(key));
+      for (const key of fresh) this.creating.delete(key);
       restore();
     };
   }
@@ -344,7 +350,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   private watched(): Set<K> {
     const watched = new Set<K>(this.creating);
-    this.watchers.forEach((members) => members().forEach((key) => watched.add(key)));
+    for (const members of this.watchers) for (const key of members()) watched.add(key);
     return watched;
   }
 

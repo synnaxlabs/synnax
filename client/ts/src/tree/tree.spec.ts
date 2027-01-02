@@ -108,7 +108,11 @@ describe("Tree", () => {
       expect(Object.keys(files).sort()).toEqual(
         [events, `${unit.path}/project.json`, "synnax.json"].sort(),
       );
-      expect(JSON.parse(files[events])).toEqual(JSON.parse(unit.files[events]));
+      // A tree names the text style, and an export of one log holds its key.
+      expect(JSON.parse(files[events])).toEqual({
+        ...JSON.parse(unit.files[events]),
+        text_style: { type: "named", key: "Label" },
+      });
       expect(unnamed).toEqual([]);
     });
 
@@ -181,6 +185,16 @@ describe("Tree", () => {
     });
   });
 
+  describe("schema", () => {
+    it("should return one JSON Schema that knows the types of the files", async () => {
+      const schema = JSON.parse(await client.tree.schema());
+      expect(schema.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
+      expect(schema.properties.type.enum).toEqual(
+        expect.arrayContaining(["log", "modbus_read", "project"]),
+      );
+    });
+  });
+
   describe("find", () => {
     it("should find the project by its name, then its last commit", async () => {
       const { project, unit } = await createRig();
@@ -234,7 +248,7 @@ describe("Tree", () => {
     it("should write what changed in a file since the last apply", async () => {
       const { log, unit } = await createRig();
       expect((await planAndApply(unit)).lines).toEqual([]);
-      const next = editUnit(unit, { timestamp_precision: 3 });
+      const next = editUnit(unit, { timestamp_precision: 1 });
       const plan = await client.tree.plan(next);
       expect(plan.lines).toHaveLength(1);
       expect(plan.lines[0]).toMatchObject({
@@ -244,28 +258,28 @@ describe("Tree", () => {
         choice: "apply",
       });
       await client.tree.apply(next, { token: plan.token });
-      expect(await retrievePrecision(log.key)).toEqual(3);
+      expect(await retrievePrecision(log.key)).toEqual(1);
       await expect
         .poll(async () => (await client.logs.retrieve(log.key)).timestampPrecision)
-        .toEqual(3);
+        .toEqual(1);
     });
 
     it("should leave the Core as it is where a pick keeps it", async () => {
       const { log, unit } = await createRig();
       await planAndApply(unit);
-      const next = editUnit(unit, { timestamp_precision: 3 });
+      const next = editUnit(unit, { timestamp_precision: 1 });
       const { lines } = await planAndApply(next, {
         picks: [{ path: EVENTS, choice: "keep" }],
       });
       expect(lines[0].choice).toEqual("keep");
-      expect(await retrievePrecision(log.key)).toEqual(0);
+      expect(await retrievePrecision(log.key)).toEqual(3);
     });
 
     it("should refuse a token of a plan that changed", async () => {
       const { unit } = await createRig();
       await planAndApply(unit);
       const { token } = await client.tree.plan(
-        editUnit(unit, { timestamp_precision: 3 }),
+        editUnit(unit, { timestamp_precision: 1 }),
       );
       await expect(
         client.tree.apply(editUnit(unit, { timestamp_precision: 4 }), { token }),

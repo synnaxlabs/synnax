@@ -62,4 +62,9 @@ std::string encode_segment(std::string_view value);
 /// header with an empty value ends in a semicolon, since curl drops a header with
 /// nothing after its colon.
 std::string header(const std::string &name, const std::string &value);
+
+/// @returns the User-Agent that names the Driver and its version, as
+/// CURLOPT_USERAGENT takes it. curl sends a User-Agent of CURLOPT_HTTPHEADER, in any
+/// letter case, in its place.
+std::string user_agent();
 }

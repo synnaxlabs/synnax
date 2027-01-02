@@ -58,6 +58,13 @@ type rackState struct {
 	// outage is set from the write of an outage until the Driver reports again, so each
 	// outage is written once.
 	outage *Status
+	// starting is set from a report that the Driver starts until a report that it runs.
+	// Only the first of these reports is a sign of life, so a Driver that crashes on
+	// each start has an outage.
+	starting bool
+	// replacedAt is when a report that the Driver starts replaced the written outage,
+	// or zero. The outage is written again after an interval of silence.
+	replacedAt telem.TimeStamp
 	// pending holds the keys of the handlers that have not copied the outage.
 	pending set.Set[int]
 }
@@ -126,54 +133,56 @@ func (m *monitor) writeOutages(ctx context.Context) error {
 	if len(stale) == 0 {
 		return nil
 	}
-	racks := make([]Rack, 0, len(stale))
-	if err := m.svc.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return m.svc.NewRetrieve().
+	var (
+		now         = m.svc.Now()
+		statuses    []Status
+		owners      []Key
+		lastUpdated = make(map[Key]telem.TimeStamp, len(stale))
+		replacedAt  = make(map[Key]telem.TimeStamp, len(stale))
+		statusTimes = make(map[Key]telem.TimeStamp, len(stale))
+	)
+	// One status of a rack that is gone fails the whole write, so the transaction that
+	// writes the outages also reads the racks.
+	err := m.svc.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		racks := make([]Rack, 0, len(stale))
+		if err := m.svc.NewRetrieve().
 			Where(MatchKeys(stale...)).
 			Entries(&racks).
-			Exec(ctx, snap)
-	}); errors.Skip(err, query.ErrNotFound) != nil {
-		return err
-	}
-
-	m.mu.Lock()
-	// A rack that is gone needs no health check.
-	for _, k := range stale {
-		if !slices.ContainsFunc(racks, func(r Rack) bool { return r.Key == k }) {
-			delete(m.mu.racks, k)
+			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
+			return err
 		}
-	}
-	now := m.svc.Now()
-	var (
-		statuses    []Status
-		lastUpdated = make(map[Key]telem.TimeStamp, len(racks))
-		owners      = make([]Key, 0, len(racks))
-		statusTimes = make(map[Key]telem.TimeStamp, len(racks))
-	)
-	for _, r := range racks {
-		state := m.mu.racks[r.Key]
-		if !m.outageStarted(state, now) {
-			continue
+		m.mu.Lock()
+		// A rack that is gone needs no health check.
+		for _, k := range stale {
+			if !slices.ContainsFunc(racks, func(r Rack) bool { return r.Key == k }) {
+				delete(m.mu.racks, k)
+			}
 		}
-		lastUpdated[r.Key] = state.lastUpdated
-		owners = append(owners, r.Key)
-		statusTimes[r.Key] = state.statusTime
-		// A rename can commit after the outage and notify first. Its older status time
-		// must already differ, so it counts as a report and the outage is written
-		// again.
-		state.statusTime = state.lastUpdated
-		m.mu.racks[r.Key] = state
-		statuses = append(statuses, m.outageStatus(r, state, now))
-	}
-	m.mu.Unlock()
-
-	if len(statuses) == 0 {
-		return nil
-	}
-	err := m.svc.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		for _, r := range racks {
+			state := m.mu.racks[r.Key]
+			if !m.outageDue(state, now) {
+				continue
+			}
+			lastUpdated[r.Key] = state.lastUpdated
+			replacedAt[r.Key] = state.replacedAt
+			owners = append(owners, r.Key)
+			statusTimes[r.Key] = state.statusTime
+			// A rename can commit after the outage and notify first. Its older status
+			// time must already differ, so it counts as a report and the outage is
+			// written again.
+			state.statusTime = state.lastUpdated
+			m.mu.racks[r.Key] = state
+			statuses = append(statuses, m.outageStatus(r, state, now))
+		}
+		m.mu.Unlock()
+		if len(statuses) == 0 {
+			return nil
+		}
 		return m.svc.Status.NewWriter(tx).SetMany(ctx, &statuses)
 	})
-	return m.commitOutages(err, statuses, owners, lastUpdated, statusTimes)
+	return m.commitOutages(
+		err, statuses, owners, lastUpdated, replacedAt, statusTimes,
+	)
 }
 
 // commitOutages records the result err of writing statuses, the outages of owners. On
@@ -182,7 +191,7 @@ func (m *monitor) commitOutages(
 	err error,
 	statuses []Status,
 	owners []Key,
-	lastUpdated, statusTimes map[Key]telem.TimeStamp,
+	lastUpdated, replacedAt, statusTimes map[Key]telem.TimeStamp,
 ) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -198,22 +207,28 @@ func (m *monitor) commitOutages(
 	for i, k := range owners {
 		// A Driver report that landed during the write starts a new period.
 		if state, ok := m.mu.racks[k]; ok && state.lastUpdated == lastUpdated[k] {
+			// The handlers already have an outage that is written again.
+			if state.outage == nil {
+				state.pending = set.New(slices.Collect(maps.Keys(m.mu.handlers))...)
+			}
 			state.outage = &statuses[i]
-			state.pending = set.New(slices.Collect(maps.Keys(m.mu.handlers))...)
+			if state.replacedAt == replacedAt[k] {
+				state.replacedAt = 0
+			}
 			m.mu.racks[k] = state
 		}
 	}
 	return nil
 }
 
-// staleRacks returns the keys of the racks whose outage has started.
+// staleRacks returns the keys of the racks whose outage is due.
 func (m *monitor) staleRacks() []Key {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.svc.Now()
 	var stale []Key
 	for k, state := range m.mu.racks {
-		if m.outageStarted(state, now) {
+		if m.outageDue(state, now) {
 			stale = append(stale, k)
 		}
 	}
@@ -303,11 +318,17 @@ func (m *monitor) copyOutages(ctx context.Context) {
 	}
 }
 
-// outageStarted returns true when a rack has been silent for a health check interval
-// and its outage is not yet written.
-func (m *monitor) outageStarted(state rackState, now telem.TimeStamp) bool {
-	return state.outage == nil &&
-		telem.TimeSpan(now-state.lastUpdated) >= m.svc.HealthCheckInterval
+// outageDue returns true when a rack has been silent for a health check interval and
+// its status does not show the outage.
+func (m *monitor) outageDue(state rackState, now telem.TimeStamp) bool {
+	silentSince := state.lastUpdated
+	if state.outage != nil {
+		if state.replacedAt == 0 {
+			return false
+		}
+		silentSince = state.replacedAt
+	}
+	return telem.TimeSpan(now-silentSince) >= m.svc.HealthCheckInterval
 }
 
 func (m *monitor) handleChange(
@@ -341,12 +362,13 @@ func (m *monitor) handleChange(
 			resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 			resource.TypeHTTPServer, resource.TypeLabjackDevice,
 			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
-			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
+			resource.TypeOPCUAServer, resource.TypeArcFolder, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 			resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
-			resource.TypeCleanupRule,
+			resource.TypeRetentionRule,
 			resource.TypeEnumeration,
 			resource.TypeScale,
+			resource.TypeTextStyle,
 			resource.TypeMqttBroker,
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,
@@ -373,11 +395,16 @@ func (m *monitor) handleRackStatus(owner resource.ID, stat status.Status[any]) {
 		m.L.Error("failed to decode status owner", zap.Error(err))
 		return
 	}
-	alive := storedDetails(stat.Details).Running
+	running := storedDetails(stat.Details).Running
+	starts := !running && stat.Variant == status.VariantLoading
 	state, known := m.mu.racks[key]
-	if !known || (alive && stat.Time != state.statusTime) {
+	reported := stat.Time != state.statusTime
+	if !known || (reported && (running || (starts && !state.starting))) {
 		state = rackState{lastUpdated: m.svc.Now()}
+	} else if reported && starts && state.outage != nil {
+		state.replacedAt = m.svc.Now()
 	}
+	state.starting = !running && (starts || state.starting)
 	state.statusTime = stat.Time
 	m.mu.racks[key] = state
 }

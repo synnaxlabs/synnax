@@ -208,10 +208,7 @@ TEST(FrameTests, testIteratorWithSTLAlgorithms) {
         keys.push_back(p.first);
     });
 
-    ASSERT_EQ(keys.size(), 3);
-    ASSERT_EQ(keys[0], 65537);
-    ASSERT_EQ(keys[1], 65538);
-    ASSERT_EQ(keys[2], 65539);
+    ASSERT_EQ(keys, (std::vector<std::uint32_t>{65537, 65538, 65539}));
 }
 
 namespace {

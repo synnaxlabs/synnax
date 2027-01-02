@@ -9,7 +9,7 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { type batch, channel, DisconnectedError, icd, kafka } from "@synnaxlabs/client";
+import { type batch, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -25,8 +25,6 @@ import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type FC,
-  type PropsWithChildren,
-  type ReactElement,
   type RefObject,
   type SetStateAction,
   useRef,
@@ -41,9 +39,7 @@ import {
   type KindMessage,
   type MessagesOf,
   readsOf,
-  sourceKey,
 } from "@/feature/kafka/task/additions";
-import { bind, type ReadBinding, storedOf } from "@/feature/kafka/task/bindings";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import { type Plan, planAdd, type TopicPick } from "@/feature/kafka/task/plan";
@@ -141,35 +137,6 @@ const topicMessageName = (topic: string, recordKey: string): string => {
   return recordKey === "" ? topic : `${topic} ${recordKey}`;
 };
 
-/** The prefix of the names of the channels that deploying creates for a record. */
-const recordPrefix = (deviceName: string, topic: string, recordKey: string): string => {
-  const prefix = `${channel.escapeInvalidName(deviceName)}_${channel.escapeInvalidName(topic)}`;
-  return recordKey === ""
-    ? prefix
-    : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
-};
-
-/** @returns where the cluster stores the channels of the messages of a record. */
-const storedSource = (
-  topic: string,
-  { recordKey, messages }: Pick<ReadRecord, "recordKey" | "messages">,
-): ICD.Stored.Source => ({ key: sourceKey(topic, recordKey), messages });
-
-/** @returns the channels that the records of topics bind. */
-const writtenChannels = (topics: ReadTopic[]): Set<channel.Key> =>
-  ICD.writtenChannels(topics.flatMap(({ records }) => records));
-
-/** @returns the prefix of the channel names of a record, current with its key. */
-const usePrefix = (
-  deviceName: string,
-  topicKey: string,
-  path: deep.Path<ReadRecord>,
-): string => {
-  const topic = PForm.useFieldValue(topicPath(topicKey).name);
-  const recordKey = PForm.useFieldValue(path.recordKey);
-  return recordPrefix(deviceName, topic, recordKey);
-};
-
 const TopicItem = (props: Tree.ItemRenderProps<string>) => {
   const path = topicPath(props.itemKey);
   const name = PForm.useFieldValue(path.name, { optional: true });
@@ -207,64 +174,6 @@ const RecordItem = (props: Tree.ItemRenderProps<string>) => {
       )}
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
-  );
-};
-
-/** @returns the props that the panels of a message of a record share. */
-const useMessageProps = (
-  device: kafka.cluster.Cluster,
-  topic: string,
-  path: deep.Path<ReadRecord>,
-  read: number,
-): Omit<ICD.MessageSectionsProps, "format"> => {
-  const prefix = usePrefix(device.name, topic, path);
-  return {
-    path,
-    read,
-    prefix,
-    sourceLabel: "Kafka timestamp",
-  };
-};
-
-interface MessagePanelProps {
-  /** The key of the topic of the record. */
-  topic: string;
-  path: deep.Path<ReadRecord>;
-  /** The index of the message in the record's reads. */
-  read: number;
-  format: ICD.FormatForm;
-  device: kafka.cluster.Cluster;
-}
-
-const MessageSections = ({ device, topic, path, read, format }: MessagePanelProps) => {
-  const props = useMessageProps(device, topic, path, read);
-  return <ICD.MessageSections {...props} format={format} />;
-};
-
-interface MessageDetailsProps extends MessagePanelProps {
-  onAddField: () => void;
-  bindDisabled: boolean;
-}
-
-const MessageDetails = ({
-  device,
-  topic,
-  path,
-  read,
-  format,
-  onAddField,
-  bindDisabled,
-}: MessageDetailsProps) => {
-  const props = useMessageProps(device, topic, path, read);
-  return (
-    <ICD.MessageDetails
-      {...props}
-      format={format}
-      matchTitle="Values"
-      anyLabel="Any value"
-      onAddField={onAddField}
-      addFieldDisabled={bindDisabled}
-    />
   );
 };
 
@@ -307,14 +216,18 @@ const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) =>
   />
 );
 
-interface FieldDetailsProps
-  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
+interface FieldDetailsProps extends Pick<
+  ICD.FieldDetailsProps,
+  "read" | "field" | "format" | "scales"
+> {
+  /** The key of the topic of the record. */
+  topic: string;
+  path: deep.Path<ReadRecord>;
   /** The listen of the record, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
 
-const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps) => {
-  const prefix = usePrefix(device.name, topic, rest.path);
+const FieldDetails = ({ topic, lastPayload, ...rest }: FieldDetailsProps) => {
   const name = PForm.useFieldValue(topicPath(topic).name);
   const recordKey = PForm.useFieldValue(rest.path.recordKey);
   const siblings = PForm.useFieldValue(topicPath(topic).records);
@@ -324,7 +237,7 @@ const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps
     ctx: rest.format,
   });
   return (
-    <ICD.FieldDetails {...rest} prefix={prefix}>
+    <ICD.FieldDetails {...rest}>
       {lastPayload != null && read != null && read.format !== "json" && (
         <LastPayload
           state={lastPayload}
@@ -354,7 +267,6 @@ interface RecordDetailsProps {
   topic: string;
   path: deep.Path<ReadRecord>;
   format: ICD.FormatForm;
-  device: kafka.cluster.Cluster;
   /** Adds a field to the message of a record that reads one. */
   onAddField: () => void;
   /** Adds a message to the record, for values that its messages do not cover. */
@@ -363,7 +275,6 @@ interface RecordDetailsProps {
   onFormatChange: (icdKey: icd.Key, message: icd.Message) => void;
   /** Makes the record read a new message of the format with no fields. */
   onFormatCreate: (format: payload.Format) => void;
-  bindDisabled: boolean;
   /** The listen of the record, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -376,12 +287,10 @@ const RecordDetails: FC<RecordDetailsProps> = ({
   topic,
   path,
   format,
-  device,
   onAddField,
   onAddMessage,
   onFormatChange,
   onFormatCreate,
-  bindDisabled,
   lastPayload,
 }) => {
   const isPreview = Task.useIsPreview();
@@ -403,9 +312,7 @@ const RecordDetails: FC<RecordDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && (
-                  <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
-                )}
+                {encoding != null && <ICD.AddField onClick={onAddField} />}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
                   <Icon.Add />
                   Add message
@@ -427,7 +334,6 @@ const RecordDetails: FC<RecordDetailsProps> = ({
               onChange={onFormatChange}
               formats={payload.FORMATS}
               onCreate={onFormatCreate}
-              disabled={bindDisabled}
               preview={isPreview}
             />
           )}
@@ -442,26 +348,16 @@ const RecordDetails: FC<RecordDetailsProps> = ({
           />
         )}
         {reads.length === 1 && (
-          <MessageSections
-            topic={topic}
+          <ICD.MessageSections
             path={path}
             read={0}
+            sourceLabel="Kafka timestamp"
             format={format}
-            device={device}
           />
         )}
       </PForm.Sections>
     </Flex.Box>
   );
-};
-
-const NO_HOLDERS: icd.ICD[] = [];
-
-/** @throws {Error} if the form of the ICD is not open. */
-const holderOf = (holders: icd.ICD[], key: icd.Key): icd.ICD => {
-  const holder = holders.find((h) => h.key === key);
-  if (holder == null) throw new Error(`The form of ICD ${key} is not open`);
-  return holder;
 };
 
 /**
@@ -528,8 +424,6 @@ const Records: FC<RecordsProps> = ({
   const formats = ICD.useFormats();
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
-  const stored = storedOf(device);
-  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
@@ -544,6 +438,7 @@ const Records: FC<RecordsProps> = ({
     addMessage,
     setMessage,
     setNewMessage,
+    readFields,
   } = ICD.Tree.use({
     groups: {
       path: root.config.topics,
@@ -553,27 +448,6 @@ const Records: FC<RecordsProps> = ({
     sourceOf: (r) => r,
     pathOf,
     SourceItem: RecordItem,
-    // Starting reuses the channel that the cluster stores for the field's pointer,
-    // unless a record reads it, disabled ones too. A record that reads one message also
-    // reuses the channels of its earlier messages, so a new message format keeps its
-    // channels.
-    bindDisabled,
-    bindingOf: (key, read, field) => {
-      const all = ctx.get(root.config.topics).value;
-      const topic = ctx.get(topicPath(topicOf(all, key))).value.name;
-      const rec = ctx.get(pathOf(key)).value;
-      const { message } = rec.messages[read];
-      const channels =
-        rec.messages.length === 1
-          ? ICD.Stored.channels(stored, storedSource(topic, rec), message)
-          : (ICD.Stored.of(stored, storedSource(topic, rec), read)?.channels ?? {});
-      return ICD.Stored.bindingsOf(
-        channels,
-        [field],
-        writtenChannels(all),
-        dataTypes,
-      )[0];
-    },
     messageName: (key, held) => {
       const all = ctx.get(root.config.topics).value;
       const topic = ctx.get(topicPath(topicOf(all, key))).value.name;
@@ -611,15 +485,14 @@ const Records: FC<RecordsProps> = ({
   };
 
   /**
-   * Saves the add in one batch: its new enumerations, a new ICD named after the device
-   * for the new messages that no ICD takes, and the additions to each ICD of holders.
-   * @param holders - ICDs that no form opens.
+   * Saves the add in one batch: its new enumerations, and a new ICD named after the
+   * device for the new messages that no ICD takes.
    * @returns the key of the new ICD, or undefined when the add needs none.
    */
-  const savePlan = async (
-    { enumerations, additions }: Plan,
-    holders: icd.ICD[],
-  ): Promise<icd.Key | undefined> => {
+  const savePlan = async ({
+    enumerations,
+    additions,
+  }: Plan): Promise<icd.Key | undefined> => {
     if (client == null) throw new DisconnectedError();
     const all = [...additions.values()].flat();
     const homeless = all.filter(({ icd: k }) => k == null);
@@ -641,13 +514,6 @@ const Records: FC<RecordsProps> = ({
         ),
       );
     }
-    for (const holder of holders) {
-      const added = all.filter(({ icd: k }) => k === holder.key);
-      if (added.length === 0) continue;
-      const actions: icd.Action[] = [];
-      writeAdditions(ICD.actionInserter(actions), holder.messages, added);
-      requests.push(client.icds.dispatchRequest(holder.key, actions));
-    }
     if (requests.length > 0) await client.batch.send(requests);
     return created;
   };
@@ -659,21 +525,16 @@ const Records: FC<RecordsProps> = ({
    * @param additions - The additions of each topic, by topic name.
    * @param created - The ICD that savePlan made for the additions, if any.
    */
-  const addRecords = (
-    additions: Map<string, Addition[]>,
-    holders: icd.ICD[],
-    created?: icd.Key,
-  ) => {
+  const addRecords = (additions: Map<string, Addition[]>, created?: icd.Key) => {
     const home = ICD.mostRead(records);
     const all = [...additions.values()].flat();
     const addedIn = (target?: icd.Key): Addition[] =>
       all.filter(({ icd: k }) => (k ?? home) === target);
     const targets = unique.unique(all.map(({ icd: k }) => k ?? home));
-    const dispatched = new Set(holders.map(({ key }) => key));
     // The form can change while the add saves, so each record reads what it holds now.
     const written = new Map<Addition, Addition | null>();
     for (const target of targets) {
-      if (target == null || dispatched.has(target)) continue;
+      if (target == null) continue;
       const format = ICD.formatOf(formats, target);
       const targeted = addedIn(target);
       format.batch(() =>
@@ -714,13 +575,8 @@ const Records: FC<RecordsProps> = ({
   const topicRecords = (name: string): ReadRecord[] =>
     topics.find((t) => t.name === name)?.records ?? [];
 
-  /** @returns the messages of each ICD that a form opens, or that holders holds. */
-  const messagesIn =
-    (holders: icd.ICD[]): MessagesOf =>
-    (icdKey) =>
-      formats.get(icdKey)?.value().messages ?? holderOf(holders, icdKey).messages;
-
-  const messagesOf = messagesIn(NO_HOLDERS);
+  const messagesOf: MessagesOf = (icdKey) =>
+    ICD.formatOf(formats, icdKey).value().messages;
 
   /**
    * Puts new fields in held messages, and messages for new kinds in the ICDs of
@@ -753,14 +609,8 @@ const Records: FC<RecordsProps> = ({
         const bound = (key: icd.FieldKey, time?: icd.FieldKey) =>
           ICD.boundKey(now, fields, time, key);
         for (const { record, read, fields: keys } of bindings) {
-          const path = pathOf(record).messages[read].bindings;
-          ctx.set(path, [
-            ...ctx.get(path).value,
-            ...keys.flatMap((key) => {
-              const field = bound(key);
-              return field == null ? [] : [icd.readBindingZ.parse({ field })];
-            }),
-          ]);
+          const added = keys.flatMap((key) => bound(key) ?? []);
+          readFields(record, read, added);
         }
         for (const { record, read } of reads) {
           const path = pathOf(record).messages;
@@ -784,22 +634,16 @@ const Records: FC<RecordsProps> = ({
    * @returns what an add of the picks of topics, and of an empty record of record,
    * puts in the ICDs and the task.
    */
-  const plan = (
-    picked: TopicPick[],
-    holders: icd.ICD[] = NO_HOLDERS,
-    record: string | null = null,
-  ): Plan =>
+  const plan = (picked: TopicPick[], record: string | null = null): Plan =>
     planAdd({
       topics: picked,
       record,
       recordsOf: topicRecords,
-      messagesOf: messagesIn(holders),
+      messagesOf,
       home: ICD.mostRead(records),
       nameOf: topicMessageName,
       icdName: (key) =>
-        key == null
-          ? device.name
-          : (formats.get(key)?.value().name ?? holderOf(holders, key).name),
+        key == null ? device.name : ICD.formatOf(formats, key).value().name,
     });
 
   /** Adds the fields that the user picks from topics, and any empty record. */
@@ -815,7 +659,7 @@ const Records: FC<RecordsProps> = ({
       plan,
     });
     if (result == null) return;
-    const planned = plan(result.topics, result.holders, result.record);
+    const planned = plan(result.topics, result.record);
     // The dialog closes only when every Default input spells a default.
     const problem = ICD.Reuse.findProblem(planned.inputs);
     if (problem != null)
@@ -823,12 +667,10 @@ const Records: FC<RecordsProps> = ({
         `The default of ${problem.pointer} in ${problem.topic} is invalid: ${problem.message}`,
       );
     const { extensions, kinds, additions } = planned;
-    // The batch is the last step that can fail, so a failed add leaves each found ICD
-    // as it was.
-    const created = await savePlan(planned, result.holders);
+    const created = await savePlan(planned);
     extend(extensions, kinds);
     if (additions.size === 0) return;
-    addRecords(additions, result.holders, created);
+    addRecords(additions, created);
   };
 
   // Adds run one at a time, so a second click cannot make a second ICD.
@@ -889,7 +731,6 @@ const Records: FC<RecordsProps> = ({
         read={current.read}
         field={current.field}
         format={format}
-        device={device}
         lastPayload={lastPayload}
         scales={ICD.scalesOf(records)}
       />
@@ -898,15 +739,15 @@ const Records: FC<RecordsProps> = ({
     detailsPath = recordPath(topic, rec.key).messages[current.read];
     title = <ICD.MessageLabel path={recordPath(topic, rec.key)} read={current.read} />;
     details = (
-      <MessageDetails
+      <ICD.MessageDetails
         key={selected[0]}
-        topic={topic}
         path={recordPath(topic, rec.key)}
         read={current.read}
         format={format}
-        device={device}
+        sourceLabel="Kafka timestamp"
+        matchTitle="Values"
+        anyLabel="Any value"
         onAddField={() => addField(rec.key, current.read)}
-        bindDisabled={bindDisabled}
       />
     );
   } else if (rec != null) {
@@ -926,12 +767,10 @@ const Records: FC<RecordsProps> = ({
           topic={topic}
           path={recordPath(topic, rec.key)}
           format={format}
-          device={device}
           onAddField={() => addField(rec.key, 0)}
           onAddMessage={() => addMessage(rec.key)}
           onFormatChange={(icdKey, message) => setMessage(rec.key, icdKey, message)}
           onFormatCreate={(format) => setNewMessage(rec.key, format)}
-          bindDisabled={bindDisabled}
           lastPayload={lastPayload}
         />
       );
@@ -967,85 +806,6 @@ const Records: FC<RecordsProps> = ({
   );
 };
 
-/** A message that a record of a topic reads. */
-interface BoundMessage extends ICD.BoundMessage<ReadRecord> {
-  topic: ReadTopic;
-}
-
-const storedKeyOf = ({ topic, source, read }: BoundMessage): string =>
-  ICD.Stored.key(
-    sourceKey(topic.name, source.recordKey),
-    source.messages[read].message,
-  );
-
-/** @returns the prefix of the names of the channels that a message creates. */
-const prefixOf = (deviceName: string, { topic, source }: BoundMessage) =>
-  recordPrefix(deviceName, topic.name, source.recordKey);
-
-/**
- * Plans the channels of each message, in deploy order with one planner. A message plans
- * with the channels that earlier ones keep added to written, so it leaves a stored
- * channel that another binding writes.
- */
-const planRead = (
-  planner: Task.Planner,
-  cluster: Pick<kafka.cluster.Cluster, "name" | "reads">,
-  bound: BoundMessage[],
-  written: Set<channel.Key>,
-): ICD.MessagePlan[] => {
-  const stored = storedOf(cluster);
-  return ICD.planMessages(
-    planner,
-    bound,
-    written,
-    (b) => prefixOf(cluster.name, b),
-    (b) => stored[storedKeyOf(b)],
-  );
-};
-
-interface PlansProps extends PropsWithChildren {
-  device: kafka.cluster.Cluster;
-}
-
-/**
- * Plans the channels of every message that the task reads, together and as deploying
- * plans them, for the tree and the panes.
- */
-const Plans = ({ device, children }: PlansProps): ReactElement => {
-  const topics = PForm.useFieldValue(root.config.topics);
-  const messages = ICD.useMessages();
-  const bound = topics.flatMap((topic) =>
-    topic.records
-      .filter(({ disabled }) => !disabled)
-      .flatMap((source) =>
-        source.messages.flatMap((read, r): BoundMessage[] => {
-          const message = ICD.messageOf(messages, source, r);
-          if (message == null) return [];
-          const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
-          return [{ topic, source, read: r, message, fields }];
-        }),
-      ),
-  );
-  const stored = storedOf(device);
-  const sources = bound.map((b) => ({
-    key: b.source.key,
-    position: b.read,
-    read: b.source.messages[b.read],
-    message: b.message,
-    prefix: prefixOf(device.name, b),
-    props: stored[storedKeyOf(b)],
-  }));
-  const plans = Task.useChannelPlans(sources, (planner) =>
-    planRead(planner, device, bound, writtenChannels(topics)),
-  );
-  const reads = bound.map(({ topic, source, read }, i): ICD.PlannedRead => ({
-    path: recordPath(topic.key, source.key),
-    read,
-    plan: plans[i],
-  }));
-  return <ICD.Plans plans={reads}>{children}</ICD.Plans>;
-};
-
 const Content = ({ device }: Device.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
@@ -1058,77 +818,19 @@ const Content = ({ device }: Device.TaskFormContentProps<kafka.cluster.Cluster>)
   ]);
   const made = useRef(new Set<string>());
   const body = (
-    <Plans device={device}>
-      <Records
-        device={device}
-        selected={selected}
-        onSelect={setSelected}
-        expanded={expanded}
-        onExpand={setExpanded}
-        made={made}
-      />
-    </Plans>
+    <Records
+      device={device}
+      selected={selected}
+      onSelect={setSelected}
+      expanded={expanded}
+      onExpand={setExpanded}
+      made={made}
+    />
   );
   return <ICD.WithFormats icdKeys={records.map((r) => r.icd)}>{body}</ICD.WithFormats>;
 };
 
 const Form = Cluster.wrapTaskForm(Content);
-
-/** @returns the channel of each field with a pointer that a message binds. */
-const readBindings = ({ topic, source, read, fields }: BoundMessage): ReadBinding[] => {
-  const { message, bindings } = source.messages[read];
-  return bindings.flatMap(({ field, channel }) => {
-    const f = fields.find(({ key }) => key === field);
-    if (channel === 0 || f == null || !("pointer" in f)) return [];
-    return [
-      {
-        topic: topic.name,
-        recordKey: source.recordKey,
-        message,
-        pointer: f.pointer,
-        channel,
-      },
-    ];
-  });
-};
-
-/**
- * Gives each field that an enabled record reads a channel, binds it, and stores the
- * bindings on the cluster.
- */
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  if (config.device == null) throw new Error("Select a cluster for the task");
-  const cluster = await client.kafka.clusters.retrieve({ key: config.device });
-  const enabled = config.topics.flatMap((topic) =>
-    topic.records.filter(({ disabled }) => !disabled).map((rec) => ({ topic, rec })),
-  );
-  const messages = await ICD.retrieveMessages(
-    client,
-    enabled.map(({ rec }) => rec.icd),
-  );
-  // Every format is checked before any channel is created.
-  const bound = enabled.flatMap(({ topic, rec }) =>
-    rec.messages.map((_, read): BoundMessage => ({
-      ...ICD.boundMessage(
-        messages,
-        rec,
-        read,
-        `record ${recordLabel(rec)} in topic ${topic.name}`,
-      ),
-      topic,
-    })),
-  );
-  // A deploy that fails partway keeps the channels it made for the next one.
-  try {
-    const plans = await Task.planChannels(client, (planner) =>
-      planRead(planner, cluster, bound, writtenChannels(config.topics)),
-    );
-    for (const [i, b] of bound.entries()) await ICD.applyMessage(client, b, plans[i]);
-  } finally {
-    await bind(client, cluster, bound.flatMap(readBindings));
-  }
-  return [config, cluster.rack];
-};
 
 const useRedeployTooltip = () => {
   const topics = PForm.useFieldValue(root.config.topics);
@@ -1145,7 +847,5 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
-  onConfigure,
-  inputs: ({ topics }) => ICD.readInputs(topics.flatMap(({ records }) => records)),
   useRedeployTooltip,
 });

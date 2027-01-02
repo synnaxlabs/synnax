@@ -152,7 +152,6 @@ var _ = Describe("Legacy project bundles", func() {
 				Serial:     440010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT4,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T4Ports{}},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)

@@ -17,11 +17,19 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 )
 
-// MigrateLog lifts a v5 log to v6, which stores each channel color as a reference.
+// MigrateLog lifts a v5 log to v6, which stores each channel color as a reference. The
+// lines keep the 13 px and the weight of 400 that version 0.62 drew.
 func MigrateLog(ctx context.Context, old v5.Log) (Log, error) {
-	return autoMigrateLog(ctx, old)
+	l, err := autoMigrateLog(ctx, old)
+	if err != nil {
+		return Log{}, err
+	}
+	l.TextStyle = text.Ref{Variant: text.FixedRef{Size: 13, Weight: 400}}
+	return l, nil
 }
 
 // Migration lifts stored logs from v5 to v6.
@@ -42,3 +50,11 @@ func MigrateChannelEntry(
 	}
 	return entry, nil
 }
+
+// NameMigration corrects the name of each stored log that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Log",
+	func(l *Log) string { return l.Name },
+	func(l *Log, name string) { l.Name = name },
+)

@@ -7,7 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An Allen-Bradley read task reads the tags of one ControlLogix or CompactLogix controller
@@ -71,9 +71,9 @@ it adds a channel for each one.
 You can also click **Add channel**, enter the **Tag**, and select its **Data type**. Use
 this for one bit of an integer, such as `Faults.4`, which the browser does not list.
 
-The Console creates the channels and names each one after its tag, such as
-`Main_Pump_Speed`. When you read the same tag in another task, both tasks use the same
-channel.
+The Core creates the channels and names each one after its tag, such as
+`Main_Pump_Speed`. When you read the same tag in another task, that task gets a new
+channel, unless you select one that exists.
 
 Once the channel exists, **Data type** shows and changes the data type of the channel
 itself, for every plot and task that uses it. A running task writes the new type after
@@ -82,7 +82,8 @@ its next deploy. Samples that are already stored keep their data type.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -109,7 +110,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { logix } from "@synnaxlabs/client";
@@ -120,7 +122,7 @@ const speed = await client.channels.create({
   dataType: "float32",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Pump skid",
   rack: controller.rack,
   type: "logix_read",
@@ -144,7 +146,7 @@ await task.start();
 | Field                  | Default | Notes                                                                                                                                                                                              |
 | ---------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `device`               |         | The key of the controller.                                                                                                                                                                         |
-| `sample_rate`          | 10 Hz   | How often the Driver reads the tags. Up to 50,000 Hz, but the controller sets the real limit.                                                                                                      |
+| `sample_rate`          | 10 Hz   | How often the Driver reads the tags. Up to 10,000 Hz in the Console, but the controller sets the real limit.                                                                                       |
 | `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).                                                                                                                                            |
 | `nan_fill_enabled`     | `false` | A tag with a bad value writes NaN to its `float32` or `float64` channel, and the other channels keep their sample. Without it, one bad tag skips the sample of every channel that the task stores. |
 | `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).                                                                                                                                          |
@@ -154,14 +156,18 @@ await task.start();
 
 ## Channel options
 
-| Field       | Default     | Notes                                                                                                                                                                                                                 |
-| ----------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tag`       |             | The [name of the tag](#tag-names).                                                                                                                                                                                    |
-| `data_type` | `"float32"` | The data type of the channel that the Console creates for the tag: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. A channel that exists keeps its own. |
-| `channel`   |             | The key of the channel that records the value.                                                                                                                                                                        |
-| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is.                                                                                                                  |
-| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                                                                                                                           |
-| `disabled`  | `false`     | Leaves the channel out of the task.                                                                                                                                                                                   |
+| Field       | Default | Notes                                                                                                                                                                                                                         |
+| ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tag`       |         | The [name of the tag](#tag-names).                                                                                                                                                                                            |
+| `data_type` |         | The data type of the channel: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. Absent uses the type of the channel in `channel`, or `float32` for a new channel. |
+| `channel`   |         | The key of the channel that records the value.                                                                                                                                                                                |
+| `scale`     |         | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is.                                                                                                                          |
+| `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                                                                                                                                   |
+| `disabled`  | `false` | Leaves the channel out of the task.                                                                                                                                                                                           |
+
+With a scale, a new channel is a `float64`. An entry with a float `data_type` or a scale
+needs a `float32` or a `float64` channel. When you deploy the task, the Core changes an
+integer channel to a float.
 
 <Divider.Divider x />
 
@@ -173,6 +179,9 @@ be running.
 1. In the channel list, click **Tare** on a float channel. To tare several channels,
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 <Divider.Divider x />
 
@@ -196,6 +205,13 @@ names each channel, its tag, and one of these reasons:
 The task keeps running and reads the tags again at the next sample. While a tag has a
 bad value, the task stores no sample for any of its channels. To keep the others,
 disable the channel, or turn on NaN fill in the task.
+
+### "Values lose their fraction"
+
+A `REAL` or `LREAL` tag goes to an integer channel, so the task drops the fraction of
+each value. This happens when an entry has no `data_type`, or one that is not the type
+of its tag. Set `data_type` to the type of the tag, and deploy the task again. The Core
+then changes the channel to that type.
 
 ### The connection dropped
 

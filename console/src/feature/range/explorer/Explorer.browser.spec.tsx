@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,11 +17,14 @@ import {
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
+import { CSS } from "@synnaxlabs/lyra/css";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -32,22 +35,32 @@ import {
   useSyncExternalStore,
 } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Range } from "@/feature/range";
-import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
-import { createTabWrapper, openFilterProperty } from "@/platform/view/testutil";
+import {
+  createTabWrapper,
+  createTestView,
+  expectNarrowToolbar,
+  openFilterProperty,
+  openSortMenu,
+} from "@/platform/view/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   awaitTextEditing,
   awaitTextEditingElement,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
   createTestStore,
+  getCaret,
+  guideLineOf,
+  guideLinesShown,
   isPlutoDisabled,
   openContextMenu,
   openSubmenu,
@@ -377,6 +390,40 @@ describe("range/explorer/Explorer", () => {
       expect(screen.getByRole("button", { name: "last 7 days" })).toBeTruthy();
     });
 
+    /** Types a time into the From or To field of the time filter. */
+    const setBound = async (
+      time: HTMLElement,
+      name: string,
+      value: TimeStamp,
+    ): Promise<void> => {
+      fireEvent.click(within(time).getByRole("button", { name }));
+      const field = await waitFor(() => {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLInputElement)) throw new Error("no open editor");
+        return el;
+      });
+      fireEvent.change(field, { target: { value: localMinute(value) } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    };
+
+    it.each([
+      { name: "From", offset: TimeSpan.days(2), start: TimeSpan.ZERO },
+      { name: "To", offset: TimeSpan.days(-60), start: TimeSpan.days(-7) },
+    ])(
+      "should keep a $name outside the last week as the first edit of the filter",
+      async ({ name, offset, start }) => {
+        const date = new Date(TimeStamp.now().add(offset).date());
+        date.setSeconds(0, 0);
+        const typed = new TimeStamp(date);
+        await renderExplorer();
+        const time = await openFilterProperty("Time");
+        await setBound(time, name, typed);
+        const from = typed.add(start);
+        const shown = new TimeRange(from, from.add(TimeSpan.days(7))).toPrettyString();
+        expect(await screen.findByRole("button", { name: shown })).toBeTruthy();
+      },
+    );
+
     it("should keep the ranges in a custom time range and show it in its chip", async () => {
       const token = uniqueToken();
       // The editor reads minutes, so the bounds fall on whole minutes.
@@ -392,18 +439,11 @@ describe("range/explorer/Explorer", () => {
       await search(token);
       await findItem(outside.name);
       const time = await openFilterProperty("Time");
-      const setBound = async (name: string, value: TimeStamp): Promise<void> => {
-        fireEvent.click(within(time).getByRole("button", { name }));
-        const field = await waitFor(() => {
-          const el = document.activeElement;
-          if (!(el instanceof HTMLInputElement)) throw new Error("no open editor");
-          return el;
-        });
-        fireEvent.change(field, { target: { value: localMinute(value) } });
-        fireEvent.keyDown(field, { key: "Enter" });
-      };
-      await setBound("From", from);
-      await setBound("To", to);
+      await setBound(time, "From", from);
+      await setBound(time, "To", to);
+      await setBound(time, "To", from.sub(TimeSpan.hours(1)));
+      expect(await screen.findByText("End must not be before the start")).toBeTruthy();
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
       await waitFor(() => {
         expect(screen.queryByRole("listitem", { name: outside.name })).toBeNull();
         expect(itemOf(inside.name)).toBeTruthy();
@@ -431,7 +471,7 @@ describe("range/explorer/Explorer", () => {
     it("should show the chip of a stored view that filters by one label", async () => {
       const { label, labeled, other } = await createLabeled(uniqueToken());
       // A 0.61 view stores a sole labels filter outside an and.
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [label.key] },
@@ -693,15 +733,6 @@ describe("range/explorer/Explorer", () => {
         const { timeRange } = await client.ranges.retrieve(running.key);
         expect(timeRange.end.equals(TimeStamp.MAX)).toBe(false);
       });
-    });
-
-    it("should open the Sift upload modal on Upload to Sift", async () => {
-      await createSiftEnvironment(client);
-      const rng = await createRange(uniqueName("sift"));
-      await renderExplorer();
-      await openMenuOf(rng);
-      fireEvent.click(await menuItem("Upload to Sift"));
-      expect(await screen.findByText(`Upload ${rng.name} to Sift`)).toBeTruthy();
     });
 
     it("should copy a link to the range on Copy > Link", async () => {
@@ -1037,6 +1068,36 @@ describe("range/explorer/Explorer", () => {
       expect(tip.textContent).not.toContain("Running for");
     });
 
+    it.each([
+      ["light", theme.SYNNAX_LIGHT],
+      ["dark", theme.SYNNAX_DARK],
+    ])(
+      "should frame the bar of a range with no color as clearly as text in the %s theme",
+      async (_, spec) => {
+        const token = uniqueToken();
+        const rng = await createRange(`${token} plain`);
+        await renderExplorer();
+        await search(token);
+        fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+        // The bar moves from under the pointer if the search lands after the hover.
+        await findSearchedItem(rng.name, token);
+        const bar = await screen.findByLabelText(`Zoom to ${rng.name}`);
+        const parsed = theme.themeZ.parse(spec);
+        CSS.applyVars(bar, Theming.toCSSVars(parsed));
+        const { gray } = parsed.colors;
+        const fill = () => computed(bar, "background-color");
+        const tint = (percent: number) =>
+          resolve(`color-mix(in srgb, ${color.hex(gray.l9)} ${percent}%, transparent)`);
+        expect(
+          color.contrast(computed(bar, "border-top-color"), gray.l0),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(fill()).toBe(tint(22));
+        // The tooltip opens on a timer, which can fire before a slow hover returns.
+        await act(async () => await userEvent.hover(bar));
+        expect(fill()).toBe(tint(38));
+      },
+    );
+
     it("should zoom to a range on a click of its bar", async () => {
       const token = uniqueToken();
       const rng = await createRange(`${token} zoomed`);
@@ -1133,11 +1194,46 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(screen.getByRole("button", { name: /List/ }));
       await waitFor(() => expect(listed()).toEqual(names));
     });
+
+    it.each(["Tree", "Timeline"])(
+      "should draw a guide line under the caret of an open range on hover in a %s",
+      async (layout) => {
+        const token = uniqueToken();
+        const parent = await createRange(`${token} parent`);
+        const child = await createRange(`${token} child`, { parent: parent.key });
+        await renderExplorer();
+        fireEvent.click(await screen.findByRole("button", { name: layout }));
+        // A search opens the ranges above its matches.
+        await search(token);
+        const childItem = await findSearchedItem(child.name, token);
+        const caret = centerOf(getCaret(itemOf(parent.name)));
+        expect(Math.abs(guideLineOf(childItem) - caret)).toBeLessThan(1);
+        expect(guideLinesShown(childItem)).toBe(false);
+        await userEvent.hover(childItem);
+        expect(guideLinesShown(childItem)).toBe(true);
+      },
+    );
+  });
+
+  describe("sort", () => {
+    it("should center the icons of the filter and the sort in a narrow pane", async () => {
+      await renderExplorer(client, { width: "270px" });
+      await expectNarrowToolbar();
+    });
+
+    it("should offer the three sorts of ranges", async () => {
+      await renderExplorer();
+      expect(await openSortMenu("Newest first")).toEqual([
+        "Newest first",
+        "Oldest first",
+        "Name",
+      ]);
+    });
   });
 
   describe("stored view", () => {
     it("should save the sort and the layout to the view", async () => {
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
       });
@@ -1239,7 +1335,7 @@ describe("range/explorer/Explorer", () => {
 
     it("should show a stored view read-only to a subject who cannot update views", async () => {
       const { label: lbl, labeled } = await createLabeled(uniqueToken());
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [lbl.key] },

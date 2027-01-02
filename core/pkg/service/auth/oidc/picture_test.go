@@ -40,9 +40,10 @@ var _ = Describe("Pictures", func() {
 		cfg.DB = fresh
 		cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
 		if cfg.Providers == nil {
-			cfg.Providers = []oidc.Provider{
-				{Name: "idp", Issuer: p.Issuer(), ClientID: testutil.ClientID},
-			}
+			cfg.Providers = []oidc.Provider{{
+				Name: "idp", Issuer: p.Issuer(), ClientID: testutil.ClientID,
+				UserCreationEnabled: true,
+			}}
 		}
 		return run(MustOpen(oidc.OpenService(ctx, cfg)))
 	}
@@ -132,7 +133,7 @@ var _ = Describe("Pictures", func() {
 		It("Should refuse a picture on a private network", func(ctx SpecContext) {
 			Expect(download(ctx, testutil.Grant{
 				Picture: "https://169.254.169.254/latest/meta-data",
-			})).Error().To(MatchError(ContainSubstring("is not a public address")))
+			})).Error().To(MatchError(ContainSubstring("is not public")))
 		})
 		It("Should refuse an answer that is not a success", func(ctx SpecContext) {
 			Expect(download(ctx, testutil.Grant{
@@ -154,10 +155,11 @@ var _ = Describe("Pictures", func() {
 			calls = nil
 			return oidc.ServiceConfig{
 				Providers: []oidc.Provider{{
-					Name:             "idp",
-					Issuer:           provider.Issuer(),
-					ClientID:         testutil.ClientID,
-					PicturesDisabled: disabled,
+					Name:                "idp",
+					Issuer:              provider.Issuer(),
+					ClientID:            testutil.ClientID,
+					UserCreationEnabled: true,
+					PicturesDisabled:    disabled,
 				}},
 				CopyPicture: func(l oidc.Link, a oidc.Account) {
 					calls = append(calls, call{
@@ -181,11 +183,11 @@ var _ = Describe("Pictures", func() {
 		})
 		It("Should hand over no refused login", func(ctx SpecContext) {
 			cfg := recording(ctx, false)
-			cfg.Providers[0].UserCreationDisabled = true
+			cfg.Providers[0].UserCreationEnabled = false
 			svc = openWith(ctx, provider, cfg)
 			Expect(svc.Authenticate(
 				ctx, proof(grant(provider, testutil.Grant{})),
-			)).Error().To(MatchError(auth.ErrInvalidCredentials))
+			)).Error().To(MatchError(auth.ErrAccountUnlinked))
 			Expect(calls).To(BeEmpty())
 		})
 		It("Should hand over no login of a provider that cannot send a picture", func(

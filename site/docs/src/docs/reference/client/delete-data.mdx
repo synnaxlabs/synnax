@@ -6,15 +6,16 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Delete the samples of one or more channels in a time range. The channels stay, so you
 can write new samples to the time range. To delete a channel, see
 [Rename and delete channels](/reference/channels/rename-and-delete). To have the Core
-delete old data on its own, see [Cleanup rules](/reference/client/cleanup-rules).
+delete old data on its own, see [Retention rules](/reference/client/retention-rules).
 
 <Divider.Divider x />
 
@@ -38,6 +39,9 @@ The time range includes its start and excludes its end.
    times. You can also drag on the timeline, or click a range or a bar on it.
 4. Read the size of the data and the ranges that lose data, then click **Delete**. The
    button shows the size, such as "Delete 268 MB".
+
+To delete a part of the data of one channel, open the page of the channel and drag over
+the bars under **Saved data**. Then click <Icon.Delete /> in the header of the section.
 
 **Delete data** shows only when your user has permission to delete data.
 
@@ -142,11 +146,11 @@ await client.delete(["temperature", "pressure"], tr, { keepRanges: true });
 
 </Client.Tabs>
 
-The Core deletes the newest data first. When it fails, the older data stays, and you can
-send the same delete again. A very large delete, such as one of hundreds of channels
-that keeps thousands of ranges, can take longer than the client waits for an answer. The
-client then raises a timeout, the Core stops, and the same delete goes on where it
-stopped.
+The Core deletes from at most 500 channels at a time, the newest data first. When it
+fails, the rest of the data stays, and you can send the same delete again. A very large
+delete, such as one of hundreds of channels that keeps thousands of ranges, can take
+longer than the client waits for an answer. The client then raises a timeout, the Core
+stops, and the same delete goes on where it stopped.
 
 <Divider.Divider x />
 
@@ -216,11 +220,20 @@ measures every channel whose data your user can read.
 
   <Fragment slot="console">
 
-Open the [delete dialog](#delete-a-time-range). Its list shows the size of the saved
-data of each channel and folder. To put the largest first, click **Name** at the top of
-the list.
+Open **Settings**, then **Disk space**, or run the "Show disk space" command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette). The
+page shows what Synnax uses, how much space is free, about when the disk will be full,
+and which folders fill it over time.
 
-  </Fragment>
+- To see what is in a folder, click its name.
+- To limit what a folder keeps, click the time in the **Deletes after** column. See
+  [Retention rules](/reference/client/retention-rules).
+- To delete data now, right-click the folder and select **Delete data**.
+
+The page of a channel shows the same for one channel: under **Saved data**, its size,
+when it saved data, and how long the data stays.
+
+</Fragment>
 
   <Fragment slot="python">
 
@@ -236,6 +249,15 @@ To measure only some channels, or some time ranges, give them.
 ```python
 usage = client.disk_usage(["temperature", "pressure"], [tr])
 print(usage.time_ranges[0])
+```
+
+To see how full the disk of the Core is, read `disk`. The Core stops saving telemetry
+when `free` is down to `reserve`. A Core that keeps its data in memory has no `disk`.
+
+```python
+disk = client.disk_usage().disk
+if disk is not None:
+    print(disk.free, disk.size)
 ```
 
   </Fragment>
@@ -257,6 +279,14 @@ const usage = await client.diskUsage(["temperature", "pressure"], [tr]);
 console.log(usage.timeRanges[0].toString());
 ```
 
+To see how full the disk of the Core is, read `disk`. The Core stops saving telemetry
+when `free` is down to `reserve`. A Core that keeps its data in memory has no `disk`.
+
+```typescript
+const { disk } = await client.diskUsage();
+if (disk != null) console.log(disk.free.toString(), disk.size.toString());
+```
+
   </Fragment>
 
 </Client.Tabs>
@@ -271,6 +301,8 @@ In code, the answer has these fields:
   their times in each time range that you give.
 - `unread` lists the channels whose size can be too low, because the Core could not read
   all the records of their files.
+- `disk` holds the `size` of the disk, its `free` space, and the `reserve`: the free
+  space at which the Core stops saving.
 
 <Divider.Divider x />
 

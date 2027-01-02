@@ -144,7 +144,7 @@ var _ = Describe("Resources", func() {
 			[]resource.ID{{Type: resource.TypeChannel, Key: "pump"}},
 		)).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("pump is not a valid channel key")),
+			MatchError(ContainSubstring("\"pump\" is not a valid channel key")),
 		))
 	})
 
@@ -198,7 +198,7 @@ var _ = Describe("Resource helpers", func() {
 			}
 			Expect(channel.KeysFromResourceIDs(ids)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("a is not a valid channel key")),
+				MatchError(ContainSubstring("\"a\" is not a valid channel key")),
 			))
 		})
 	})
@@ -268,12 +268,8 @@ var _ = Describe("Resource", Ordered, func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &inlet)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &outlet)
-				})).To(Succeed())
+				Create(ctx, db, svc, &inlet)
+				Create(ctx, db, svc, &outlet)
 				q := search.Query[resource.ID]{Term: "turbopump inlet", Limit: 10}
 				Expect(
 					MustSucceed(svc.Resources().Search(ctx, db, q)).Keys,

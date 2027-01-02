@@ -93,9 +93,11 @@ func openBench(
 	return db, runBench(b, db)
 }
 
-// openBenchDB opens and runs a new database until b ends.
+// openBenchDB opens and runs a new database until b ends. It has noRoom, so the samples
+// stay as they are written, unless opts give it room.
 func openBenchDB(b *testing.B, mem bool, opts ...cesium.Option) *cesium.DB {
 	b.Helper()
+	opts = append([]cesium.Option{noRoom()}, opts...)
 	db, end := openBench(b, benchRoot(b, mem), opts...)
 	b.Cleanup(end)
 	return db
@@ -360,7 +362,9 @@ func waitUntil(b *testing.B, name string, done func() (bool, error)) {
 
 // benchClock returns a clock that a benchmark moves by hand.
 func benchClock() *timetestutil.Clock {
-	return timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+	return timetestutil.NewClock(
+		time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+	)
 }
 
 // dailyDB is a database in memory whose switches a benchmark makes by moving its clock,

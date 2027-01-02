@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ from synnax.framer.frame import (
     datetime_index_of,
     is_dataframe,
 )
+from synnax.framer.unit import ReadUnits, UnitParams, units_of_write
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -38,6 +40,7 @@ from synnax.telem import (
     Reduction,
     Series,
 )
+from synnax.util import key_of
 from x.telem import JSON_SAMPLE_TYPES, is_crude_series
 
 
@@ -72,6 +75,7 @@ class ReadFrameAdapter:
     # last one when two name it.
     _columns: dict[channel.Key, channel.Lookup]
     _rank: dict[channel.Key | str, int]
+    _units: ReadUnits
     retriever: Retriever
     keys: list[channel.Key]
     codec: Codec
@@ -90,10 +94,20 @@ class ReadFrameAdapter:
         self._names = {}
         self._columns = {}
         self._rank = {}
+        self._units = ReadUnits(retriever)
         self.keys = []
         self.codec = Codec()
 
+    def open(self, channels: channel.Params, unit: UnitParams | None = None) -> None:
+        """Sets the channels of the adapter, and the unit of their samples. Without a
+        unit, each channel comes in its own.
+        """
+        read = self.retrieve(channels)
+        self._units = ReadUnits(self.retriever, unit, read.lookups, read.found)
+        self.apply(read)
+
     def update(self, channels: channel.Params) -> None:
+        """Replaces the channels. A channel that the adapter had keeps its unit."""
         self.apply(self.retrieve(channels))
 
     def retrieve(self, channels: channel.Params) -> ReadChannels:
@@ -109,6 +123,7 @@ class ReadFrameAdapter:
         """Replaces the channels of the adapter without blocking."""
         lookups, found, fetched = channels.lookups, channels.found, channels.fetched
         self.keys = [ch.key for ch in fetched]
+        self._units.update(fetched)
         # The Core counts every update that carries keys, and both sides must agree on
         # the sequence number of each codec state.
         if len(self.keys) > 0:
@@ -123,13 +138,34 @@ class ReadFrameAdapter:
             self._rank.setdefault(key, i)
             self._rank.setdefault(self._columns[key], i)
 
-    def adapt(self, fr: Frame) -> Frame:
-        """Sorts the frame's series into the order of the requested channels, and
-        records the channel names and the time series of each clock in the frame, so a
-        frame that holds only time still times the samples of an earlier frame.
-        When any channel was requested by path, the frame is keyed by the lookup that
-        names each channel.
+    def take_units(self) -> channel.UnitSelection | None:
+        """Returns the units for the next request, or None for none."""
+        return self._units.take()
+
+    def fix_units(self, answer: channel.UnitSelection | None) -> None:
+        """Takes the units that the Core answered a request with."""
+        if answer is not None:
+            self._units.fix(answer)
+
+    def knows_units(self, fr: Frame) -> bool:
+        """Returns False when an adapt of fr blocks on the Core to retrieve a unit."""
+        return self._units.knows(fr)
+
+    def learn_units(self, fr: Frame) -> None:
+        """Retrieves the units that an adapt of fr needs, so that the adapt does not
+        block. Can run in a thread.
         """
+        self._units.learn(fr)
+
+    def adapt(self, fr: Frame) -> Frame:
+        """Sorts the frame's series into the order of the requested channels, gives each
+        one its unit, and records the channel names and the time series of each clock in
+        the frame, so a frame that holds only time still times the samples of an earlier
+        frame. When any channel was requested by path, the frame is keyed by the lookup
+        that names each channel.
+        """
+        self._units.learn(fr)
+        self._units.label(fr)
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
             ((k, s) for k, s in fr.items() if k in self._rank),
@@ -240,12 +276,23 @@ def _is_frame(data: object) -> bool:
     return isinstance(data, (Frame, FramePayload)) or is_dataframe(data)
 
 
+def _one_unit(units: Iterable[str]) -> str:
+    """Returns the one unit in units, where empty text is no unit."""
+    found = list(dict.fromkeys(u for u in units if u != "")) or [""]
+    if len(found) > 1:
+        raise ValidationError(
+            "one channel of a write cannot hold samples in several units: "
+            + ", ".join(found)
+        )
+    return found[0]
+
+
 def _joined(data: MultiSeries, data_type: DataType) -> Series:
     """Returns the samples of data in one series. A read gives several series for a
     channel with gaps, and none for one with no samples.
 
     :param data_type: The data type of the result when data holds no series.
-    :raises ValidationError: If the series of data differ in their data types.
+    :raises ValidationError: If the series of data differ in data type or in unit.
     """
     data_types = list(dict.fromkeys(s.data_type for s in data.series)) or [data_type]
     if len(data_types) > 1:
@@ -253,7 +300,9 @@ def _joined(data: MultiSeries, data_type: DataType) -> Series:
             "one channel of a write cannot hold series of several data types: "
             + ", ".join(map(str, data_types))
         )
-    return Series(b"".join(s.data for s in data.series), data_type=data_types[0])
+    unit = _one_unit(s.unit for s in data.series)
+    samples = b"".join(s.data for s in data.series)
+    return Series(samples, data_type=data_types[0], unit=unit)
 
 
 class WriteFrameAdapter:
@@ -277,6 +326,8 @@ class WriteFrameAdapter:
     time_groups: list[list[channel.Key]] | None
     time_of: channel.Key | None
     arrival_timed: bool
+    # units holds the unit of each channel that the writer names one for, as text.
+    units: dict[channel.Key, str]
 
     def __init__(
         self,
@@ -300,6 +351,7 @@ class WriteFrameAdapter:
         self.time_groups = None
         self.time_of = None
         self.arrival_timed = False
+        self.units = {}
 
     def update(
         self,
@@ -308,6 +360,7 @@ class WriteFrameAdapter:
         time_groups: Sequence[channel.Params] | None = None,
         time_of: channel.Key | str | channel.Payload | None = None,
         arrival_timed: bool = False,
+        unit: UnitParams | None = None,
     ) -> None:
         lookups = channel.lookups(channels)
         groups = [channel.lookups(g) for g in time_groups or []]
@@ -317,6 +370,7 @@ class WriteFrameAdapter:
         refs = list(dict.fromkeys(chain(lookups, *groups, sources)))
         by_ref = dict(zip(refs, self.retriever.look_up(refs), strict=True))
         found = [by_ref[ref] for ref in lookups]
+        self.units = units_of_write(unit, lookups, found, self.retriever)
         self.time_groups = (
             None
             if time_groups is None
@@ -464,7 +518,7 @@ class WriteFrameAdapter:
         if isinstance(ch, channel.Key):
             return ch
         if isinstance(ch, channel.Payload):
-            return ch.key
+            return key_of("channel", ch)
         key = self._adapter.get(ch)
         if key is None:
             key = self.retriever.look_up(ch)[0].key
@@ -515,6 +569,7 @@ class WriteFrameAdapter:
             frame.append(TIME, Series(stamps))
             frame = self._expand_time(frame)
 
+        units: dict[channel.Key, str] = {}
         for i, (col, series) in enumerate(
             zip(frame.channels, frame.series, strict=True)
         ):
@@ -522,6 +577,8 @@ class WriteFrameAdapter:
             # A clock holds converted time.
             if ch is None:
                 continue
+            if series.unit != "":
+                units[ch.key] = _one_unit([units.get(ch.key, ""), series.unit])
             if series.data_type != ch.data_type:
                 if self._strict_data_types:
                     raise PathError(
@@ -546,7 +603,22 @@ class WriteFrameAdapter:
                         stacklevel=3,
                     )
                 frame.series[i] = series.astype(ch.data_type)
+        self._check_units(units)
         return frame
+
+    def _check_units(self, units: dict[channel.Key, str]) -> None:
+        """Raises a ValidationError if the writer takes samples in another unit."""
+        for key, unit in units.items():
+            ch = self._channels[key]
+            if key in self.units or ch.unit in ("", unit):
+                continue
+            # The name of a channel in a folder does not find it.
+            label = next((ref for ref, k in self._adapter.items() if k == key), key)
+            fix = unit if len(self._keys) == 1 else {label: unit}
+            raise ValidationError(
+                f"the samples are in {unit} and channel {ch.name} is in {ch.unit}: "
+                f"pass unit={json.dumps(fix, ensure_ascii=False)}"
+            )
 
     def _open_clocks(self, channels: Sequence[channel.Key | str]) -> list[channel.Key]:
         """Returns each clock of channels, once."""
@@ -725,7 +797,12 @@ class WriteFrameAdapter:
         if data_type not in (DataType.JSON, DataType.VIDEO) or isinstance(
             data, (Series, MultiSeries, bytes)
         ):
-            return Series(data)
+            try:
+                return Series(data)
+            except OverflowError:
+                # Only uint64 holds an integer that int64 cannot.
+                if data_type != DataType.UINT64:
+                    raise
         return Series(data, data_type=data_type)
 
     def _is_json(self, key: channel.Key | str) -> bool:

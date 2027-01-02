@@ -23,6 +23,34 @@ import (
 )
 
 var _ = Describe("IR", func() {
+	Describe("WithRuntimeUnits", func() {
+		It("Should drop the units that no runtime reads from a copy", func() {
+			psi := &types.Unit{
+				Dimensions: types.DimPressure,
+				Scale:      6894.757,
+				Name:       "psi",
+			}
+			params := func(unit *types.Unit) types.Params {
+				return types.Params{
+					{Name: "a", Type: types.WithUnit(types.F64(), unit)},
+				}
+			}
+			withUnit := func(unit *types.Unit) ir.IR {
+				return ir.IR{
+					Functions: ir.Functions{{
+						Key: "f", Inputs: params(unit), Outputs: params(unit),
+					}},
+					Nodes: ir.Nodes{{
+						Key: "n", Inputs: params(unit), Outputs: params(unit),
+					}},
+				}
+			}
+			i := withUnit(psi)
+			Expect(i.WithRuntimeUnits()).To(Equal(withUnit(nil)))
+			Expect(i).To(Equal(withUnit(psi)))
+		})
+	})
+
 	Describe("IsZero", func() {
 		DescribeTable(
 			"Classification",

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,6 +111,7 @@ export const Numeric = ({
   children,
   disabled,
   onBlur,
+  onKeyDown,
   size,
   color,
   emptyValue,
@@ -215,6 +216,7 @@ export const Numeric = ({
       disabled={disabled}
       selectOnFocus={selectOnFocus}
       onKeyDown={(e) => {
+        onKeyDown?.(e);
         // Esc cancels typed text, so the blur that follows commits nothing.
         if (e.key === "Escape") {
           evaluation.current++;

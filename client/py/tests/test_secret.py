@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -17,6 +17,16 @@ from x import filter
 from x.testutil import assert_eventually, untyped
 
 
+def _create_scanner(client: sy.Synnax, rack_key: rack.Key) -> sy.Task:
+    """Creates a Sift scan task on the rack, which a grant names."""
+    return client.tasks.create(
+        name=f"Grant scanner {uuid4()}",
+        type="sift_scan",
+        config={"rate": 1},
+        rack=rack_key,
+    )
+
+
 @pytest.mark.secret
 class TestSecret:
     def test_create_stored(self, client: sy.Synnax) -> None:
@@ -26,6 +36,18 @@ class TestSecret:
         assert isinstance(s, secret.StoredSecret)
         assert s.name == name
         assert s.updated > 0
+
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should keep a handle, and make one from the name when there is none."""
+        id_ = uuid4().hex
+        given, made = client.secrets.create(
+            [
+                secret.NewStored(name=f"Password {id_}", handle=f"db_{id_}", value="a"),
+                secret.NewStored(name=f"MQTT Password {id_}", value="b"),
+            ]
+        )
+        assert given.handle == f"db_{id_}"
+        assert made.handle == f"mqtt_password_{id_}"
 
     def test_create_file(self, client: sy.Synnax) -> None:
         """Should create a file secret on a rack."""
@@ -225,12 +247,7 @@ class TestSecret:
     def test_grant(self, client: sy.Synnax) -> None:
         """Should return the key of a new grant each time."""
         r = client.racks.create(name="Grant rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=r.key,
-        )
+        t = _create_scanner(client, r.key)
         s = client.secrets.create(
             secret.NewStored(name=f"Grant {uuid4()}", value="abc")
         )
@@ -249,12 +266,7 @@ class TestSecret:
     def test_grant_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no secret has a key."""
         r = client.racks.create(name="Grant rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=r.key,
-        )
+        t = _create_scanner(client, r.key)
         key = uuid4()
         with pytest.raises(sy.NotFoundError, match=f"Secrets with keys \\[{key}\\]"):
             client.secrets.grant(
@@ -265,12 +277,7 @@ class TestSecret:
         """Should raise ValidationError when the task is not on the subject rack."""
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=other.key,
-        )
+        t = _create_scanner(client, other.key)
         s = client.secrets.create(
             secret.NewStored(name=f"Grant {uuid4()}", value="abc")
         )
@@ -284,12 +291,7 @@ class TestSecret:
         another rack."""
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
-        t = client.tasks.create(
-            name=f"Grant scanner {uuid4()}",
-            type="sift_scan",
-            config={"rate": 1},
-            rack=r.key,
-        )
+        t = _create_scanner(client, r.key)
 
         def file(name: str, rack_key: int) -> certificate.Certificate:
             return client.certificates.create(

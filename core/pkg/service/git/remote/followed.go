@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,12 +105,18 @@ func (s *Service) CatchUp(
 	}
 	w := s.cfg.Git.NewWriter(tx)
 	base, err := w.MergeBase(ctx, f.Own, f.Theirs)
-	if err != nil || base == "" {
-		return f, err
+	if err != nil {
+		return Followed{}, err
+	}
+	if base == "" {
+		return f, nil
 	}
 	to, conflicts, err := w.Merge(ctx, mergeOf(f, base, author))
-	if err != nil || len(conflicts) > 0 {
-		return f, err
+	if err != nil {
+		return Followed{}, err
+	}
+	if len(conflicts) > 0 {
+		return f, nil
 	}
 	if err = w.Reset(ctx, f.Remote.Branch, f.Own, to); err != nil {
 		return Followed{}, err

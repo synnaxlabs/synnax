@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type Synnax } from "@synnaxlabs/client";
+import {
+  lineplot,
+  NotFoundError,
+  panel,
+  type project,
+  type Synnax,
+  TooLargeError,
+} from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
@@ -18,9 +25,10 @@ import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { dropHighlight, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Panel as PPanel } from "@synnaxlabs/pluto";
+import { LinePlot, Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -39,6 +47,7 @@ import { Panel as PlatformPanel } from "@/platform/panel";
 import { createServerPanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import {
+  CaptureStatuses,
   type ConsolePreloadedState,
   createConsoleWrapper,
   getBySelector,
@@ -125,7 +134,27 @@ const CancelProbeContent: PlatformPanel.Content = () => {
   );
 };
 
+const MissingName: PlatformPanel.TabName = () => {
+  throw new NotFoundError("missing");
+};
+
 const REGISTRY: PlatformPanel.Tabs = {
+  missingProbe: {
+    title: "Probe",
+    Content: ProbeContent,
+    Name: MissingName,
+    Icon: ProbeIcon,
+  },
+  [lineplot.TYPE_RESOURCE_ID.type]: {
+    title: "Line plot",
+    Content: ProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+    Guard: PlatformPanel.createGuard(LinePlot),
+    restore: async () => {
+      throw new TooLargeError("the request to http://core has 5349087 bytes");
+    },
+  },
   probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
   tabProbe: {
     title: "Probe",
@@ -342,6 +371,77 @@ describe("Panel.Mosaic keep-alive", () => {
   });
 });
 
+describe("Panel.Mosaic tab names", () => {
+  const renderPanel = async (
+    tab: panel.Tab,
+    project?: project.Key,
+    onStatuses: (statuses: Status.NotificationSpec[]) => void = () => {},
+  ): Promise<void> => {
+    const { key } = await createServerPanel(
+      client,
+      { variant: "leaf", tabs: [tab] },
+      project,
+    );
+    const { wrapper } = await setup(hydrated(key));
+    render(
+      <>
+        <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
+        <CaptureStatuses onStatuses={onStatuses} />
+      </>,
+      { wrapper, onCaughtError: () => {} },
+    );
+    await screen.findByText(`content-${key}`);
+  };
+
+  it("should fade the long name of a deleted component", async () => {
+    const project = await createPanelProject(client);
+    const name = `${uniqueName("plot")} with a long name `.repeat(4).trim();
+    const plot = await client.linePlots.create({ project, name });
+    await renderPanel(
+      {
+        variant: "resource",
+        key: uuid.create(),
+        resource: lineplot.resourceID(plot.key),
+      },
+      project,
+    );
+    await act(async () => await client.linePlots.delete(plot.key));
+    const text = await screen.findByText(name);
+    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+  });
+
+  it("should say that a component is too large to restore, with no size or URL", async () => {
+    const project = await createPanelProject(client);
+    const name = uniqueName("plot");
+    const plot = await client.linePlots.create({ project, name });
+    let statuses: Status.NotificationSpec[] = [];
+    await renderPanel(
+      {
+        variant: "resource",
+        key: uuid.create(),
+        resource: lineplot.resourceID(plot.key),
+      },
+      project,
+      (s) => (statuses = s),
+    );
+    await act(async () => await client.linePlots.delete(plot.key));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(statuses).toHaveLength(1));
+    expect(statuses[0]).toMatchObject({
+      variant: "error",
+      name,
+      message: "Failed to restore resource",
+      description: "The resource is larger than the Core takes.",
+    });
+    expect(statuses[0]).not.toHaveProperty("details");
+  });
+
+  it("should say that a component with no document is not found", async () => {
+    await renderPanel({ variant: "view", key: uuid.create(), type: "missingProbe" });
+    expect(await screen.findByText("Not found")).toBeTruthy();
+  });
+});
+
 describe("Panel.Mosaic not found", () => {
   it("should load the panel when retry is clicked after it exists again", async () => {
     const key = uuid.create();
@@ -545,6 +645,61 @@ describe("Panel.Mosaic overlay", () => {
   });
 });
 
+describe("Panel.Mosaic flash", () => {
+  it("should show the flash of the session, then end it there", async () => {
+    const tabKey = uuid.create();
+    const { key } = await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [{ variant: "view", key: tabKey, type: "probe" }],
+    });
+    const { wrapper, store } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    await screen.findByText(`content-${key}`);
+    const flashes = () => document.querySelectorAll(".pluto-panel-mosaic__flash");
+    await withMotionAsync(async () => {
+      act(() => void store.dispatch(Session.Panel.flashTab({ tabKey })));
+      expect(flashes()).toHaveLength(2);
+      await waitFor(() => expect(flashes()).toHaveLength(0), { timeout: 5000 });
+    });
+    const { flashing } = Session.Panel.selectActiveWindow(store.getState())!.state;
+    expect(flashing).toBeUndefined();
+  });
+});
+
+describe("Panel.Mosaic mark", () => {
+  const held = () => document.querySelectorAll(".pluto-panel-mosaic__flash--held");
+
+  it("should hold a mark on the tab of the marked resource until it clears", async () => {
+    const project = await createPanelProject(client);
+    const plot = await client.linePlots.create({ project, name: uniqueName("plot") });
+    const id = lineplot.resourceID(plot.key);
+    const other = lineplot.resourceID(
+      (await client.linePlots.create({ project, name: uniqueName("other") })).key,
+    );
+    const { key } = await createServerPanel(
+      client,
+      {
+        variant: "leaf",
+        tabs: [{ variant: "resource", key: uuid.create(), resource: id }],
+      },
+      project,
+    );
+    const { wrapper, store } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    await screen.findByText(`content-${key}`);
+    act(() => void store.dispatch(Session.Panel.mark({ id: other })));
+    expect(held()).toHaveLength(0);
+    act(() => void store.dispatch(Session.Panel.mark({ id })));
+    await waitFor(() => expect(held()).toHaveLength(2));
+    act(() => void store.dispatch(Session.Panel.clearMarked({ id })));
+    expect(held()).toHaveLength(0);
+  });
+});
+
 describe("Panel.Mosaic key area", () => {
   beforeEach(() => {
     commandRuns.length = 0;
@@ -560,40 +715,6 @@ describe("Panel.Mosaic key area", () => {
     fireEvent.keyDown(document.body, { code: "F8", key: "F8" });
     fireEvent.keyUp(document.body, { code: "F8", key: "F8" });
   };
-
-  it("should name the area of the focused tab with the title of its tab type", async () => {
-    const tab = keyProbeTab();
-    const pan = await createServerPanel(client, {
-      variant: "leaf",
-      tabs: [tab],
-    });
-    const { wrapper, store } = await setup();
-    const contexts: Shortcut.ContextValue[] = [];
-    const ReadContext = (): null => {
-      contexts.push(Shortcut.useContext());
-      return null;
-    };
-    render(
-      <>
-        <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
-        <ReadContext />
-      </>,
-      { wrapper },
-    );
-    act(() => void store.dispatch(Session.Panel.select({ key: pan.key })));
-    expect(await screen.findByText(`tab-content-${tab.key}`)).toBeTruthy();
-    act(
-      () =>
-        void store.dispatch(
-          Session.Panel.internalSelectTab({
-            key: pan.key,
-            tabKey: tab.key,
-            otherTabKeys: [tab.key],
-          }),
-        ),
-    );
-    expect(contexts.at(-1)?.areaOf(PROBE_COMMAND)).toEqual("Probe");
-  });
 
   it("should only let the focused tab hear a key", async () => {
     const tabA = keyProbeTab();

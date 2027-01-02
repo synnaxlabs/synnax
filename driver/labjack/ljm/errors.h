@@ -20,7 +20,7 @@
 #include "driver/labjack/ljm/api.h"
 
 namespace driver::labjack::ljm {
-static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
+inline const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
     {"LJME_FRAMES_OMITTED_DUE_TO_PACKET_SIZE",
      "Some read/write operation(s) were not sent to the device because the "
      "Feedback command being created was too large for the device, given the "
@@ -242,7 +242,7 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
      "The LJM stream buffer was filled with stream data and stream was "
      "stopped. See "
      "https://labjack.com/support/software/api/ljm/"
-     "streaming-lots-of-9999-values"},
+     "streaming-lots-of-9999-values."},
     {"LJME_COULD_NOT_START_STREAM",
      "LJM could not start stream. Input may have incorrect or a different "
      "error may have occurred."},
@@ -403,16 +403,16 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
     {"HW_CNTRA_NOT_AVAILABLE",
      "Counter A is being used by another system. Typically this is due to a "
      "high speed counter being enabled while trying to enable a DIO_EF clock "
-     "that requires the same resource or vise-versa"},
+     "that requires the same resource or vise-versa."},
     {"HW_CNTRB_NOT_AVAILABLE",
      "Counter B is being used by another system. Typically this is due to a "
      "high speed counter being enabled while trying to enable a DIO_EF clock "
-     "that requires the same resource or vise-versa"},
+     "that requires the same resource or vise-versa."},
     {"HW_CNTRC_NOT_AVAILABLE", "Counter C is being used by another system."},
     {"HW_CNTRD_NOT_AVAILABLE",
      "Counter D is being used by another system. Typically this is due to a "
      "high speed counter that shares a resource with the stream clock being "
-     "enabled while trying to enable stream mode or vise-versa"},
+     "enabled while trying to enable stream mode or vise-versa."},
     {"HW_DAC1_NOT_AVAILABLE",
      "DAC1 is an active stream out target and therefore unavailable."},
     {"HW_LEDS_NOT_AVAILABLE",
@@ -435,7 +435,7 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
     {"EF_DIVISOR_VALUE_INVALID",
      "The specified divisor value is not supported. Supported values are: "
      "1,2,4,8,16,32,64,256. This code was formerly named "
-     "EF_PRESCALE_VALUE_INVALID"},
+     "EF_PRESCALE_VALUE_INVALID."},
     {"EF_PIN_RESERVED", "The pin is already in use by another system."},
     {"EF_INVALID_DIO_NUMBER",
      "The specified DIO_EF address is not supported on this device."},
@@ -571,7 +571,7 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
      "the maximum TX buffer size. Only data up to the maximum buffer size was "
      "placed in the TX buffer."},
     {"I2C_SPEED_TOO_LOW",
-     "The throttle setting is too low, watchdog may fire. Minimum value = 46000"},
+     "The throttle setting is too low, watchdog may fire. Minimum value = 46000."},
     {"SBUS_COMM_TIME_OUT", "Slave device did not respond."},
     {"SBUS_NO_ACK", "Slave device did not acknowledge the data transfer."},
     {"SBUS_INVALID_DIO_NUM", "Attempted to set an invalid pin."},
@@ -710,13 +710,13 @@ inline const x::errors::Error VOLTAGE_OUT_OF_RANGE = CRITICAL_ERROR.sub(
 );
 
 /// @brief the message of every UNREACHABLE error.
-const std::string
+inline const std::string
     UNREACHABLE_MESSAGE = "The Driver cannot reach the device. Check the "
                           "USB cable or the network, and close other "
                           "programs that use the device, such as Kipling.";
 
 /// @brief the LJM error codes of a lost connection.
-const std::set<int> UNREACHABLE_CODES = {
+inline const std::set<int> UNREACHABLE_CODES = {
     LJME_MBE10_GATEWAY_PATH_UNAVAILABLE,
     LJME_MBE11_GATEWAY_TARGET_NO_RESPONSE,
     LJME_DEVICE_NOT_OPEN,
@@ -738,7 +738,7 @@ const std::set<int> UNREACHABLE_CODES = {
 };
 
 /// @brief the LJM error codes that a retry or a new stream can clear.
-const std::set<int> TEMPORARY_CODES = {
+inline const std::set<int> TEMPORARY_CODES = {
     LJME_MBE5_ACKNOWLEDGE,
     LJME_MBE6_SLAVE_DEVICE_BUSY,
     LJME_INVALID_TRANSACTION_ID,
@@ -747,7 +747,7 @@ const std::set<int> TEMPORARY_CODES = {
 };
 
 /// @brief the names of device errors that stop a stream, which a new stream clears.
-const std::set<std::string> TEMPORARY_DEVICE_ERRORS = {
+inline const std::set<std::string> TEMPORARY_DEVICE_ERRORS = {
     "STREAM_AUTO_RECOVER_END_OVERFLOW",
     "STREAM_BUFFER_FULL",
 };

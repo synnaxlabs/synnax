@@ -41,9 +41,10 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeLineplot,
-		Version: versions.Latest,
-		Links:   slices.Concat(versions.Links, channelLinks),
+		Type:       resource.TypeLineplot,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      slices.Concat(versions.Links, channelLinks),
 	}
 }
 
@@ -98,6 +99,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		// A link that the import drops decodes as 0, which the channels reference
 		// does not target.
 		detachChannel(&lp, 0)
+		if err = s.prepareImport(ctx, tx, &lp); err != nil {
+			return resource.ID{}, err
+		}
 		lp.Group, lp.Project = opts.Group, proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if env.Version < versions.Latest {

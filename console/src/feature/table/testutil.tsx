@@ -9,23 +9,24 @@
 
 import {
   type color as clientColor,
+  type connection,
   type Synnax as Client,
   table as clientTable,
   type table,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
+import { Panel, Synnax, Table as PTable } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render } from "@testing-library/react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactElement } from "react";
 import * as z from "zod";
 
 import { Table } from "@/feature/table";
 import { Modals } from "@/platform/modals";
-import { createResourceTab, primePanel } from "@/platform/panel/testutil";
+import { createResourceTab, focusTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -79,8 +80,8 @@ export const createCellRow = (
 export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
   createCellRow(
     {
-      a: { variant: "text", value: "Cell A", level: "h5" },
-      b: { variant: "text", value: "Cell B", level: "h5" },
+      a: { variant: "text", value: "Cell A" },
+      b: { variant: "text", value: "Cell B" },
     },
     {
       a: { type: "fixed", value: color.construct("#ff0000") },
@@ -145,6 +146,10 @@ export interface RenderTableOptions {
   as?: Client;
   /** Extra Aether components, for a component that needs the worker. */
   additionalRegistry?: aether.ComponentRegistry;
+  /** Selects the panel and its tab, so the table shows. */
+  visible?: boolean;
+  /** The connection status that the component sees. Defaults to disconnected. */
+  connectionStatus?: connection.Status;
 }
 
 // renderTable creates a table on the server, mounts Component inside the panel and tab
@@ -158,6 +163,8 @@ export const renderTable = async (
     preloadedState,
     as = client,
     additionalRegistry,
+    visible = false,
+    connectionStatus,
   }: RenderTableOptions = {},
 ) => {
   const created = await client.tables.create({
@@ -177,19 +184,28 @@ export const renderTable = async (
     created.project,
   );
   await primePanel(Wrapper, panelKey);
+  if (visible) focusTab(store, panelKey, tabKey);
+  const Content = (): ReactElement =>
+    connectionStatus == null ? (
+      <Component />
+    ) : (
+      <Synnax.TestProvider client={as} status={connectionStatus}>
+        <Component />
+      </Synnax.TestProvider>
+    );
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
-          <Component />
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
+          <Content />
           <Modals.Stack />
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });
-  return { key: created.key, result, store };
+  return { key: created.key, panelKey, tabKey, result, store };
 };

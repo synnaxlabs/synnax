@@ -51,7 +51,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(ctx, read(99, fields))).Error().
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("enumeration version 99")),
+				MatchError(ContainSubstring("and the file has version 99")),
 			))
 	})
 

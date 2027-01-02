@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <limits>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/args/args.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -36,7 +38,7 @@ TEST(TimeSpanTests, testUnits) {
     static_assert(DAY.nanoseconds() == 86'400'000'000'000);
 }
 
-/// @brief it should add two timespans together.
+/// @brief it should add two time spans together.
 TEST(TimeSpanTests, testAddition) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -44,7 +46,7 @@ TEST(TimeSpanTests, testAddition) {
     ASSERT_EQ(ts3.nanoseconds(), 10);
 }
 
-/// @brief it should subtract two timespans.
+/// @brief it should subtract two time spans.
 TEST(TimeSpanTests, testSubtraction) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -52,7 +54,7 @@ TEST(TimeSpanTests, testSubtraction) {
     ASSERT_EQ(ts3.nanoseconds(), 0);
 }
 
-/// @brief it should multiply two timespans.
+/// @brief it should multiply two time spans.
 TEST(TimeSpanTests, testMultiplication) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -76,7 +78,7 @@ TEST(TimeSpanTests, testMultiplication) {
     ASSERT_EQ(ts11.nanoseconds(), 25);
 }
 
-/// @brief it should divide two timespans.
+/// @brief it should divide two time spans.
 TEST(TimeSpanTests, testDivision) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
@@ -92,49 +94,49 @@ TEST(TimeSpanTests, testDivision) {
     ASSERT_EQ(ts7.nanoseconds(), 1);
 }
 
-/// @brief it should compare two timespans for equality.
+/// @brief it should compare two time spans for equality.
 TEST(TimeSpanTests, testEquality) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts == ts2);
 }
 
-/// @brief it should compare two timespans for inequality.
+/// @brief it should compare two time spans for inequality.
 TEST(TimeSpanTests, testInequality) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(6);
     ASSERT_TRUE(ts != ts2);
 }
 
-/// @brief it should compare two timespans with less than.
+/// @brief it should compare two time spans with less than.
 TEST(TimeSpanTests, testLessThan) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(6);
     ASSERT_TRUE(ts < ts2);
 }
 
-/// @brief it should compare two timespans with less than or equal.
+/// @brief it should compare two time spans with less than or equal.
 TEST(TimeSpanTests, testLessThanEqual) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts <= ts2);
 }
 
-/// @brief it should compare two timespans with greater than.
+/// @brief it should compare two time spans with greater than.
 TEST(TimeSpanTests, testGreaterThan) {
     const auto ts = TimeSpan(6);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts > ts2);
 }
 
-/// @brief it should compare two timespans with greater than or equal.
+/// @brief it should compare two time spans with greater than or equal.
 TEST(TimeSpanTests, testGreaterThanEqual) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(5);
     ASSERT_TRUE(ts >= ts2);
 }
 
-/// @brief it should calculate modulo of two timespans.
+/// @brief it should calculate modulo of two time spans.
 TEST(TimeSpanTests, testModulo) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(2);
@@ -165,7 +167,7 @@ TEST(TimeSpanTests, testTruncateZeroTarget) {
     ASSERT_EQ(ts3, ts);
 }
 
-/// @brief it should calculate the delta between two timespans.
+/// @brief it should calculate the delta between two time spans.
 TEST(TimeSpanTests, testDelta) {
     const auto ts = TimeSpan(5);
     const auto ts2 = TimeSpan(2);
@@ -218,7 +220,7 @@ TEST(TimeSpanTests, testToString) {
     ASSERT_EQ(str, "1d 1h 1m 1s 1ms 1us 1ns");
 
     const auto zero = TimeSpan(0);
-    ASSERT_EQ(zero.to_string(), "0ns");
+    ASSERT_EQ(zero.to_string(), "0s");
 }
 
 /// @brief it should convert a timespan to a std::chrono duration.
@@ -365,7 +367,7 @@ TEST(TimeSpanTests, testParseInvalid) {
           "45",
           "-5s",
           "2h and 5m",
-          "5 minutesx",
+          "5 minutely",
           "1.h",
           "99999999999999999999s",
           "300y"}) {
@@ -437,5 +439,17 @@ TEST(SpanFieldTests, testArgsInvalid) {
     args::Parser p(std::vector<std::string>{"program", "--a", "30x"});
     ASSERT_EQ(span_field(p, "a", SECOND, SECOND), SECOND);
     ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
+}
+
+/// @brief it should serialize to JSON as a number of nanoseconds, alone, in a list, and
+/// in a map.
+TEST(TimeSpanTests, testJSON) {
+    const x::json::json j = 5 * SECOND;
+    EXPECT_EQ(j, x::json::json(5000000000));
+    EXPECT_EQ(TimeSpan::parse(x::json::Parser(j)), 5 * SECOND);
+    const x::json::json list = std::vector{TimeSpan(5), TimeSpan(7)};
+    EXPECT_EQ(list, x::json::json::parse("[5, 7]"));
+    const x::json::json map = std::map<std::string, TimeSpan>{{"a", TimeSpan(5)}};
+    EXPECT_EQ(map, x::json::json::parse(R"({"a": 5})"));
 }
 }

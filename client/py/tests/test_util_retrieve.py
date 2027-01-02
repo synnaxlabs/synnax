@@ -125,6 +125,7 @@ class TestReturnsOne:
         """Should return one record for a plain key or name."""
         assert returns_one({"key": 1}, False)
         assert returns_one({"name": "a", "key": [1]}, False)
+        assert returns_one({"handle": "a"}, False)
 
     def test_list_or_operator(self) -> None:
         """Should return a list for a list or an operator."""

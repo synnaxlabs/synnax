@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { bounds, location } from "@synnaxlabs/x";
-import type { CSSProperties } from "react";
+import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
@@ -19,6 +20,7 @@ import {
   type TextHandlers,
   writeText,
 } from "@/schematic/node/common/label/text";
+import { Text as PText } from "@/text";
 
 export const configZ = schematic.labelConfigZ;
 export type Config = schematic.LabelConfig;
@@ -39,41 +41,46 @@ export interface LabelProps extends TextHandlers<Config> {
   name: string;
   /** Where the label sits until a person moves it. */
   location?: location.Location;
+  /** What the label holds beside its text, which places itself. */
+  children?: ReactNode;
 }
 
-interface InternalProps
-  extends Omit<LabelProps, "location">, Omit<Text.EditableProps, "value" | "onChange"> {
-  style?: CSSProperties;
-}
+export interface BodyProps
+  extends
+    Omit<LabelProps, "location">,
+    Omit<ComponentPropsWithRef<"div">, "children" | "onChange"> {}
 
-const Internal = ({
+/** Body draws the text of a label, which a person edits with a double click. */
+export const Body = ({
   config,
   name,
   onChange,
   onNameChange,
-  style: baseStyle,
+  children,
   className,
   ...rest
-}: InternalProps) => {
-  const { level = "p", direction: dir, align, maxInlineSize } = config;
+}: BodyProps) => {
+  const { textStyle, textColor, direction: dir, align, maxInlineSize } = config;
+  const { style, ...text } = PText.usePageProps(PText.useLook(textStyle, textColor));
   const handleTextChange = (value: string) =>
     writeText(config, value, { onChange, onNameChange });
-  const style = {
-    textAlign: TEXT_ALIGNS[align],
-    maxInlineSize,
-    ...baseStyle,
-  };
+  // The text is a field that a person edits, so what is beside it stays out of it.
   return (
-    <Text.Editable
+    <Flex.Box
       {...rest}
-      style={style}
       alignSelf={align}
-      className={CSS.cls(CSS.BE("symbol", "label"), CSS.dir(dir), className)}
-      level={level}
-      value={drawnText(config, name)}
-      onChange={handleTextChange}
-      allowEmpty
-    />
+      className={CSS.cls(CSS.BE("symbol", "label-item"), CSS.dir(dir), className)}
+    >
+      <Text.Editable
+        {...text}
+        style={{ ...style, textAlign: TEXT_ALIGNS[align], maxInlineSize }}
+        className={CSS.cls(CSS.BE("symbol", "label"), CSS.dir(dir))}
+        value={drawnText(config, name)}
+        onChange={handleTextChange}
+        allowEmpty
+      />
+      {children}
+    </Flex.Box>
   );
 };
 
@@ -82,7 +89,7 @@ export const Label = Grid.createItem((props: LabelProps) => {
   if (drawnText(rest.config, rest.name) === "") return null;
   return (
     <Grid.Item itemKey="label" location={location}>
-      <Internal {...rest} />
+      <Body {...rest} />
     </Grid.Item>
   );
 });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,6 +50,45 @@ var _ = Describe("Type Unification", func() {
 			Expect(
 				system.AddEquality(tv, types.String(), nil, "T = string"),
 			).To(MatchError(ContainSubstring("is not compatible with")))
+		})
+	})
+
+	Describe("Units", func() {
+		tv := types.Variable("T", nil)
+		inUnit := func(name string, scale float64) types.Type {
+			return types.WithUnit(types.F64(), &types.Unit{
+				Dimensions: types.DimPressure, Scale: scale, Name: name,
+			})
+		}
+		psi, bar := inUnit("psi", 6894.757), inUnit("bar", 1e5)
+
+		DescribeTable("Should give a variable the unit of one of its types",
+			func(first, second types.Type) {
+				system := constraints.New()
+				Expect(system.AddEquality(tv, first, nil, "test")).To(Succeed())
+				Expect(system.AddEquality(tv, second, nil, "test")).To(Succeed())
+				Expect(system.Unify()).To(Succeed())
+				Expect(system.ApplySubstitutions(tv)).To(Equal(psi))
+			},
+			Entry("the last one", types.F64(), psi),
+			Entry("the first one", psi, types.F64()),
+		)
+
+		It("Should refuse a second unit after a type with none", func() {
+			system := constraints.New()
+			Expect(system.AddEquality(tv, types.F64(), nil, "test")).To(Succeed())
+			Expect(system.AddEquality(tv, psi, nil, "test")).To(Succeed())
+			Expect(system.AddEquality(tv, bar, nil, "test")).
+				To(MatchError(ContainSubstring("bar")))
+		})
+
+		It("Should let a literal with no unit go to types in different units", func() {
+			system := constraints.New()
+			system.AddLiteral(tv)
+			Expect(system.AddEquality(tv, psi, nil, "test")).To(Succeed())
+			Expect(system.AddEquality(tv, bar, nil, "test")).To(Succeed())
+			Expect(system.Unify()).To(Succeed())
+			Expect(system.ApplySubstitutions(tv)).To(Equal(types.F64()))
 		})
 	})
 

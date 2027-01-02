@@ -11,6 +11,7 @@ import "@/feature/range/tree/Item.css";
 
 import { type label, ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -22,6 +23,7 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import type { CSSProperties, MouseEvent, ReactElement, ReactNode } from "react";
@@ -43,13 +45,13 @@ const [CaretlessContext, useCaretless] = context.create<boolean>({
 
 export { CaretlessContext, HighlightContext };
 
-interface CaretProps {
+interface ToggleProps {
   range: ranger.Range;
   expanded: boolean;
   onExpand: (key: ranger.Key, expanded: boolean) => void;
 }
 
-const Caret = ({ range, expanded, onExpand }: CaretProps): ReactElement => {
+const Toggle = ({ range, expanded, onExpand }: ToggleProps): ReactElement => {
   if (!range.hasChildren) return <span className={CSS.BE("range-item", "caret")} />;
   const handleClick = (e: MouseEvent) => {
     e.stopPropagation();
@@ -59,16 +61,12 @@ const Caret = ({ range, expanded, onExpand }: CaretProps): ReactElement => {
     <Button.Button
       variant="text"
       size="tiny"
-      textColor={8}
-      className={CSS.cls(
-        CSS.BE("range-item", "caret"),
-        expanded && CSS.BEM("range-item", "caret", "expanded"),
-      )}
+      className={CSS.BE("range-item", "caret")}
       aria-label={expanded ? "Collapse" : "Expand"}
       aria-expanded={expanded}
       onClick={handleClick}
     >
-      <Icon.Caret.Right />
+      <Caret.Disclosure open={expanded} />
     </Button.Button>
   );
 };
@@ -204,9 +202,11 @@ export const Lead = ({
       <span
         className={CSS.BE("range-item", "indent")}
         style={{ "--console-range-depth": depth } as CSSProperties}
-      />
+      >
+        <Tree.Rules depth={depth} />
+      </span>
       {onExpand != null && !caretless && (
-        <Caret range={range} expanded={expanded} onExpand={onExpand} />
+        <Toggle range={range} expanded={expanded} onExpand={onExpand} />
       )}
       <Swatch range={range} preview={preview} />
       <Flex.Box x align="center" gap="medium" className={CSS.BE("range-item", "name")}>

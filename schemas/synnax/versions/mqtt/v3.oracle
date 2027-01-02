@@ -29,13 +29,20 @@ InlineRead = v2.InlineRead
 
 ReadEntry union on type extends v2.ReadEntry {
     sparkplug {
-        scale scale.Key?         {
+        data_type telem.DataType?    {
+            @doc value """
+                is the data type of the values of the tag. Absent takes the type of the
+                channel that the entry holds, or float64 for a new channel. With a
+                scale, a new channel is a float64.
+            """
+        }
+        scale     scale.Key?         {
             @doc value """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.
             """
         }
-        raw   scale.RawReadings? {
+        raw       scale.RawReadings? {
             @doc value "says where the task saves the readings, if it does."
         }
     }
@@ -89,8 +96,8 @@ InlineWrite struct {
 WriteCommand union on type {
     none {
         @doc value """
-            has no command channel. The Console creates one with a default name at
-            configure. The Core sends no command for the target.
+            has no command channel. A deploy creates one with a default name and stores
+            its key in a channel command.
         """
     }
     channel {
@@ -102,14 +109,17 @@ WriteCommand union on type {
     }
     create {
         name string {
-            @doc value         "is the name of the command channel to create."
+            @doc value         """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
             @validate required
         }
 
         @doc value """
-            names a command channel that does not exist yet. The Console creates it at
-            configure and stores its key in a channel command. The Core refuses to
-            configure a target that still holds this command.
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
         """
     }
 
@@ -213,14 +223,17 @@ EdgeCommand union on type {
     }
     create {
         name string {
-            @doc value         "is the name of the command channel to create."
+            @doc value         """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
             @validate required
         }
 
         @doc value """
-            names a command channel that does not exist yet. The Console creates it at
-            configure and stores its key in a channel command. The Core refuses to
-            configure a tag that still holds this command.
+            names a command channel that does not exist yet. A deploy creates it and
+            stores its key in a channel command.
         """
     }
 

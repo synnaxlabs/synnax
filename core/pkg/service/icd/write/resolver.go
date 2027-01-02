@@ -13,6 +13,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -48,6 +49,20 @@ type Write struct {
 	// of the message. The message must then have an HTTP request, and a value binding
 	// may fill a parameter of it. An edit to the request changes the hash.
 	HTTP bool
+}
+
+// ToTopic returns the write that sends message to topic for the target at index i of a
+// config.
+func ToTopic(i int, topic string, key icd.Key, message icd.WriteMessage) Write {
+	w := Write{
+		Path:    []string{"targets", strconv.Itoa(i), "message"},
+		ICD:     key,
+		Message: message,
+	}
+	if topic != "" {
+		w.Name = "target " + topic
+	}
+	return w
 }
 
 // Resolver checks and hashes writes against the ICDs and the channels that they name.
@@ -288,24 +303,4 @@ func (r Resolver) Hash(
 		}
 	}
 	return nil
-}
-
-// HashChannels writes to h the data type of the command channel of each binding of
-// writes, read through snap, so a change to the data type of a bound channel changes
-// the hash. A binding of a channel that a client has yet to create writes nothing.
-func (r Resolver) HashChannels(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	h *content.Hash,
-	writes []Write,
-) error {
-	var keys []channel.Key
-	for _, w := range writes {
-		for _, b := range w.Message.Bindings {
-			if cb, ok := b.Variant.(icd.ChannelWriteBinding); ok && cb.Channel != 0 {
-				keys = append(keys, cb.Channel)
-			}
-		}
-	}
-	return icd.HashChannelTypes(ctx, snap, h, r.channels, keys)
 }

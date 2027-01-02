@@ -262,7 +262,7 @@ func tokenOf(f File, plan impact.Plan) string {
 		f.Options.Parent.String(),
 		groupText(f),
 		strconv.FormatBool(f.Tree),
-		f.Options.Directory.String(),
+		f.Options.Folder.String(),
 		f.Options.Rack.String(),
 		strconv.FormatBool(f.Beside != nil),
 		lo.FromPtr(f.Beside),

@@ -10,7 +10,7 @@
 import { panel } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Color, Errors, Panel } from "@synnaxlabs/pluto";
+import { Color, Errors, Panel, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Appearance } from "@/platform/appearance";
@@ -32,6 +32,15 @@ interface ContentProps {
 
 const Content = ({ panel: key }: ContentProps): ReactElement => {
   Panel.useEnsure({ key });
+  const project = Panel.useProject({ key });
+  return (
+    <Project.DocumentProvider value={project}>
+      <Picker panel={key} />
+    </Project.DocumentProvider>
+  );
+};
+
+const Picker = ({ panel: key }: ContentProps): ReactElement => {
   const icon = Panel.useIcon({ key });
   const { dispatch } = Panel.useDispatch();
   const ref = Panel.useColor({ key });

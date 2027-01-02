@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from synnax.channel.types_gen import UnitKey
 from x import patch
 
 # Replaces the value at a path. It creates the absent objects on the path, and does
@@ -60,10 +61,46 @@ class RenameAction(BaseModel):
     rename: RenamePayload
 
 
+class SetUnitPayload(BaseModel):
+    """Gives the new samples of a channel a unit, or none for empty text. The samples
+    that it has keep theirs. To correct a wrong unit, use :class:`LabelUnitPayload`.
+    """
+
+    unit: str
+
+
+class SetUnitAction(BaseModel):
+    type: Literal["set_unit"] = "set_unit"
+    set_unit: SetUnitPayload
+
+
+class LabelUnitPayload(BaseModel):
+    """Corrects the text of a unit of the channel. No sample changes. Empty text means
+    no unit.
+
+    ``key`` is a key of ``Channel.units``. Key 0 is for the samples from before the
+    channel had a unit.
+    """
+
+    key: UnitKey
+    unit: str
+
+
+class LabelUnitAction(BaseModel):
+    type: Literal["label_unit"] = "label_unit"
+    label_unit: LabelUnitPayload
+
+
 # Action is an edit of a channel, in the form the Core takes. The Core emits the create
 # action itself, so clients cannot send it.
 Action = Annotated[
-    SetAction | RemoveAction | InsertAction | MoveAction | RenameAction,
+    SetAction
+    | RemoveAction
+    | InsertAction
+    | MoveAction
+    | RenameAction
+    | SetUnitAction
+    | LabelUnitAction,
     Field(discriminator="type"),
 ]
 
@@ -86,3 +123,11 @@ def move(payload: MovePayload) -> MoveAction:
 
 def rename(payload: RenamePayload) -> RenameAction:
     return RenameAction(rename=payload)
+
+
+def set_unit(payload: SetUnitPayload) -> SetUnitAction:
+    return SetUnitAction(set_unit=payload)
+
+
+def label_unit(payload: LabelUnitPayload) -> LabelUnitAction:
+    return LabelUnitAction(label_unit=payload)

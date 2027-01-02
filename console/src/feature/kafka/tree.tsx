@@ -38,6 +38,7 @@ const TreeItem = Device.createStatusTreeItem({
   useConnectModal: Cluster.useConnectModal,
   useRename: Cluster.useRename,
   taskItems: TASK_ITEMS,
+  children: Device.listChannels,
   location: { value: () => "" },
 });
 

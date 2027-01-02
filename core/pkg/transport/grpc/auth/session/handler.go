@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ package session
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -129,13 +128,9 @@ func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	r *grpcauth.SessionDeleteRequest,
 ) (session.DeleteRequest, error) {
-	keys := make([]auth.SessionKey, 0, len(r.Keys))
-	for _, k := range r.Keys {
-		key, err := uuid.Parse(k)
-		if err != nil {
-			return session.DeleteRequest{}, common.Invalid(err, "keys")
-		}
-		keys = append(keys, key)
+	keys, err := common.ParseKeys(r.Keys)
+	if err != nil {
+		return session.DeleteRequest{}, err
 	}
 	return session.DeleteRequest{Keys: keys}, nil
 }

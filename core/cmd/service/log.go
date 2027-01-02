@@ -14,6 +14,7 @@ package service
 import (
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/logtext"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 )
 
 func newLogCmd() *cobra.Command {
@@ -21,7 +22,8 @@ func newLogCmd() *cobra.Command {
 		Use:   "log",
 		Short: "Print the recent log of the Core service",
 		Long: "Prints the last 10 MB of the log of the Core as text, oldest entry " +
-			"first. Run the command as an administrator.",
+			"first, without the secrets of the config file. Every user can run the " +
+			"command.",
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
@@ -39,15 +41,9 @@ func newLogCmd() *cobra.Command {
 
 // recentLog returns the end of the log of the Core service as text.
 func recentLog() ([]byte, error) {
-	if err := requireAdministrator(); err != nil {
-		return nil, err
-	}
-	info, err := status()
+	copies, err := installation.FindCopies(StateDir())
 	if err != nil {
 		return nil, err
 	}
-	if info.ConfigError != nil {
-		return nil, info.ConfigError
-	}
-	return logtext.Read(info.LogFile)
+	return logtext.Read(copies.Log)
 }

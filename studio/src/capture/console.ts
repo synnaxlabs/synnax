@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,7 +51,7 @@ export const startShot = async (
 };
 
 export interface StillWindowOptions {
-  /** wall is how long, in ms, live content draws on wall time, which ticks outrun. */
+  /** wall is how long, in ms, live content draws on wall time, which settle outruns. */
   wall?: number;
   /** settle is how far, in ms, virtual time advances before the still. */
   settle?: number;
@@ -93,7 +93,7 @@ export const logIn = async (
   await page.getByRole("button", { name: "Log In" }).click();
 
   const palette = page.locator(".console-palette button");
-  const newProject = page.getByText("New project").first();
+  const newProject = page.getByText("Create project").first();
   for (let i = 0; i < 900; i++) {
     if (await palette.isVisible().catch(() => false)) break;
     if (await newProject.isVisible().catch(() => false)) break;
@@ -118,7 +118,9 @@ export const logIn = async (
       await session.waitFor(nameInput, 300);
       await nameInput.fill(project);
       await session.settle(300);
-      await page.getByRole("button", { name: "Create" }).click({ timeout: 5000 });
+      await page
+        .getByRole("button", { name: "Create", exact: true })
+        .click({ timeout: 5000 });
     }
   }
   await session.waitFor(palette, 900);

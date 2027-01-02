@@ -367,22 +367,10 @@ var _ = Describe("Writers timed by a source", func() {
 	})
 
 	It("Should refuse a frame that moves to another clock when the Sync of the group "+
-		"that it waits for fails, while the Sync goes on to the next group",
+		"that it waits for fails, while the Sync of the next group still runs",
 		func(ctx SpecContext) {
-			var faults syncFaults
-			openDB(ctx, syncFaultFS{FS: xfs.NewMem(), faults: &faults})
-			// hold holds each segment sync from now until its release.
-			hold := func() (*syncHold, func()) {
-				h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
-				release := sync.OnceFunc(func() { close(h.release) })
-				DeferCleanup(func() {
-					release()
-					faults.segmentHold.Store(nil)
-				})
-				h.armed.Store(true)
-				faults.segmentHold.Store(h)
-				return h, release
-			}
+			fs := fstestutil.Intercept(xfs.NewMem())
+			openDB(ctx, fs)
 			d := GenerateChannelKey()
 			chs = append(chs, testutil.Channel{Key: d, DataType: telem.Int64T})
 			writeSource(ctx, 10, 11)
@@ -409,10 +397,15 @@ var _ = Describe("Writers timed by a source", func() {
 			}
 			MustSucceed2(w.Write(ctx, frame([]int64{1, 2}, 10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			first, releaseFirst := hold()
+			fault := fs.Add(syncsIn(a), func(*fstestutil.Call, func() error) error {
+				return errSyncFault
+			})
+			// The Sync of the second group holds with the writer free, so the frame
+			// goes on before the Sync can break the writer.
+			first, second := fs.Hold(syncsIn(a)), fs.Hold(syncsIn(d))
 			synced := make(chan error, 1)
 			go func() { synced <- w.Sync(ctx) }()
-			Eventually(first.held).Should(BeClosed())
+			Eventually(first.Held).Should(BeClosed())
 			written := make(chan error, 1)
 			go func() {
 				_, _, err := w.Write(ctx, frame([]int64{3, 4}, 12, 13), nil)
@@ -420,15 +413,11 @@ var _ = Describe("Writers timed by a source", func() {
 			}()
 			Consistently(written).WithTimeout(100 * time.Millisecond).
 				ShouldNot(Receive())
-			// The Sync of the second group holds with the writer free, so the frame
-			// goes on before the Sync can break the writer.
-			second, releaseSecond := hold()
-			faults.segmentSyncs.Store(true)
-			releaseFirst()
-			Eventually(second.held).Should(BeClosed())
-			faults.segmentSyncs.Store(false)
+			first.Release()
+			Eventually(second.Held).Should(BeClosed())
 			Eventually(written).Should(Receive(MatchError(errSyncFault)))
-			releaseSecond()
+			fault.Stop()
+			second.Release()
 			Eventually(synced).Should(Receive(MatchError(errSyncFault)))
 			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
 			Expect(read(ctx, a)).To(BeEmpty())
@@ -950,7 +939,7 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(s.Close(ctx)).To(Succeed())
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(14) + 1))
 			Expect(w.Close(ctx)).To(Succeed())
-			stored := telem.NewMultiSeries(read(ctx, a))
+			stored := NewMultiSeries(read(ctx, a))
 			Expect(
 				DataOf(stored),
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
@@ -1108,7 +1097,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		source := read(ctx, src)
 		Expect(source).To(HaveLen(1))
-		stored := telem.NewMultiSeries(read(ctx, a))
+		stored := NewMultiSeries(read(ctx, a))
 		Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		Expect(TimeRangeOf(stored)).To(Equal(sec(7).Range(sec(10) + 1)))
 		Expect(
@@ -1328,6 +1317,23 @@ var _ = Describe("Writers timed by a source", func() {
 			MatchError(ContainSubstring("channel <%d>", src)),
 			MatchError(ContainSubstring("is the clock of group")),
 		))
+	})
+
+	It("Should refuse a frame with only the times of one of two groups", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10, 11)
+		cfg := timeOf(10, a)
+		cfg.Groups = append(cfg.Groups, cesium.Group{Keys: []cesium.ChannelKey{b}})
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(w.Write(ctx, telem.UnaryFrame(
+			w.Clocks()[0],
+			telem.NewSeriesSecondsTSV(10),
+		), nil)).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("%d", a)),
+		))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should refuse a writer with a source and no start", func(ctx SpecContext) {

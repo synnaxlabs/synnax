@@ -13,6 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { suggestIdentifiers } from "@/feature/labjack/device/identifier";
 import {
   useChangeIdentifier,
+  useReplace,
   useRetrieveMultiple,
   useSave,
   useSuspended,
@@ -34,15 +35,6 @@ const useConfigurable = (key: labjack.device.Key): Device.Configurable => {
   };
 };
 
-/** Binds the configure form and menu items to the LabJack device table. */
-export const ADAPTER: Device.Adapter = {
-  make: MAKE,
-  resourceID: labjack.device.resourceID,
-  use: useConfigurable,
-  useSave,
-  useChangeIdentifier,
-};
-
 const ALL = {};
 
 const useFound = (): Device.Found[] | undefined =>
@@ -54,8 +46,20 @@ const useFound = (): Device.Found[] | undefined =>
     location: d.connection,
     configured: d.identifier !== "",
     connected: d.status?.details.connected === true,
+    fit: d.rack.toString(),
     status: d.status,
   }));
+
+/** Binds the configure form and menu items to the LabJack device table. */
+export const ADAPTER: Device.Adapter = {
+  make: MAKE,
+  resourceID: labjack.device.resourceID,
+  use: useConfigurable,
+  useSave,
+  useChangeIdentifier,
+  useFound,
+  useReplace,
+};
 
 const ListFound = ({ children }: Device.ListFoundProps) => children(useFound());
 
@@ -63,6 +67,7 @@ export const HARDWARE: Device.Hardware = {
   key: INTEGRATION_KEY,
   name: "LabJack",
   title: "LabJack hardware",
+  modelNames: { t4: "T4", t7: "T7", t8: "T8" },
   description: "T4, T7, and T8 devices over USB or Ethernet.",
   icon: ICON,
   make: MAKE,

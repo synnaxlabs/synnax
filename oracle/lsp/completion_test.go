@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -112,7 +112,7 @@ var _ = Describe("Completion", func() {
 				openDoc(ctx, "file:///empty.oracle", "\n")
 				list := completionFor(ctx, "file:///empty.oracle", 0)
 				Expect(labels(list.Items)).To(ContainElements(
-					"struct", "enum", "union", "import", "extends", "map",
+					"struct", "enum", "union", "const", "import", "extends", "map",
 					"action",
 				))
 			},
@@ -145,6 +145,7 @@ var _ = Describe("Completion", func() {
 			Expect(labels(list.Items)).To(ContainElements(
 				"key", "validate", "resource", "doc", "go", "ts", "py", "cpp",
 				"pb", "filter", "response", "include", "group",
+				"sensitive",
 			))
 		})
 	})
@@ -380,6 +381,17 @@ var _ = Describe("Hover", func() {
 		Expect(HoverContents(hover)).To(ContainSubstring("string"))
 	})
 
+	It("should describe the const keyword", func(ctx SpecContext) {
+		Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
+			TextDocument: protocol.TextDocumentItem{
+				URI: "file:///const.oracle", Version: 1,
+				Text: "Names const string[] = []\n",
+			},
+		})).To(Succeed())
+		Expect(HoverContents(hoverAt(ctx, "file:///const.oracle", 0, 7))).
+			To(HavePrefix("**const**"))
+	})
+
 	It("should tell the filter keyword from the @filter domain", func(ctx SpecContext) {
 		Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
 			TextDocument: protocol.TextDocumentItem{
@@ -528,6 +540,17 @@ var _ = Describe("SemanticTokensFull", func() {
 		Expect(tokenTypeAt(ctx, data, 0, 0)).To(Equal("comment"))
 	})
 
+	DescribeTable(
+		"should split a block comment into one token per line",
+		func(ctx SpecContext, text string) {
+			openDoc(ctx, "file:///block.oracle", text)
+			data := tokensFor(ctx, "file:///block.oracle").Data
+			Expect(data[:10]).To(Equal([]uint32{0, 0, 5, 7, 0, 1, 0, 4, 7, 0}))
+		},
+		Entry("LF line endings", "/* ab\nc */\nUser struct {}\n"),
+		Entry("CRLF line endings", "/* ab\r\nc */\r\nUser struct {}\r\n"),
+	)
+
 	It("should tokenize string literals", func(ctx SpecContext) {
 		openDoc(ctx, "file:///strings.oracle", "import \"common.oracle\"\n")
 		data := tokensFor(ctx, "file:///strings.oracle").Data
@@ -614,7 +637,7 @@ var _ = Describe("SemanticTokensFull", func() {
 	})
 
 	DescribeTable(
-		"should color the filter soft keyword by position",
+		"should color a soft keyword by position",
 		func(ctx SpecContext, text string, char uint32, expected string) {
 			openDoc(ctx, "file:///filter.oracle", text)
 			data := tokensFor(ctx, "file:///filter.oracle").Data
@@ -627,6 +650,13 @@ var _ = Describe("SemanticTokensFull", func() {
 			"keyword",
 		),
 		Entry("as a field name", "filter string\n", uint32(0), "property"),
+		Entry(
+			"const after a definition name",
+			"Units const Unit[] = []\n",
+			uint32(6),
+			"keyword",
+		),
+		Entry("const as a field name", "const string\n", uint32(0), "property"),
 	)
 
 	DescribeTable(

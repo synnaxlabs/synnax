@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -32,10 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
@@ -43,7 +44,6 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // Config is the configuration for creating a Service.
@@ -68,6 +68,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Retention stores the retention rules of an imported project.
+	//
+	// [REQUIRED]
+	Retention *retention.Service
 	// Channel writes the channel links of exported members as paths and resolves the
 	// paths of imported members.
 	//
@@ -77,7 +81,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Arc stores the Arc directories of an imported project.
+	// Arc stores the Arc folders of an imported project.
 	//
 	// [REQUIRED]
 	Arc *arc.Service
@@ -108,6 +112,7 @@ func (c Config) Override(other Config) Config {
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Panel = override.Nil(c.Panel, other.Panel)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Retention = override.Nil(c.Retention, other.Retention)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Arc = override.Nil(c.Arc, other.Arc)
@@ -126,6 +131,7 @@ func (c Config) Validate() error {
 	v.NotNil("group", c.Group)
 	v.NotNil("panel", c.Panel)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("retention", c.Retention)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("arc", c.Arc)
@@ -149,6 +155,7 @@ func NewService(cfgs ...Config) (*Service, error) {
 	}
 	copier, err := session.NewCopier(session.CopierConfig{
 		ImEx:        cfg.ImEx,
+		Retention:   cfg.Retention,
 		Channel:     cfg.Channel,
 		Calculation: cfg.Calculation,
 		Resource:    cfg.Resource,
@@ -168,45 +175,26 @@ const (
 	manifestType    = "project"
 )
 
-// Export returns the files of a copy of the project with key as snap holds it, by their
-// paths. The files are a tree of that project with each global record that it uses, and
-// Decode reads them. Export returns a resource.DeniedError when readable refuses a
-// record or a folder that the files show, or another record that the read of one needs,
-// such as a channel of a calculation. A channel link to a channel that readable refuses
-// keeps its key in a file. A file leaves out each other link that no path can name,
+// Export returns the files of a copy of the project with key as snap holds it. The
+// files are a tree of that project with each global record that it uses, and Decode
+// reads them. Export returns a resource.DeniedError when readable refuses a record or a
+// folder that the files show, or another record that the read of one needs, such as a
+// channel of a calculation. A channel link to a channel that readable refuses keeps its
+// key in a file. A file leaves out and lists each other link that no path can name,
 // such as the tab of a panel with a record of another project. Export returns
 // query.ErrNotFound if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key project.Key,
-	encoder encoding.Encoder,
 	readable func(resource.ID) bool,
-) (zip.Files, error) {
-	written, records, err := s.copier.Export(ctx, snap, key, readable)
+) ([]session.TreeFile, error) {
+	files, records, err := s.copier.Export(ctx, snap, key, readable)
 	if err != nil {
 		return nil, err
 	}
 	if err = s.cfg.Resource.Refuse(ctx, snap, readable, records); err != nil {
 		return nil, err
-	}
-	files := make(zip.Files, len(written))
-	for _, f := range written {
-		for _, link := range f.Unnamed {
-			s.cfg.L.Warn(
-				"left a link out of an exported project",
-				zap.String("file", f.Path),
-				zap.Strings("field", link.Path),
-				zap.Stringer("target", link.Target),
-			)
-		}
-		if f.Text != nil {
-			files[f.Path] = []byte(*f.Text)
-			continue
-		}
-		if files[f.Path], err = encoder.Encode(f.Envelope); err != nil {
-			return nil, err
-		}
 	}
 	return files, nil
 }
@@ -299,7 +287,7 @@ func (s *Service) read(
 			return Bundle{}, err
 		}
 		b := Bundle{
-			name:          filename.Stem(file),
+			name:          strings.TrimSpace(filename.Stem(file)),
 			layout:        layout,
 			legacyMembers: make([]legacyMember, len(members)),
 		}
@@ -316,10 +304,10 @@ func (s *Service) read(
 	if err != nil {
 		return Bundle{}, err
 	}
-	name := manifest.Name
-	if name == "" {
-		name = filename.Stem(file)
-	}
+	name := lo.CoalesceOrEmpty(
+		strings.TrimSpace(manifest.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	members, err := s.bundleMembers(files)
 	if err != nil {
 		return Bundle{}, err
@@ -346,7 +334,7 @@ func (s *Service) decodeMembers(
 		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
-			return errors.Wrap(err, m.path)
+			return errors.Wrapf(err, "%q", m.path)
 		}
 		b.legacyMembers[i].write = write
 	}
@@ -359,7 +347,7 @@ func (s *Service) decodeMembers(
 		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
-			return errors.Wrap(err, m.path)
+			return errors.Wrapf(err, "%q", m.path)
 		}
 		b.members[i].write = write
 	}
@@ -409,7 +397,7 @@ func (s *Service) Import(
 			RenameIfTaken: true,
 		})
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		refs[m.path] = id
 	}
@@ -420,17 +408,18 @@ func (s *Service) Import(
 		}
 		p, err := panel.DecodeBundle(ctx, m.env, refs)
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
-		if p.Name == "" {
-			p.Name = filename.Stem(m.path)
-		}
+		p.Name = lo.CoalesceOrEmpty(
+			strings.TrimSpace(p.Name),
+			strings.TrimSpace(filename.Stem(m.path)),
+		)
 		if err = s.cfg.Panel.DropDangling(ctx, tx, &p); err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		p.Project = &proj.Key
 		if err = panelWriter.Create(ctx, &p); err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 	}
 	return proj, nil
@@ -459,7 +448,7 @@ func (s *Service) importLegacy(
 			RenameIfTaken: true,
 		})
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		refs[m.layoutKey] = id
 	}
@@ -484,7 +473,7 @@ type importMember struct {
 func decodeManifest(data []byte, file string) (imex.Manifest, error) {
 	var manifest imex.Manifest
 	if err := imex.Codec.Decode(data, &manifest); err != nil {
-		return imex.Manifest{}, errors.Wrap(err, file)
+		return imex.Manifest{}, errors.Wrapf(err, "%q", file)
 	}
 	if manifest.Type != manifestType {
 		return imex.Manifest{}, errors.Wrapf(
@@ -530,12 +519,12 @@ func (s *Service) bundleMembers(files zip.Files) ([]importMember, error) {
 	for _, path := range paths {
 		var env imex.Envelope
 		if err := imex.Codec.Decode(files[path], &env); err != nil {
-			return nil, errors.Wrap(err, path)
+			return nil, errors.Wrapf(err, "%q", path)
 		}
 		if env.Type != string(resource.TypePanel) {
 			typ, err := s.cfg.ImEx.ResolveType(env)
 			if err != nil {
-				return nil, errors.Wrap(err, path)
+				return nil, errors.Wrapf(err, "%q", path)
 			}
 			env.Type = typ
 		}
@@ -608,9 +597,15 @@ func (s *Service) createGroups(
 		if outer := groups[path.Dir(dir)]; outer != nil {
 			parent = group.ResourceID(*outer)
 		}
-		g := group.Group{Name: dir[strings.LastIndexByte(dir, '/')+1:], Parent: &parent}
+		g := group.Group{
+			Name: lo.CoalesceOrEmpty(
+				strings.TrimSpace(path.Base(dir)),
+				"Unnamed group",
+			),
+			Parent: &parent,
+		}
 		if err := writer.Create(ctx, &g); err != nil {
-			return nil, errors.Wrap(err, dir)
+			return nil, errors.Wrapf(err, "%q", dir)
 		}
 		groups[dir] = &g.Key
 	}

@@ -44,64 +44,10 @@ func (hc *HealthCheck) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (r *Read) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&r.Key, c.Next())
-	case "request":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&r.Request, c, func(def *Read) {
-				r.Request = def.Request
-			})
-		}
-		return r.Request.Patch(c)
-	case "pointer":
-		return patch.Value(&r.Pointer, c.Next())
-	case "channel":
-		return patch.Value(&r.Channel, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// PatchKey returns the key that paths name the value by in a list.
-func (r *Read) PatchKey() string { return r.Key }
-
-// Patch applies the path action at c, which is not done, to the value.
-func (rr *ReadRequest) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "method":
-		return patch.Defaulted(&rr.Method, c.Next(), func(def *ReadRequest) {
-			rr.Method = def.Method
-		})
-	case "path":
-		return patch.Value(&rr.Path, c.Next())
-	case "query":
-		return patch.Value(&rr.Query, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (r *Request) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "method":
-		return patch.Defaulted(&r.Method, c.Next(), func(def *Request) {
-			r.Method = def.Method
-		})
-	case "path":
-		return patch.Value(&r.Path, c.Next())
-	case "query":
-		return patch.Value(&r.Query, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (s *Server) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&s.Handle, c.Next())
 	case "rack":
 		return patch.Value(&s.Rack, c.Next())
 	case "name":
@@ -142,10 +88,6 @@ func (s *Server) Patch(c patch.Cursor) error {
 			})
 		}
 		return s.HealthCheck.Patch(c)
-	case "reads":
-		return patch.List(&s.Reads, c.Next())
-	case "writes":
-		return patch.List(&s.Writes, c.Next())
 	case "group":
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
@@ -154,30 +96,6 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return c.UnknownField()
 	}
 }
-
-// Patch applies the path action at c, which is not done, to the value.
-func (w *Write) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&w.Key, c.Next())
-	case "request":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&w.Request, c, func(def *Write) {
-				w.Request = def.Request
-			})
-		}
-		return w.Request.Patch(c)
-	case "channel":
-		return patch.Value(&w.Channel, c.Next())
-	case "field":
-		return patch.OptionalValue(&w.Field, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// PatchKey returns the key that paths name the value by in a list.
-func (w *Write) PatchKey() string { return w.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (r *Response) Patch(c patch.Cursor) error {

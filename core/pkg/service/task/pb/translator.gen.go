@@ -15,15 +15,150 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/structpb"
 )
+
+// TareToPB converts Tare to Tare.
+func TareToPB(r task.Tare) (*Tare, error) {
+	pb := &Tare{
+		Channel: uint32(r.Channel),
+		Offset:  r.Offset,
+		Input:   r.Input,
+		Time:    int64(r.Time),
+	}
+	return pb, nil
+}
+
+// TareFromPB converts Tare to Tare.
+func TareFromPB(pb *Tare) (task.Tare, error) {
+	var r task.Tare
+	if pb == nil {
+		return r, nil
+	}
+	r.Channel = channel.Key(pb.Channel)
+	r.Offset = pb.Offset
+	r.Input = pb.Input
+	r.Time = telem.TimeStamp(pb.Time)
+	return r, nil
+}
+
+// TaresToPB converts a slice of Tare to Tare.
+func TaresToPB(rs []task.Tare) ([]*Tare, error) {
+	result := make([]*Tare, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = TareToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TaresFromPB converts a slice of Tare to Tare.
+func TaresFromPB(pbs []*Tare) ([]task.Tare, error) {
+	result := make([]task.Tare, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = TareFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ChannelSlotToPB converts ChannelSlot to ChannelSlot.
+func ChannelSlotToPB(r task.ChannelSlot) (*ChannelSlot, error) {
+	pb := &ChannelSlot{
+		Path:    r.Path,
+		Name:    r.Name,
+		Accepts: lo.Map(r.Accepts, func(v telem.DataType, _ int) string { return string(v) }),
+		Unit:    r.Unit,
+	}
+	if r.DataType != nil {
+		v := string(*r.DataType)
+		pb.DataType = &v
+	}
+	if r.Channel != nil {
+		v := uint32(*r.Channel)
+		pb.Channel = &v
+	}
+	if r.UnitKey != nil {
+		v := uint32(*r.UnitKey)
+		pb.UnitKey = &v
+	}
+	return pb, nil
+}
+
+// ChannelSlotFromPB converts ChannelSlot to ChannelSlot.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func ChannelSlotFromPB(pb *ChannelSlot) (task.ChannelSlot, error) {
+	var r task.ChannelSlot
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	r.Path = pb.Path
+	r.Name = pb.Name
+	r.Accepts = lo.Map(pb.Accepts, func(v string, _ int) telem.DataType { return telem.DataType(v) })
+	r.Unit = pb.Unit
+	if pb.DataType != nil {
+		v := telem.DataType(*pb.DataType)
+		r.DataType = &v
+	}
+	if pb.Channel != nil {
+		v := channel.Key(*pb.Channel)
+		r.Channel = &v
+	}
+	if pb.UnitKey != nil {
+		v, err := xpb.Narrow[channel.UnitKey](*pb.UnitKey)
+		if err != nil {
+			return task.ChannelSlot{}, err
+		}
+		r.UnitKey = &v
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// ChannelSlotsToPB converts a slice of ChannelSlot to ChannelSlot.
+func ChannelSlotsToPB(rs []task.ChannelSlot) ([]*ChannelSlot, error) {
+	result := make([]*ChannelSlot, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = ChannelSlotToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ChannelSlotsFromPB converts a slice of ChannelSlot to ChannelSlot.
+func ChannelSlotsFromPB(pbs []*ChannelSlot) ([]task.ChannelSlot, error) {
+	result := make([]task.ChannelSlot, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = ChannelSlotFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
 
 // UuidSetToPB converts filter.Set[uuid.UUID] to UuidSet.
 func UuidSetToPB(r filter.Set[uuid.UUID]) (*UuidSet, error) {
@@ -183,6 +318,13 @@ func WhereToPB(r task.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -220,6 +362,13 @@ func WhereToPB(r task.Where) (*Where, error) {
 	if r.ICDs != nil {
 		pb.Icds = &UuidList{Values: lo.Map(r.ICDs, func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Devices != nil {
+		vals, err := resourcepb.IDSToPB(r.Devices)
+		if err != nil {
+			return nil, err
+		}
+		pb.Devices = &ResourceIdList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -256,6 +405,13 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 			return task.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return task.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
@@ -321,6 +477,13 @@ func WhereFromPB(pb *Where) (task.Where, error) {
 			return task.Where{}, err
 		}
 		r.ICDs = xpb.ListValues(vals)
+	}
+	if pb.Devices != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Devices.Values)
+		if err != nil {
+			return task.Where{}, err
+		}
+		r.Devices = xpb.ListValues(vals)
 	}
 	return r, nil
 }
@@ -503,13 +666,19 @@ func TaskToPB(
 	if err != nil {
 		return nil, err
 	}
+	taresVal, err := TaresToPB(r.Tares)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Task{
+		Handle:     r.Handle,
 		Name:       r.Name,
 		Type:       r.Type,
 		ConfigHash: r.ConfigHash,
 		Internal:   r.Internal,
 		Key:        r.Key.String(),
 		Config:     configVal,
+		Tares:      taresVal,
 	}
 	if r.Rack != nil {
 		v := uint32(*r.Rack)
@@ -521,6 +690,13 @@ func TaskToPB(
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.ChannelSlots != nil {
+		vals, err := ChannelSlotsToPB(r.ChannelSlots)
+		if err != nil {
+			return nil, err
+		}
+		pb.ChannelSlots = &ChannelSlotList{Values: vals}
 	}
 	return pb, nil
 }
@@ -540,6 +716,11 @@ func TaskFromPB(
 		return task.Task{}, err
 	}
 	r.Config = pb.Config.AsMap()
+	r.Tares, err = TaresFromPB(pb.Tares)
+	if err != nil {
+		return task.Task{}, err
+	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	r.Type = pb.Type
 	r.ConfigHash = pb.ConfigHash
@@ -554,6 +735,13 @@ func TaskFromPB(
 			return task.Task{}, err
 		}
 		r.Status = &val
+	}
+	if pb.ChannelSlots != nil {
+		vals, err := ChannelSlotsFromPB(pb.ChannelSlots.Values)
+		if err != nil {
+			return task.Task{}, err
+		}
+		r.ChannelSlots = xpb.ListValues(vals)
 	}
 	return r, nil
 }

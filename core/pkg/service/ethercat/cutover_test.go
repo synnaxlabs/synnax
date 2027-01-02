@@ -185,6 +185,23 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
 
+	DescribeTable(
+		"Should name a master after a network name that breaks the rule of names",
+		func(ctx SpecContext, networkName, name, kept string) {
+			d := create(ctx, "ethercat", map[string]any{
+				"network": "eth0", "network_name": networkName,
+			})
+			svc := open(ctx)
+			ms := masters(ctx, svc)
+			Expect(ms).To(HaveLen(1))
+			Expect(ms[0].Name).To(Equal(name))
+			Expect(ms[0].NetworkName).To(Equal(kept))
+			Expect(slaveOf(ctx, svc, d).Master).To(Equal(ms[0].Key))
+		},
+		Entry("spaces at the ends", " Ethernet 2 ", "Ethernet 2", " Ethernet 2 "),
+		Entry("only spaces", "  ", "eth0", ""),
+	)
+
 	setGroups := func(ctx SpecContext, devs ...device.Device) []group.Key {
 		GinkgoHelper()
 		keys := make([]group.Key, len(devs))
@@ -681,9 +698,10 @@ var _ = Describe("Cutover", func() {
 				found := stored(ctx)
 				Expect(found).To(HaveLen(1))
 				Expect(found[0]).To(Equal(scale.Scale{
-					Key:   found[0].Key,
-					Name:  named.Name,
-					Curve: curve.Curve{Variant: expected},
+					Key:    found[0].Key,
+					Handle: found[0].Handle,
+					Name:   named.Name,
+					Curve:  curve.Curve{Variant: expected},
 				}))
 				Expect(got["a"].Scale).To(HaveValue(Equal(found[0].Key)))
 				Expect(got["a"].Disabled).To(BeFalse())
@@ -695,8 +713,8 @@ var _ = Describe("Cutover", func() {
 			Entry("a map whose readings fall",
 				taskv2.MapScale{PreScaledMin: 20, PreScaledMax: 4, ScaledMax: 500},
 				curve.MapCurve{
-					PreScaled: spatial.ClosedBounds{Lower: 4, Upper: 20},
-					Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+					Raw:    spatial.ClosedBounds{Lower: 4, Upper: 20},
+					Scaled: spatial.Endpoints{Lower: 500, Upper: 0},
 				},
 			),
 			Entry("a table out of order",
@@ -704,7 +722,7 @@ var _ = Describe("Cutover", func() {
 					PreScaledVals: []float64{1, 0}, ScaledVals: []float64{10, 0},
 				},
 				curve.TableCurve{Breakpoints: []curve.Breakpoint{
-					{PreScaled: 0, Scaled: 0}, {PreScaled: 1, Scaled: 10},
+					{Raw: 0, Scaled: 0}, {Raw: 1, Scaled: 10},
 				}},
 			),
 			Entry("a polynomial",
@@ -735,21 +753,6 @@ var _ = Describe("Cutover", func() {
 	})
 
 	Describe("Configuration", func() {
-		entry := func(pdo, index int) map[string]any {
-			return map[string]any{
-				"name":       "Value",
-				"pdo_index":  pdo,
-				"index":      index,
-				"sub_index":  1,
-				"bit_length": 16,
-				"data_type":  "int16",
-			}
-		}
-		pdos := map[string]any{
-			"inputs":  []any{entry(0x1A00, 0x6000)},
-			"outputs": []any{entry(0x1600, 0x7000)},
-		}
-
 		It("Should move the op modes and the op mode choice", func(ctx SpecContext) {
 			d := create(ctx, "ethercat", map[string]any{
 				"network": "eth0",
@@ -812,99 +815,6 @@ var _ = Describe("Cutover", func() {
 			Expect(p.Value).To(Equal(uint8(7)))
 		})
 
-		It("Should move the bindings and leave the indexes out", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 4))
-			d := create(ctx, "ethercat", map[string]any{
-				"network":           "eth0",
-				"pdos":              pdos,
-				"read_index":        keys[0],
-				"write_state_index": keys[0],
-				"read": map[string]any{"channels": map[string]any{
-					"scaled_24576_1": keys[1],
-					"28672_1":        keys[2],
-					"bad":            keys[2],
-				}},
-				"write": map[string]any{"channels": []any{
-					map[string]any{
-						"index":     0x7000,
-						"sub_index": 1,
-						"command":   keys[2],
-						"state":     keys[3],
-					},
-				}},
-			})
-			s := slaveOf(ctx, open(ctx), d)
-			Expect(s.ReadBindings).To(Equal([]slave.ReadBinding{{
-				Index:    0x6000,
-				SubIndex: 1,
-				Samples:  slave.SamplesScaled,
-				Channel:  keys[1],
-			}}))
-			Expect(s.WriteBindings).To(Equal([]slave.WriteBinding{{
-				Index:    0x7000,
-				SubIndex: 1,
-				Command:  keys[2],
-				State:    new(keys[3]),
-			}}))
-		})
-
-		It(
-			"Should keep the command of a binding whose state channel a read holds",
-			func(ctx SpecContext) {
-				keys := MustSucceed(
-					channeltestutil.CreateVirtual(ctx, cdb, channels, 2),
-				)
-				d := create(ctx, "ethercat", map[string]any{
-					"network": "eth0",
-					"pdos":    pdos,
-					"read": map[string]any{"channels": map[string]any{
-						"scaled_24576_1": keys[0],
-					}},
-					"write": map[string]any{"channels": []any{
-						map[string]any{
-							"index":     0x7000,
-							"sub_index": 1,
-							"command":   keys[1],
-							"state":     keys[0],
-						},
-					}},
-				})
-				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
-				svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-					Instrumentation: ins,
-					DB:              cdb,
-					Status:          statuses,
-					Legacy:          devices,
-					Channel:         channels,
-					Scale:           scales,
-				}))
-				s := slaveOf(ctx, svc, d)
-				Expect(s.ReadBindings).To(HaveLen(1))
-				Expect(s.WriteBindings).To(Equal([]slave.WriteBinding{
-					{Index: 0x7000, SubIndex: 1, Command: keys[1]},
-				}))
-				warned := logs.FilterMessage(
-					"dropped write_bindings of an EtherCAT slave",
-				).All()
-				Expect(warned).To(HaveLen(1))
-				Expect(warned[0].ContextMap()["error"]).To(ContainSubstring(
-					"write_bindings.0: entry 0x7000:01 holds the channel of " +
-						"read_bindings.0 (entry 0x6000:01)",
-				))
-			},
-		)
-
-		It("Should drop a binding to a missing channel", func(ctx SpecContext) {
-			d := create(ctx, "ethercat", map[string]any{
-				"network": "eth0",
-				"pdos":    pdos,
-				"read": map[string]any{"channels": []any{map[string]any{
-					"index": 0x6000, "sub_index": 1, "channel": 999999,
-				}}},
-			})
-			Expect(slaveOf(ctx, open(ctx), d).ReadBindings).To(BeEmpty())
-		})
-
 		It("Should convert each startup parameter by its data type", func(
 			ctx SpecContext,
 		) {
@@ -944,118 +854,6 @@ var _ = Describe("Cutover", func() {
 					"op_mode": map[string]any{"index": 0, "sync0_cycle": 1 << 32},
 				})
 				Expect(slaveOf(ctx, open(ctx), d).OpMode).To(BeNil())
-			},
-		)
-
-		It("Should convert calibrated reads to samples", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 2))
-			inputs := []any{entry(0x1A00, 0x6000), entry(0x1A00, 0x6001)}
-			d := create(ctx, "ethercat", map[string]any{
-				"network": "eth0",
-				"pdos":    map[string]any{"inputs": inputs},
-				"read": map[string]any{"channels": []any{
-					map[string]any{
-						"index": 0x6000, "sub_index": 1, "calibrated": true,
-						"channel": keys[0],
-					},
-					map[string]any{
-						"index": 0x6001, "sub_index": 1, "calibrated": true,
-						"scaled": true, "channel": keys[1],
-					},
-				}},
-			})
-			s := slaveOf(ctx, open(ctx), d)
-			Expect(s.ReadBindings).To(HaveLen(2))
-			Expect(s.ReadBindings[0].Samples).To(Equal(slave.SamplesCalibrated))
-			Expect(s.ReadBindings[1].Samples).To(Equal(slave.SamplesCalibratedScaled))
-		})
-
-		It("Should merge the map form of write bindings", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 3))
-			outputs := []any{entry(0x1600, 0x7000), entry(0x1600, 0x7001)}
-			d := create(ctx, "ethercat", map[string]any{
-				"network": "eth0",
-				"pdos":    map[string]any{"outputs": outputs},
-				"write": map[string]any{"channels": map[string]any{
-					"28672_1":       keys[0],
-					"state_28672_1": keys[1],
-					"state_28673_1": keys[2],
-					"28674_1":       keys[2],
-				}},
-			})
-			Expect(slaveOf(ctx, open(ctx), d).WriteBindings).To(Equal(
-				[]slave.WriteBinding{{
-					Index:    0x7000,
-					SubIndex: 1,
-					Command:  keys[0],
-					State:    new(keys[1]),
-				}},
-			))
-		})
-
-		It("Should drop a binding to a repeated entry", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 2))
-			d := create(ctx, "ethercat", map[string]any{
-				"network": "eth0",
-				"pdos":    pdos,
-				"read": map[string]any{"channels": []any{
-					map[string]any{"index": 0x6000, "sub_index": 1, "channel": keys[0]},
-					map[string]any{"index": 0x6000, "sub_index": 1, "channel": keys[1]},
-				}},
-			})
-			Expect(slaveOf(ctx, open(ctx), d).ReadBindings).To(Equal(
-				[]slave.ReadBinding{{
-					Index:    0x6000,
-					SubIndex: 1,
-					Samples:  slave.SamplesRaw,
-					Channel:  keys[0],
-				}},
-			))
-		})
-
-		It(
-			"Should keep the write bindings when the read list does not decode",
-			func(ctx SpecContext) {
-				keys := MustSucceed(
-					channeltestutil.CreateVirtual(ctx, cdb, channels, 1),
-				)
-				d := create(ctx, "ethercat", map[string]any{
-					"network": "eth0",
-					"pdos":    pdos,
-					"read": map[string]any{"channels": []any{
-						map[string]any{"index": 70000, "sub_index": 1, "channel": 1},
-					}},
-					"write": map[string]any{"channels": []any{map[string]any{
-						"index": 0x7000, "sub_index": 1, "command": keys[0],
-					}}},
-				})
-				s := slaveOf(ctx, open(ctx), d)
-				Expect(s.ReadBindings).To(BeEmpty())
-				Expect(s.WriteBindings).To(HaveLen(1))
-			},
-		)
-
-		It(
-			"Should keep the command of a binding to a deleted state channel",
-			func(ctx SpecContext) {
-				keys := MustSucceed(
-					channeltestutil.CreateVirtual(ctx, cdb, channels, 1),
-				)
-				d := create(ctx, "ethercat", map[string]any{
-					"network": "eth0",
-					"pdos":    pdos,
-					"write": map[string]any{"channels": []any{map[string]any{
-						"index":     0x7000,
-						"sub_index": 1,
-						"command":   keys[0],
-						"state":     999999,
-					}}},
-				})
-				Expect(slaveOf(ctx, open(ctx), d).WriteBindings).To(Equal(
-					[]slave.WriteBinding{
-						{Index: 0x7000, SubIndex: 1, Command: keys[0]},
-					},
-				))
 			},
 		)
 	})

@@ -562,10 +562,7 @@ TEST_F(ArgsTest, TestVectorArguments) {
 
     auto strings = parser.field<std::vector<std::string>>("strings");
     ASSERT_NIL(parser.error());
-    ASSERT_EQ(strings.size(), 3);
-    ASSERT_EQ(strings[0], "dog");
-    ASSERT_EQ(strings[1], "cat");
-    ASSERT_EQ(strings[2], "ferret");
+    ASSERT_EQ(strings, (std::vector<std::string>{"dog", "cat", "ferret"}));
 
     auto numbers = parser.field<std::vector<int>>("numbers");
     ASSERT_NIL(parser.error());

@@ -45,7 +45,7 @@ type StampReader struct {
 	h    *segment.Handle
 	hSeg uint64
 	com  segment.Committed
-	// own is the reader that r takes to decode a version 2 segment when rd is nil.
+	// own is the reader that r takes to decode an encoded segment when rd is nil.
 	own *segment.Reader
 }
 
@@ -143,7 +143,7 @@ func (r *StampReader) read(dst []byte) error {
 		if err != nil {
 			return err
 		}
-		to := dst[sp.lo*store.StampSize : sp.hi*store.StampSize]
+		to := dst[sp.lo*segment.StampSize : sp.hi*segment.StampSize]
 		i := int(r.from + uint32(sp.lo) - sp.start)
 		if err = r.com.Stamps(rd, r.h, to, sp.off, i); err != nil {
 			return err
@@ -167,7 +167,7 @@ func (r *StampReader) open(sp stampSpan) (*segment.Reader, error) {
 		r.hSeg, r.com = sp.seg.ID, com
 	}
 	rd := r.rd
-	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
+	if rd == nil && r.com.Encoded() {
 		if r.own == nil {
 			r.own = r.e.Files.Decoder()
 		}
@@ -177,7 +177,7 @@ func (r *StampReader) open(sp stampSpan) (*segment.Reader, error) {
 }
 
 // Close closes the handle of the segment that r reads, and gives back the reader that r
-// took to decode a version 2 segment.
+// took to decode an encoded segment.
 func (r *StampReader) Close() error {
 	r.e.Files.GiveReader(r.own)
 	r.own = nil
@@ -212,7 +212,7 @@ func StampSeries(
 	if edge.Pointer.Samples == 0 {
 		return s, nil
 	}
-	s.Data = make([]byte, int(edge.Pointer.Samples)*store.StampSize)
+	s.Data = make([]byte, int(edge.Pointer.Samples)*segment.StampSize)
 	rd := e.Files.Reader()
 	defer e.Files.GiveReader(rd)
 	sr := OpenStamps(e, rd, clock, edge)
@@ -221,7 +221,7 @@ func StampSeries(
 	}
 	first := telem.TimeStamp(binary.LittleEndian.Uint64(s.Data))
 	last := telem.TimeStamp(
-		binary.LittleEndian.Uint64(s.Data[len(s.Data)-store.StampSize:]),
+		binary.LittleEndian.Uint64(s.Data[len(s.Data)-segment.StampSize:]),
 	)
 	s.TimeRange = telem.TimeRange{Start: first, End: last + 1}
 	return s, nil

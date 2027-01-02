@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,10 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -32,6 +31,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/server"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -58,6 +59,7 @@ var _ = Describe("Service", func() {
 			Secret:      secrets,
 			Certificate: certs,
 		}))
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: env.DB}))
 		tx = DeferClose(env.DB.OpenTx())
 	})
 
@@ -103,6 +105,45 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) server.Action {
 		return server.NewSetAction(server.SetPayload{Path: path, Value: value})
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[server.Key, *server.Server] {
+		return svctestutil.Handles[server.Key, *server.Server]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *server.Server {
+				r := newServer()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *server.Server) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *server.Server, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key server.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+					server.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*server.Server, error) {
+				match, err := server.MatchWhere(server.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []server.Server
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {
@@ -344,20 +385,7 @@ var _ = Describe("Service", func() {
 				Expect(hash(ctx, &s.Key)).To(Equal(before))
 			},
 			Entry("a rename", set([]string{"name"}, "Renamed")),
-			Entry(
-				"the channels of reads",
-				set(
-					[]string{"reads"},
-					map[string]server.ReadChannels{"entry#message": {}},
-				),
-			),
-			Entry(
-				"the channels of writes",
-				set(
-					[]string{"writes"},
-					map[string]server.WriteChannel{"target#cmd": {}},
-				),
-			),
+			Entry("a new handle", set([]string{"handle"}, "renamed")),
 		)
 
 		It("Should not change when the server moves to a group", func(ctx SpecContext) {
@@ -375,6 +403,20 @@ var _ = Describe("Service", func() {
 			apply(ctx, s.Key, set([]string{"group"}, g.Key))
 			Expect(hash(ctx, &s.Key)).To(Equal(before))
 		})
+
+		It(
+			"Should not change when the server moves to a project",
+			func(ctx SpecContext) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				p := project.Project{Key: uuid.New(), Name: "Plant"}
+				Expect(gorp.NewCreate[project.Key, *project.Project]().
+					Entry(&p).
+					Exec(ctx, tx)).To(Succeed())
+				apply(ctx, s.Key, set([]string{"project"}, p.Key))
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+		)
 
 		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
 			s := create(ctx)
@@ -667,175 +709,4 @@ var _ = Describe("Service", func() {
 			}
 		},
 	)
-})
-
-var _ = Describe("Channels", func() {
-	var (
-		channelSvc *channel.Service
-		ch         channel.Keys
-		svc        *server.Service
-		rackKey    rack.Key
-	)
-	BeforeEach(func(ctx SpecContext) {
-		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
-		groups := env.Group
-		stat := env.Status
-		rackSvc := env.Rack
-		rackKey = rackSvc.EmbeddedKey
-		secrets, certs := openSecrets(ctx, db, stat, rackKey)
-		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
-			DB:          db,
-			Status:      stat,
-			Secret:      secrets,
-			Certificate: certs,
-		}))
-		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
-		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
-	})
-
-	createWithChannels := func(ctx context.Context) server.Server {
-		GinkgoHelper()
-		var s server.Server
-		s.SetDefaults()
-		s.Rack = rackKey
-		s.Name = "Feed " + uuid.New().String()
-		s.Address = net.Address{Host: "feed.example.com"}
-		s.Reads = map[string]server.ReadChannels{
-			"entry#message": {
-				Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
-			},
-		}
-		s.Writes = map[string]server.WriteChannel{"target#cmd": {Channel: ch[3]}}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &s)
-		})).To(Succeed())
-		return s
-	}
-	retrieve := func(ctx context.Context, key server.Key) server.Server {
-		GinkgoHelper()
-		var s server.Server
-		Expect(svc.NewRetrieve().
-			Where(server.MatchKeys(key)).
-			Entry(&s).
-			Exec(ctx, db)).To(Succeed())
-		return s
-	}
-	deleteChannel := func(ctx context.Context, key channel.Key) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channeltestutil.Delete(ctx, channelSvc, tx, key)
-		})).To(Succeed())
-	}
-	apply := func(ctx context.Context, key server.Key, path string, value any) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
-				server.SetPayload{Path: []string{path}, Value: value},
-			))
-		})).To(Succeed())
-	}
-
-	It("Should keep the channels that deploys made", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		got := retrieve(ctx, s.Key)
-		Expect(got.Reads).To(Equal(s.Reads))
-		Expect(got.Writes).To(Equal(s.Writes))
-	})
-
-	It("Should make the server a use that writes its read channels and reads its "+
-		"command channels", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		holder := HaveField("Holder.Key", gorp.FormatKey(s.Key))
-		Expect(channelSvc.Uses(ctx, db, []channel.Key{ch[1], ch[3]})).
-			To(HaveExactElements(
-				HaveExactElements(SatisfyAll(
-					holder,
-					HaveField("Direction", channel.DirectionWrite),
-				)),
-				HaveExactElements(SatisfyAll(
-					holder,
-					HaveField("Direction", channel.DirectionRead),
-				)),
-			))
-	})
-
-	It("Should drop a deleted field channel from its message", func(
-		ctx SpecContext,
-	) {
-		s := createWithChannels(ctx)
-		deleteChannel(ctx, ch[1])
-		Expect(retrieve(ctx, s.Key).Reads["entry#message"].Channels).
-			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
-	})
-
-	It("Should clear a deleted command channel", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		deleteChannel(ctx, ch[3])
-		Expect(retrieve(ctx, s.Key).Writes["target#cmd"].Channel).To(BeZero())
-	})
-
-	It("Should replace the reads as one set", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		reads := map[string]server.ReadChannels{
-			"entry#other": {
-				Channels: map[string]channel.Key{"/alt": ch[2]},
-			},
-		}
-		apply(ctx, s.Key, "reads", reads)
-		Expect(retrieve(ctx, s.Key).Reads).To(Equal(reads))
-	})
-
-	It("Should replace the writes as one set", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		writes := map[string]server.WriteChannel{"target#other": {Channel: ch[2]}}
-		apply(ctx, s.Key, "writes", writes)
-		Expect(retrieve(ctx, s.Key).Writes).To(Equal(writes))
-	})
-
-	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		read := server.ReadChannels{
-			Channels: map[string]channel.Key{"/alt": ch[2]},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Apply(ctx, s.Key, server.NewSetAction(
-				server.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
-			))
-		})).To(Succeed())
-		Expect(retrieve(ctx, s.Key).Reads).To(Equal(map[string]server.ReadChannels{
-			"entry#message": s.Reads["entry#message"],
-			"entry#other":   read,
-		}))
-	})
-
-	It("Should remove one entry of the writes and keep the others", func(
-		ctx SpecContext,
-	) {
-		s := createWithChannels(ctx)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.NewWriter(tx).Apply(ctx, s.Key, server.NewSetAction(
-				server.SetPayload{
-					Path:  []string{"writes", "target#valve"},
-					Value: server.WriteChannel{Channel: ch[2]},
-				},
-			)); err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).Apply(ctx, s.Key, server.NewRemoveAction(
-				server.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
-			))
-		})).To(Succeed())
-		Expect(retrieve(ctx, s.Key).Writes).To(Equal(map[string]server.WriteChannel{
-			"target#valve": {Channel: ch[2]},
-		}))
-	})
-
-	It("Should detach a channel that a whole-map patch adds", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		apply(ctx, s.Key, "writes", map[string]server.WriteChannel{
-			"target#other": {Channel: ch[2]},
-		})
-		deleteChannel(ctx, ch[2])
-		Expect(retrieve(ctx, s.Key).Writes["target#other"].Channel).To(BeZero())
-	})
 })

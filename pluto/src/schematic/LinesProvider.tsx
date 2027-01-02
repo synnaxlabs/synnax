@@ -9,7 +9,6 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { array, deep } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 import {
@@ -31,6 +30,7 @@ import { FormingTees } from "@/schematic/TeeGrips";
 import { useControlPlacement } from "@/schematic/useControlPlacement";
 import { usePen } from "@/schematic/usePen";
 import { useSplice } from "@/schematic/useSplice";
+import { Text } from "@/text";
 import type { Diagram } from "@/vis/diagram";
 
 /** geometryOf lists what a move or a new size of any symbol changes. React Flow keeps
@@ -68,7 +68,7 @@ export const LinesProvider = ({ snap, children }: LinesProviderProps): ReactElem
   const [traces] = useState(Reported.createStore<Node.GroupBox.Trace>);
   const [starts] = useState(Reported.createStore<Node.Handle.Starts>);
   const [cache] = useState(Edge.Route.createCache);
-  const theme = Theming.use();
+  const resolveText = Text.useResolve();
   const full = edges.flatMap((e): schematic.Edge[] => {
     const config = configs.get(e.key) as Edge.Config | undefined;
     return config == null ? [] : [{ ...e, config }];
@@ -96,7 +96,7 @@ export const LinesProvider = ({ snap, children }: LinesProviderProps): ReactElem
       keepouts: keepouts.get(),
       traces: traces.get(),
       starts: starts.get(),
-      theme,
+      resolveText,
       lines,
     });
     const last = lastRef.current;
@@ -157,13 +157,13 @@ export const LinesProvider = ({ snap, children }: LinesProviderProps): ReactElem
     ];
     return () => {
       settleRef.current = null;
-      destructors.forEach((u) => u());
+      for (const u of destructors) u();
       cancel();
     };
   }, [nodesStore, keepouts, traces, starts, lines, layOutRef, cache]);
   useLayoutEffect(
     () => settleRef.current?.(),
-    [edges, configs, nodeConfigs, ends, theme],
+    [edges, configs, nodeConfigs, ends, resolveText],
   );
 
   return (

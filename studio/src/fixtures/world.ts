@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -130,6 +130,8 @@ export interface WorldOptions extends ConnectionOptions {
 export interface World {
   /** Name of the imported project, for selection at login. */
   project: string;
+  /** Names of the channels the stand created. */
+  channels: string[];
   /** Every line the stand has written to its sequence log, oldest first. */
   logged: readonly string[];
   /** read returns a sensor's latest written value. Throws on an unknown sensor. */
@@ -318,29 +320,26 @@ const hardware = async (
     resourceName: "PXI1Slot2",
     model: "PXIe-6363",
     identifier: "daq",
-    analogInput: {
-      channels: Object.fromEntries(SENSORS.map((s, port) => [port, key(s)])),
-    },
   });
   const level = await client.scales.create({
     name: "Level probe",
     project: proj,
-    inputUnit: "V",
-    outputUnit: "%",
+    rawUnit: "V",
+    scaledUnit: "%",
     curve: {
       type: "map",
-      preScaled: { lower: 0, upper: 10 },
+      raw: { lower: 0, upper: 10 },
       scaled: { lower: 0, upper: 100 },
     },
   });
   const pressure = await client.scales.create({
     name: "Pressure transducer",
     project: proj,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0.5, upper: 4.5 },
+      raw: { lower: 0.5, upper: 4.5 },
       scaled: { lower: 0, upper: 1000 },
     },
   });
@@ -382,6 +381,7 @@ const hardware = async (
     name: "Stand DAQ",
     type: "ni_analog_read",
     rack: rack.key,
+    project: proj,
     config: ni.analogReadConfigZ.parse({ sampleRate: 1000, streamRate: 25, channels }),
   });
   await client.panels.create({
@@ -534,11 +534,14 @@ export const testStand = async ({
       const logs: string[] = [];
       while (time.add(SAMPLE).beforeEq(target)) {
         time = time.add(SAMPLE);
+        let logTime = time;
         for (const [v, value] of pending) {
           if (stand.state[v] === value) continue;
           stand.state[v] = value;
           if (UNLOGGED.has(v)) continue;
-          logStamps.push(time);
+          // Valves can change in one sample, and the Core refuses a repeated time.
+          logStamps.push(logTime);
+          logTime = logTime.add(TimeSpan.MILLISECOND);
           logs.push(`${VALVES[v]} ${flowing(stand, v) ? "open" : "closed"}`);
         }
         pending.clear();
@@ -568,6 +571,7 @@ export const testStand = async ({
 
   return {
     project: imported.name,
+    channels: [...keys.keys()],
     logged,
     now,
     read: (sensor) => {

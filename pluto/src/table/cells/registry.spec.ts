@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type color, table } from "@synnaxlabs/client";
+import { type color, table, type text } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { color as xcolor } from "@synnaxlabs/x";
+import { color as xcolor, location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Cell } from "@/table/cells";
 
 const RED: color.Ref = { type: "fixed", value: xcolor.construct("#ff0000") };
 const KEY = "0d3c9a2e-5b7f-4c1d-8e6a-1f2b3c4d5e6f";
+
+const TEXT_STYLE = { type: "fixed", size: 21, weight: 600 } as const;
 
 const parse = (config: Record<string, unknown>): table.CellConfig =>
   table.cellConfigZ.parse(config);
@@ -24,7 +26,7 @@ const READOUT = table.CELL_CONFIG_SCHEMAS.readout.parse({
   variant: "readout",
   channel: 5,
   units: "psi",
-  level: "h3",
+  textStyle: TEXT_STYLE,
   enumeration: KEY,
   stalenessTimeout: 7_000_000_000,
   textColor: RED,
@@ -32,11 +34,19 @@ const READOUT = table.CELL_CONFIG_SCHEMAS.readout.parse({
 
 /** A config of each variant with a value in every field that another variant has. */
 const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
-  text: parse({ variant: "text", value: "Heater", level: "h3", textColor: RED }),
+  text: parse({
+    variant: "text",
+    value: "Heater",
+    textStyle: TEXT_STYLE,
+    textColor: RED,
+  }),
   readout: READOUT,
   button: parse({
     variant: "button",
     commandChannel: 6,
+    stateChannel: 5,
+    enumeration: KEY,
+    stalenessTimeout: 7_000_000_000,
     label: "Vent",
     onClickDelay: 9,
     fillColor: RED,
@@ -54,6 +64,7 @@ const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
     commandChannel: 6,
     stateChannel: 5,
     units: "psi",
+    step: 5,
     level: "h3",
     stalenessTimeout: 7_000_000_000,
     onClickDelay: 9,
@@ -114,22 +125,52 @@ describe("Cell.changeConfig", () => {
   });
 });
 
-describe("Cell.changeConfig alignment", () => {
+describe("Cell.changeConfig of the text style", () => {
   it.each([
-    ["left", "start"],
-    ["center", "center"],
-    ["right", "end"],
-  ] as const)("should align text as a readout on the %s", (x, align) => {
-    const readout = parse({ variant: "readout", location: { x, y: "center" } });
-    expect(Cell.changeConfig(readout, "text").align).toBe(align);
+    ["text", "readout"],
+    ["readout", "text"],
+  ] as const)(
+    "should move a %s on the style that it starts with to the one of a %s",
+    (from, to) => {
+      const { textStyle } = Cell.changeConfig(Cell.defaultConfig(from), to);
+      expect(textStyle).toEqual(Cell.defaultConfig(to).textStyle);
+      expect(textStyle).not.toEqual(Cell.defaultConfig(from).textStyle);
+    },
+  );
+
+  it("should keep a style that no type of cell starts with", () => {
+    const textStyle: text.Ref = { type: "named", key: KEY };
+    const config = { ...Cell.defaultConfig("text"), textStyle };
+    expect(Cell.changeConfig(config, "readout").textStyle).toEqual(textStyle);
   });
 
-  it.each([
-    ["start", "left"],
-    ["end", "right"],
-  ] as const)("should put a readout on the side of text at the %s", (align, x) => {
-    const text = parse({ variant: "text", align });
-    expect(Cell.changeConfig(text, "readout").location).toEqual({ x, y: "center" });
+  it("should keep the style that the other type starts with", () => {
+    const { textStyle } = Cell.defaultConfig("readout");
+    const config = { ...Cell.defaultConfig("text"), textStyle };
+    expect(Cell.changeConfig(config, "readout").textStyle).toEqual(textStyle);
+  });
+});
+
+describe("Cell.defaultPlace", () => {
+  it.each(VARIANTS)("should center the content of a new %s", (variant) => {
+    const config = Cell.defaultConfig(variant);
+    expect(Cell.defaultPlace(config, false)).toEqual(location.CENTER);
+  });
+
+  it("should put a number at the left of its sparkline while it shows", () => {
+    const config = { variant: "readout", sparkline: { visible: true } };
+    expect(Cell.defaultPlace(parse(config), false)).toEqual(location.CENTER_LEFT);
+  });
+
+  it("should center a name, which hides its sparkline", () => {
+    const sparkline = { visible: true };
+    const config = { variant: "readout", enumeration: KEY, sparkline };
+    expect(Cell.defaultPlace(parse(config), false)).toEqual(location.CENTER);
+  });
+
+  it("should center text, which hides its sparkline", () => {
+    const config = { variant: "readout", sparkline: { visible: true } };
+    expect(Cell.defaultPlace(parse(config), true)).toEqual(location.CENTER);
   });
 });
 
@@ -147,9 +188,11 @@ describe("Cell.lossesOf", () => {
     ["text", "readout", ["text"]],
     ["readout", "text", ["channel", "enumeration", "units"]],
     ["readout", "select", ["units"]],
-    ["button", "switch", ["label"]],
-    ["setpoint", "readout", ["command channel"]],
-    ["setpoint", "button", ["state channel", "units"]],
+    ["button", "switch", ["label", "enumeration"]],
+    ["button", "select", ["label"]],
+    ["setpoint", "readout", ["command channel", "step"]],
+    ["setpoint", "switch", ["units", "step"]],
+    ["setpoint", "text", ["state channel", "command channel", "units", "step"]],
     ["select", "setpoint", ["enumeration"]],
   ] as const)("should name what a %s loses as a %s", (from, to, losses) => {
     expect(Cell.lossesOf(CONFIGS[from], to)).toEqual(losses);
@@ -179,6 +222,7 @@ describe("Cell.clearContent", () => {
     expect(Cell.clearContent(CONFIGS.button)).toEqual({
       ...CONFIGS.button,
       commandChannel: 0,
+      stateChannel: 0,
       label: "",
     });
   });
@@ -194,7 +238,7 @@ describe("Cell.clearContent", () => {
   it("should keep the units and the format of a readout", () => {
     expect(Cell.clearContent(CONFIGS.readout)).toMatchObject({
       units: "psi",
-      level: "h3",
+      textStyle: TEXT_STYLE,
       textColor: RED,
     });
   });
@@ -214,12 +258,20 @@ describe("Cell.clearChannelFacts", () => {
     });
   });
 
+  it("should clear the units and the step of a setpoint", () => {
+    expect(Cell.clearChannelFacts(CONFIGS.setpoint)).toEqual({
+      ...CONFIGS.setpoint,
+      units: "",
+      step: undefined,
+    });
+  });
+
   it.each(VARIANTS)("should keep the other settings of a %s", (variant) => {
     const cleared: Record<string, unknown> = {
       ...Cell.clearChannelFacts(CONFIGS[variant]),
     };
     for (const [field, value] of Object.entries(CONFIGS[variant]))
-      if (!["units", "redline", "enumeration"].includes(field))
+      if (!["units", "redline", "enumeration", "step"].includes(field))
         expect(cleared[field]).toEqual(value);
   });
 

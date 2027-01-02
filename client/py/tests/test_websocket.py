@@ -38,8 +38,6 @@ class TestWebSocketServer:
         assert server.query == []
         assert server.headers == []
         assert server.max_message_size == 16777216
-        assert server.reads == {}
-        assert server.writes == {}
         assert server.status is None
 
     def test_parse_connection(self) -> None:

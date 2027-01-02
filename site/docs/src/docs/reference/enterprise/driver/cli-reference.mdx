@@ -5,7 +5,8 @@ description: "The commands and flags of the synnax-driver program."
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 The service commands are `install`, `uninstall`, `start` without `--standalone`, `stop`,
@@ -160,9 +161,9 @@ or `false`.
   Ignored when an API key is set.
 </Field.Item>
 
-<Field.Item name="--password" default="seldon">
+<Field.Item name="--password">
   The password to log in with once, to register the Driver and create its API key.
-  Ignored when an API key is set.
+  Required when no API key is set or saved. Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="--insecure" default="false">
@@ -186,6 +187,11 @@ or `false`.
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). The
   network delay hides a small difference, so a slow connection raises this limit by half
   of its round trip time. A plain number is in nanoseconds.
+</Field.Item>
+
+<Field.Item name="--max-retries" default="3">
+  The most times that the Driver sends a request again when it does not reach the Core.
+  The Driver sends again only a request that the Core lists as safe to send again.
 </Field.Item>
 
 <Field.Item name="--op-timeout" default="60">
@@ -306,7 +312,8 @@ synnax-driver status
 
 ## logs
 
-Shows the logs of the service, and the new logs as they come, until you press Ctrl+C.
+Shows the logs of the service, and the new logs as they come, until you press <Keys
+keys="Control+C" />.
 
 ```bash
 synnax-driver logs

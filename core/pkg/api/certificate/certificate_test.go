@@ -10,6 +10,7 @@
 package certificate_test
 
 import (
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -257,6 +258,35 @@ var _ = Describe("Service", func() {
 				Expect(stored.PrivateKey).ToNot(BeNil())
 			},
 		)
+		It("Should keep the handle of a certificate, and make one when it is empty",
+			func(ctx SpecContext) {
+				u := createUser(ctx)
+				grant(ctx, u.ResourceID(), creates, certificateType, statusType)
+				grant(ctx, u.ResourceID(), retrieves, rackType)
+				id := strings.ReplaceAll(uuid.New().String(), "-", "")
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{
+						{
+							Source: secret.SourceFile,
+							Name:   "Plant CA " + id,
+							Handle: "plant_" + id,
+							Path:   "/etc/plant/ca.pem",
+							Rack:   svc.Rack.EmbeddedKey,
+						},
+						{
+							Source: secret.SourceFile,
+							Name:   "Broker CA " + id,
+							Path:   "/etc/plant/broker.pem",
+							Rack:   svc.Rack.EmbeddedKey,
+						},
+					}},
+				))
+				Expect(res.Certificates[0].Base().Handle).
+					To(BeEquivalentTo("plant_" + id))
+				Expect(res.Certificates[1].Base().Handle).
+					To(BeEquivalentTo("broker_ca_" + id))
+			},
+		)
 		It("Should create a file certificate with the details it is given",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
@@ -338,7 +368,7 @@ var _ = Describe("Service", func() {
 						Rack:   svc.Rack.EmbeddedKey,
 					}}},
 				)).Error().To(MatchError(
-					u.ResourceID().String() + " cannot retrieve " +
+					"subject " + u.ResourceID().String() + " cannot retrieve " +
 						svc.Rack.EmbeddedKey.ResourceID().String() +
 						": access denied: auth error",
 				))

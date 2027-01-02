@@ -18,7 +18,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -33,18 +32,17 @@
 #include "x/cpp/loop/loop.h"
 
 #include "device/device.h"
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/errors/errors.h"
 #include "driver/labjack/device/restart.h"
 #include "driver/labjack/labjack.h"
-#include "driver/labjack/ljm/LJM_Utilities.h"
 #include "driver/labjack/ljm/LabJackM.h"
-#include "driver/labjack/ljm/LabJackMModbusMap.h"
 
 namespace driver::labjack {
-const std::map<std::string, int> TC_TYPE_LUT = {
+inline const std::map<std::string, int> TC_TYPE_LUT = {
     {"B", LJM_ttB},
     {"E", LJM_ttE},
     {"J", LJM_ttJ},
@@ -56,18 +54,18 @@ const std::map<std::string, int> TC_TYPE_LUT = {
     {"C", LJM_ttC}
 };
 
-const std::string DEVICE_CJC_SOURCE = "TEMPERATURE_DEVICE_K";
-const std::string AIR_CJC_SOURCE = "TEMPERATURE_AIR_K";
-const std::string AIN_PREFIX = "AIN";
-const std::string KELVIN_UNITS = "K";
-const std::string CELSIUS_UNITS = "C";
-const std::string FAHRENHEIT_UNITS = "F";
+inline const std::string DEVICE_CJC_SOURCE = "TEMPERATURE_DEVICE_K";
+inline const std::string AIR_CJC_SOURCE = "TEMPERATURE_AIR_K";
+inline const std::string AIN_PREFIX = "AIN";
+inline const std::string KELVIN_UNITS = "K";
+inline const std::string CELSIUS_UNITS = "C";
+inline const std::string FAHRENHEIT_UNITS = "F";
 using LJM_TemperatureUnits = int;
 constexpr LJM_TemperatureUnits LJM_KELVIN = 0;
 constexpr LJM_TemperatureUnits LJM_CELSIUS = 1;
 constexpr LJM_TemperatureUnits LJM_FAHRENHEIT = 2;
 
-const std::map<std::string, LJM_TemperatureUnits> TEMPERATURE_UNITS = {
+inline const std::map<std::string, LJM_TemperatureUnits> TEMPERATURE_UNITS = {
     {KELVIN_UNITS, LJM_KELVIN},
     {CELSIUS_UNITS, LJM_CELSIUS},
     {FAHRENHEIT_UNITS, LJM_FAHRENHEIT}
@@ -132,10 +130,8 @@ struct InputChan {
     std::string port;
     /// @brief the synnax key to write channel data to.
     const synnax::channel::Key synnax_key;
-    /// @brief the scale of the readings, if any.
-    std::optional<synnax::scale::Key> scale;
-    /// @brief where the task saves the readings, if it does.
-    std::optional<synnax::scale::RawReadings> raw;
+    /// @brief what the task does with the readings. The task sets its channel.
+    common::Input input;
 
     explicit InputChan(const ::synnax::labjack::BaseReadChannel &cfg):
         enabled(!cfg.disabled), port(cfg.port), synnax_key(cfg.channel) {}
@@ -149,7 +145,10 @@ struct InputChan {
 
 /// @brief the range of a thermocouple input on each model that supports
 /// thermocouples, in volts. Each range covers every thermocouple type.
-const std::map<std::string, double> THERMOCOUPLE_RANGES = {{T7, 0.1}, {T8, 0.15}};
+inline const std::map<std::string, double> THERMOCOUPLE_RANGES = {
+    {T7, 0.1},
+    {T8, 0.15}
+};
 
 /// @brief the largest voltage magnitude of any thermocouple type. LJM takes up to
 /// 100 µs to reject a larger voltage, so the Driver rejects it first.
@@ -202,8 +201,8 @@ struct ThermocoupleChan final : InputChan {
                                       "thermocouple or a loose wire. The Driver writes "
                                       "NaN until the voltage is in range.",
         } {
-        this->scale = cfg.scale;
-        this->raw = cfg.raw;
+        this->input.scale = cfg.scale;
+        this->input.raw = cfg.raw;
     }
 
     /// @brief returns the register that reads the CJC on the model. A T8 has a
@@ -275,7 +274,7 @@ struct ThermocoupleChan final : InputChan {
 
 /// @brief the analog input ranges of each model with selectable ranges, in volts,
 /// smallest first. A range of r reads from -r to +r.
-const std::map<std::string, std::vector<double>> AI_RANGES = {
+inline const std::map<std::string, std::vector<double>> AI_RANGES = {
     {T7, {0.01, 0.1, 1, 10}},
     {T8, {0.018, 0.036, 0.075, 0.15, 0.3, 0.6, 1.2, 2.4, 4.8, 9.6, 11}},
 };
@@ -290,8 +289,8 @@ struct AIChan final : InputChan {
 
     explicit AIChan(const ::synnax::labjack::AnalogReadChannel &cfg):
         InputChan(cfg), range(cfg.range), neg_chan(cfg.neg_chan.value_or(LJM_GND)) {
-        this->scale = cfg.scale;
-        this->raw = cfg.raw;
+        this->input.scale = cfg.scale;
+        this->input.raw = cfg.raw;
     }
 
     x::errors::Error apply(
@@ -376,7 +375,7 @@ inline size_t parse_backlog_warn_on_count(
 
 /// @brief the highest sample rate of a T8 task with thermocouples. Above it, the CJC
 /// sensors of a T8 read LJM_DUMMY_VALUE.
-const x::telem::Rate T8_MAX_THERMOCOUPLE_RATE = 250 * x::telem::HERTZ;
+inline constexpr x::telem::Rate T8_MAX_THERMOCOUPLE_RATE = 250 * x::telem::HERTZ;
 /// @brief the first T8 firmware that streams its CJC sensors.
 constexpr double T8_THERMOCOUPLE_FIRMWARE = 1.0038;
 /// @brief the first LJM version that streams the CJC sensors of a T8.
@@ -439,18 +438,22 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         samples_per_chan(this->chan_samples_per_read()),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
-            [&, keys = std::set<synnax::channel::Key>()](
-                x::json::Parser &ch_cfg
-            ) mutable -> std::pair<std::unique_ptr<InputChan>, bool> {
+            [&, claims = common::ChannelClaims()](x::json::Parser &ch_cfg) mutable
+                -> std::pair<std::unique_ptr<InputChan>, bool> {
                 auto ch = parse_input_chan(ch_cfg);
                 if (ch == nullptr) return {nullptr, false};
-                if (ch->enabled && !keys.insert(ch->synnax_key).second) {
-                    ch_cfg.field_err(
-                        "channel",
-                        "another channel in the task reads into it"
-                    );
+                ch->input.settings = common::reading_settings(
+                    ch_cfg.get_json(),
+                    this->device.has_value() ? this->device->to_string() : ""
+                );
+                if (ch->enabled && !claims.claim(
+                                       client->channels,
+                                       ch_cfg,
+                                       "channel",
+                                       ch->synnax_key,
+                                       ch->port
+                                   ))
                     return {nullptr, false};
-                }
                 return {std::move(ch), ch->enabled};
             }
         )),
@@ -494,12 +497,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         this->inputs.reserve(this->channels.size());
-        for (size_t i = 0; i < this->channels.size(); ++i)
-            this->inputs.push_back(
-                {.ch = std::move(sy_channels[i]),
-                 .scale = this->channels[i]->scale,
-                 .raw = this->channels[i]->raw}
-            );
+        for (size_t i = 0; i < this->channels.size(); ++i) {
+            this->inputs.push_back(this->channels[i]->input);
+            this->inputs.back().ch = std::move(sy_channels[i]);
+        }
         if (const auto scale_err = common::bind_inputs(
                 client->channels,
                 client->scales,
@@ -636,7 +637,7 @@ private:
 };
 
 /// @brief the warning a stream reports when the device skipped scans.
-const common::Warning SKIPPED_SCANS_WARNING{
+inline const common::Warning SKIPPED_SCANS_WARNING{
     .message = "Skipped samples",
     .description = "The buffer of the device filled, so the device skipped samples. "
                    "Lower the sample rate, or check the connection to the device.",
@@ -644,7 +645,7 @@ const common::Warning SKIPPED_SCANS_WARNING{
 
 /// @brief the warning a source reports while LJM uses the default calibration of the
 /// device.
-const common::Warning DEFAULT_CALIBRATION_WARNING{
+inline const common::Warning DEFAULT_CALIBRATION_WARNING{
     .message = "Using default calibration",
     .description = "The calibration constants of the device are not valid, so readings "
                    "may be inaccurate. Contact LabJack support.",
@@ -652,7 +653,7 @@ const common::Warning DEFAULT_CALIBRATION_WARNING{
 
 /// @brief the warning a source reports from a restart of the device until the task
 /// stops, while it has no other warning.
-const common::Warning DEVICE_RESTARTED_WARNING{
+inline const common::Warning DEVICE_RESTARTED_WARNING{
     .message = "Device restarted",
     .description = "The device restarted, for example after a power loss, and lost its "
                    "channel settings. The Driver sent the settings again and dropped "
@@ -863,7 +864,7 @@ class StreamSource final : public common::Source {
     /// @brief buffer containing interleaved data directly from device, with one value
     /// per register in each scan.
     std::vector<double> interleaved_buf;
-    /// @brief buffer containing channel-grouped data after deinterleaving
+    /// @brief buffer containing data grouped by channel
     std::vector<double> channel_grouped_buf;
     /// @brief the indices of the scans that the last read kept.
     std::vector<size_t> kept_scans;
@@ -910,8 +911,8 @@ class StreamSource final : public common::Source {
         return x::errors::NIL;
     }
 
-    /// @brief deinterleaves the channel values of the first n_scans scans of
-    /// interleaved_buf into channel_grouped_buf.
+    /// @brief groups the values of the first n_scans scans of interleaved_buf by
+    /// channel into channel_grouped_buf.
     std::vector<double> &deinterleave(const size_t n_scans) {
         const size_t n_registers = this->cfg.registers.size();
         if (n_registers == 1) return this->interleaved_buf;

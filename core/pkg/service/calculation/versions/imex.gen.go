@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v0.Version
 
+// Definition names the generated JSON Schema of Calculation.
+const Definition = "calculation.Calculation"
+
 // Links are the fields of an exported Calculation that name other records.
 var Links = []imex.Link{
 	{
@@ -32,6 +35,7 @@ var Links = []imex.Link{
 	},
 	{Path: "primary", Type: "channel"},
 	{Path: "reads.*", Type: "channel"},
+	{Path: "units.*.channel", Type: "channel"},
 }
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Calculation

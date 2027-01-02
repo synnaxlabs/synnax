@@ -7,8 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/handle/v0"
+
 Key = v0.Key
 
 Project struct extends v3.Project {
     -group
+    key
+    handle handle.Handle = "" {
+        @doc value """
+            names the project in files, links, and scripts. It is unique in the Core.
+        """
+    }
+    name   resource.Name {
+        @doc value           "is a human-readable name for the project."
+        @validate min_length 1
+    }
 }

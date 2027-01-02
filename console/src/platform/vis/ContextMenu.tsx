@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,18 +9,19 @@
 
 import type { project, resource } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Access, type Flux, Project, Synnax } from "@synnaxlabs/pluto";
+import { Access, type Flux, Project } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Export } from "@/platform/export";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { MoveToProject } from "@/platform/vis/MoveToProject";
+import { useMove } from "@/platform/vis/useMove";
 import { Session } from "@/session";
 
 /** A visualization, which belongs to a project or is global. */
@@ -33,7 +34,7 @@ export interface ContextMenuProps<K extends string, R extends Visualization<K>> 
   primaryMenuItems?: ReactNode;
   /** Edits the name of the visualization. Without it, Rename is absent. */
   onRename?: (record: R) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
+  /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
   extraMenuItems?: ReactNode;
@@ -81,8 +82,7 @@ export const createContextMenu = <K extends string, R extends Visualization<K>>(
     const dispatch = Session.useDispatch();
     const handleLink = Core.useCopyLinkToClipboard();
     const handleExport = Export.useResource();
-    const client = Synnax.use();
-    const handleError = Status.useErrorHandler();
+    const move = useMove();
     const confirm = Modals.useConfirmDelete({ type: typeName, icon });
     const { update: handleDelete } = useDelete({
       beforeUpdate: async () => {
@@ -102,12 +102,9 @@ export const createContextMenu = <K extends string, R extends Visualization<K>>(
     const first = records[0].project;
     const current = records.every((r) => r.project === first) ? first : undefined;
     const handleMove = (to: project.Key) =>
-      handleError(async () => {
-        if (client == null) return;
-        await client.batch.send(
-          Project.VISUALIZATIONS[type](client).setProjectRequest(keys, to),
-        );
-      }, "Failed to move to project");
+      move((client) =>
+        Project.VISUALIZATIONS[type](client).setProjectRequest(keys, to),
+      );
     return (
       <Base.Menu>
         {primaryMenuItems}
@@ -115,7 +112,10 @@ export const createContextMenu = <K extends string, R extends Visualization<K>>(
         {canUpdate && (
           <>
             {single != null && onRename != null && (
-              <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+              <>
+                <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+                <Handle.ChangeMenuItem id={resourceID(single.key)} />
+              </>
             )}
             {editMenuItems}
             <MoveToProject current={current} onMove={handleMove} />

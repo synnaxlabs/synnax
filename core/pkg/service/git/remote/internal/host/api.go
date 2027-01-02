@@ -57,14 +57,14 @@ func call[T any](
 		// GitHub answers so when an App asks for more than its owner granted.
 		return answer, errors.Wrapf(
 			ErrCredential,
-			"%s answered %s",
+			"the server at %s answered %s",
 			address,
 			res.Status,
 		)
 	case res.StatusCode == http.StatusNotFound:
 		return answer, ErrRepository
 	case res.StatusCode >= http.StatusBadRequest:
-		return answer, errors.Newf("%s answered %s", address, res.Status)
+		return answer, errors.Newf("the server at %s answered %s", address, res.Status)
 	}
 	err = json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&answer)
 	if err != nil {

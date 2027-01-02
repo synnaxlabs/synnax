@@ -39,6 +39,11 @@ export interface TransportConfig {
    */
   replayable?: Replayable;
   /**
+   * Returns the largest request in bytes that the Core takes on a route. Defaults to
+   * Freighter's `REQUEST_SIZE_LIMIT` for each one.
+   */
+  sizeLimit?: (target: string) => number;
+  /**
    * Opens the connections. Defaults to the global fetch and WebSocket. In Node,
    * defaults to a connector that trusts the operating system certificate store and
    * uses the proxy that HTTP_PROXY or HTTPS_PROXY names.
@@ -70,6 +75,7 @@ export class Transport {
     insecure,
     onRetry,
     replayable,
+    sizeLimit,
     connector = defaultConnector(),
     streamOpenTimeout,
     streamKeepAlive,
@@ -82,7 +88,13 @@ export class Transport {
     // middleware (e.g. auth) registered through unary applies to file too. The file
     // client deliberately skips the breaker's retry wrapper: an upload body may be a
     // one-shot ReadableStream that cannot be re-sent on a retry.
-    const http = new HTTPClient({ endpoint: this.url, codec, secure, connector });
+    const http = new HTTPClient({
+      endpoint: this.url,
+      codec,
+      secure,
+      connector,
+      sizeLimit,
+    });
     this.unary = unaryWithBreaker(http, retry, onRetry, replayable);
     this.unaryNoRetry = http;
     this.file = http;

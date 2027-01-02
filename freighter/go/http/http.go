@@ -43,8 +43,17 @@ const (
 	headerContentType          = "Content-Type"
 	headerCookie               = "Cookie"
 	headerHost                 = "Host"
+	headerProxyAuthorization   = "Proxy-Authorization"
 	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
 )
+
+// holdsCredential reports whether the header with the canonical name key carries a
+// credential. A URL ends up in the logs of proxies, so a query param never sets one.
+func holdsCredential(key string) bool {
+	return key == headerAuthorization ||
+		key == headerCookie ||
+		key == headerProxyAuthorization
+}
 
 func subprotocolToken(header string) (string, bool) {
 	for entry := range strings.SplitSeq(header, ",") {
@@ -97,7 +106,11 @@ func parseRequest(
 			if !ok || len(v) == 0 {
 				continue
 			}
-			if _, set := ctx.Params[http.CanonicalHeaderKey(name)]; !set {
+			header := http.CanonicalHeaderKey(name)
+			if holdsCredential(header) {
+				continue
+			}
+			if _, set := ctx.Params[header]; !set {
 				ctx.Params[name] = v[len(v)-1]
 			}
 		}

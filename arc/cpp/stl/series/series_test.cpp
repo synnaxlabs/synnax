@@ -22,6 +22,7 @@
 
 #include "arc/cpp/stl/series/series.h"
 #include "arc/cpp/stl/series/state.h"
+#include "arc/cpp/stl/strings/state.h"
 
 namespace arc::stl::series {
 
@@ -152,6 +153,7 @@ std::string build_compare_wat(const std::string &suffix) {
 
 struct Fixture {
     std::shared_ptr<State> state;
+    std::shared_ptr<strings::State> strs;
     Module mod;
     wasmtime::Engine engine;
     wasmtime::Store store;
@@ -160,7 +162,8 @@ struct Fixture {
 
     explicit Fixture(const std::string &wat):
         state(std::make_shared<State>()),
-        mod(state),
+        strs(std::make_shared<strings::State>()),
+        mod(state, strs),
         store(engine),
         linker(engine),
         instance(setup(wat)) {}
@@ -912,6 +915,77 @@ TEST_NEGATE_NULL(f64)
 #undef TEST_NEGATE
 #undef TEST_NEGATE_NULL
 
+/// @brief scales a series of samples in the data type dt, and returns the result.
+x::telem::Series
+scale(const std::string &suffix, const x::telem::Series &samples, const double factor) {
+    Wat w;
+    w.forward("scale_" + suffix, "scale", {"i32", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto h = static_cast<int32_t>(f.state->store(samples.deep_copy()));
+    const auto result = f.call("scale", {wasmtime::Val(h), wasmtime::Val(factor)});
+    return f.state->get(result[0].i32())->deep_copy();
+}
+
+/// @brief it should truncate each product toward zero and stop at the bounds of the
+/// type.
+template<typename T>
+void expect_scaled(
+    const std::string &suffix,
+    const std::vector<T> &samples,
+    const double factor,
+    const std::vector<T> &expected
+) {
+    const auto got = scale(suffix, x::telem::Series(samples), factor);
+    EXPECT_EQ(got.data_type(), x::telem::DataType::infer<T>());
+    EXPECT_EQ(got.values<T>(), expected) << suffix;
+}
+
+/// @brief it should truncate a signed product toward zero.
+TEST(SeriesModule, ScaleTruncatesTowardZero) {
+    expect_scaled<int8_t>("i8", {3, -3}, 1.5, {4, -4});
+    expect_scaled<int16_t>("i16", {3, -3}, 1.5, {4, -4});
+    expect_scaled<int32_t>("i32", {3, -3}, 1.5, {4, -4});
+    expect_scaled<int64_t>("i64", {3, -3}, 1.5, {4, -4});
+    expect_scaled<uint8_t>("u8", {3, 0}, 1.5, {4, 0});
+    expect_scaled<uint16_t>("u16", {3, 0}, 1.5, {4, 0});
+    expect_scaled<uint32_t>("u32", {3, 0}, 1.5, {4, 0});
+    expect_scaled<uint64_t>("u64", {3, 0}, 1.5, {4, 0});
+}
+
+/// @brief it should wrap a product that does not fit a type narrower than 64 bits.
+TEST(SeriesModule, ScaleWrapsNarrowTypes) {
+    expect_scaled<int8_t>("i8", {100, -100}, 6.9, {-78, 78});
+    expect_scaled<int16_t>("i16", {5, -5}, 6894.8, {-31062, 31062});
+    expect_scaled<int32_t>("i32", {3, -3}, 1e9 + 0.5, {-1294967295, 1294967295});
+    expect_scaled<uint8_t>("u8", {100}, 6.9, {178});
+    expect_scaled<uint16_t>("u16", {10}, 6894.8, {3412});
+    expect_scaled<uint32_t>("u32", {5}, 1e9 + 0.5, {705032706});
+}
+
+/// @brief it should stop a product that does not fit a 64-bit type at the nearest
+/// bound.
+TEST(SeriesModule, ScaleStopsAtTheBoundsOf64Bits) {
+    expect_scaled<int64_t>("i64", {1, -1}, 1e30, {INT64_MAX, INT64_MIN});
+    expect_scaled<uint64_t>("u64", {1}, 1e30, {UINT64_MAX});
+}
+
+/// @brief it should give an empty series for an empty series.
+TEST(SeriesModule, ScaleEmptySeries) {
+    expect_scaled<int64_t>("i64", {}, 1.5, {});
+}
+
+/// @brief it should return handle 0 for a missing series.
+TEST(SeriesModule, ScaleNullHandle) {
+    Wat w;
+    w.forward("scale_i64", "scale", {"i32", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto result = f.call(
+        "scale",
+        {wasmtime::Val(int32_t{999}), wasmtime::Val(1.5)}
+    );
+    EXPECT_EQ(result[0].i32(), 0);
+}
+
 const std::string_view MISC_WAT = R"wat(
 (module
   (import "series" "create_empty_u8" (func $create_empty_u8 (param i32) (result i32)))
@@ -1521,69 +1595,184 @@ TEST(SeriesModule, SliceStartGEEndReturnsEmptySeries) {
     EXPECT_EQ(s->size(), 0);
 }
 
-const std::string_view STR_WAT = R"wat(
-(module
-  (import "series" "create_empty_str" (func $create_empty_str (param i32) (result i32)))
-  (import "series" "len" (func $len (param i32) (result i64)))
-  (import "series" "slice" (func $slice (param i32 i32 i32) (result i32)))
-
-  (func (export "create_empty_str") (param i32) (result i32)
-    (call $create_empty_str (local.get 0)))
-  (func (export "len") (param i32) (result i64)
-    (call $len (local.get 0)))
-  (func (export "slice") (param i32 i32 i32) (result i32)
-    (call $slice (local.get 0) (local.get 1) (local.get 2)))
-)
-)wat";
-
-int32_t create_empty_str(Fixture &f, const int32_t length) {
-    return f.get("create_empty_str")
-        .call(f.store, {wasmtime::Val(length)})
-        .unwrap()[0]
-        .i32();
+/// @returns a module that forwards each operation of a str series.
+std::string build_str_wat() {
+    auto w = core_module("str");
+    w.forward_each(
+        {"series_add",
+         "element_add",
+         "element_radd",
+         "compare_eq",
+         "compare_ne",
+         "compare_eq_scalar",
+         "compare_ne_scalar"},
+        "str",
+        {"i32", "i32"}
+    );
+    w.forward("len", "len", {"i32"}, "i64");
+    w.forward("slice", "slice", {"i32", "i32", "i32"}, "i32");
+    return w.str();
 }
 
-/// @brief it should create an empty string series.
+struct StrFixture : Fixture {
+    StrFixture(): Fixture(build_str_wat()) {}
+
+    [[nodiscard]] int32_t store_strs(const std::vector<std::string> &samples) const {
+        return static_cast<int32_t>(this->state->store(x::telem::Series(samples)));
+    }
+
+    [[nodiscard]] int32_t str(const std::string &value) const {
+        return static_cast<int32_t>(this->strs->create(value));
+    }
+
+    /// @brief calls the exported function name with args and returns its handle.
+    int32_t run(const std::string &name, const std::vector<int32_t> &args) {
+        return this->call(name, std::vector<wasmtime::Val>(args.begin(), args.end()))[0]
+            .i32();
+    }
+
+    wasmtime::TrapResult<std::vector<wasmtime::Val>>
+    try_run(const std::string &name, const std::vector<int32_t> &args) {
+        return this->get(name).call(
+            this->store,
+            std::vector<wasmtime::Val>(args.begin(), args.end())
+        );
+    }
+
+    [[nodiscard]] std::vector<std::string> read(const int32_t handle) const {
+        return this->state->get(static_cast<uint32_t>(handle))->strings();
+    }
+
+    [[nodiscard]] std::vector<uint8_t> read_mask(const int32_t handle) const {
+        const auto *s = this->state->get(static_cast<uint32_t>(handle));
+        EXPECT_EQ(s->data_type(), x::telem::BOOLEAN_T);
+        return s->values<uint8_t>();
+    }
+};
+
+using Strs = std::vector<std::string>;
+using Mask = std::vector<uint8_t>;
+
+constexpr int32_t UNKNOWN_HANDLE = 9999;
+
+/// @brief it should create a str series of empty strings, with a handle of its own.
 TEST(SeriesModule, CreateEmpty_str) {
-    Fixture f{std::string(STR_WAT)};
-    auto h = create_empty_str(f, 0);
-    EXPECT_GT(h, 0);
-    auto *s = f.state->get(h);
-    ASSERT_NE(s, nullptr);
-    EXPECT_EQ(s->data_type(), x::telem::STRING_T);
-    EXPECT_EQ(s->size(), 0);
+    StrFixture f;
+    const auto h = f.run("create_empty", {3});
+    EXPECT_EQ(f.read(h), Strs({"", "", ""}));
+    EXPECT_EQ(f.call("len", {wasmtime::Val(h)})[0].i64(), 3);
+    const auto empty = f.run("create_empty", {0});
+    EXPECT_NE(empty, h);
+    EXPECT_TRUE(f.read(empty).empty());
 }
 
-/// @brief it should ignore the requested length when creating a string series.
-TEST(SeriesModule, CreateEmptyStrIgnoresRequestedLength) {
-    Fixture f{std::string(STR_WAT)};
-    auto h = create_empty_str(f, 3);
-    auto result = f.get("len").call(f.store, {wasmtime::Val(h)}).unwrap();
-    EXPECT_EQ(result[0].i64(), 0);
+/// @brief it should replace one sample of a str series.
+TEST(SeriesModule, SetElement_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "bb", "ccc"});
+    EXPECT_EQ(f.run("set_element", {h, 0, f.str("long")}), h);
+    EXPECT_EQ(f.run("set_element", {h, -1, f.str("")}), h);
+    EXPECT_EQ(f.read(h), Strs({"long", "bb", ""}));
 }
 
-/// @brief it should return a distinct handle on each call.
-TEST(SeriesModule, CreateEmptyStrReturnsDistinctHandles) {
-    Fixture f{std::string(STR_WAT)};
-    EXPECT_NE(create_empty_str(f, 0), create_empty_str(f, 0));
+/// @brief it should ignore a write with an unknown series or string.
+TEST(SeriesModule, SetElementUnknownHandle_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a"});
+    EXPECT_EQ(f.run("set_element", {h, 0, UNKNOWN_HANDLE}), h);
+    EXPECT_EQ(f.read(h), Strs({"a"}));
+    EXPECT_EQ(f.run("set_element", {UNKNOWN_HANDLE, 0, f.str("b")}), UNKNOWN_HANDLE);
 }
 
-/// @brief it should return an empty series when slicing an empty string series.
-TEST(SeriesModule, SliceEmptyStrReturnsEmptySeries) {
-    Fixture f{std::string(STR_WAT)};
-    auto h = create_empty_str(f, 0);
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h),
-                           wasmtime::Val(int32_t{0}),
-                           wasmtime::Val(int32_t{1})}
-                      )
-                      .unwrap();
-    const auto *s = f.state->get(result[0].i32());
-    ASSERT_NE(s, nullptr);
-    EXPECT_EQ(s->data_type(), x::telem::STRING_T);
-    EXPECT_EQ(s->size(), 0);
+/// @brief it should return a handle of a sample of a str series.
+TEST(SeriesModule, Index_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "", "日本"});
+    EXPECT_EQ(f.strs->get(f.run("index", {h, 0})), "a");
+    EXPECT_EQ(f.run("index", {h, 1}), 0);
+    EXPECT_EQ(f.strs->get(f.run("index", {h, -1})), "日本");
+    EXPECT_EQ(f.run("index", {UNKNOWN_HANDLE, 0}), 0);
+}
+
+/// @brief it should trap for an index outside a str series.
+TEST(SeriesModule, IndexOutOfBounds_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "b"});
+    expect_failure(
+        f.try_run("index", {h, 2}),
+        "index 2 out of bounds for series of size 2"
+    );
+    expect_failure(
+        f.try_run("set_element", {h, -3, f.str("c")}),
+        "index -3 out of bounds for series of size 2"
+    );
+}
+
+/// @brief it should slice a str series by samples, not bytes.
+TEST(SeriesModule, Slice_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "bb", "", "ccc"});
+    EXPECT_EQ(f.read(f.run("slice", {h, 1, 3})), Strs({"bb", ""}));
+    EXPECT_EQ(f.read(f.run("slice", {h, -1, 99})), Strs({"ccc"}));
+    const auto *empty = f.state->get(f.run("slice", {h, 2, 1}));
+    ASSERT_NE(empty, nullptr);
+    EXPECT_EQ(empty->data_type(), x::telem::STRING_T);
+    EXPECT_EQ(empty->size(), 0);
+}
+
+/// @brief it should concatenate a str series with a series or a scalar.
+TEST(SeriesModule, Add_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", ""});
+    const auto other = f.store_strs({"x", "yy"});
+    EXPECT_EQ(f.read(f.run("series_add", {h, other})), Strs({"ax", "yy"}));
+    EXPECT_EQ(f.read(f.run("element_add", {h, f.str("-")})), Strs({"a-", "-"}));
+    EXPECT_EQ(f.read(f.run("element_radd", {f.str("-"), h})), Strs({"-a", "-"}));
+}
+
+/// @brief it should compare a str series with a series or a scalar.
+TEST(SeriesModule, Compare_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "b"});
+    const auto other = f.store_strs({"a", "a"});
+    const auto scalar = f.str("a");
+    EXPECT_EQ(f.read_mask(f.run("compare_eq", {h, other})), Mask({1, 0}));
+    EXPECT_EQ(f.read_mask(f.run("compare_ne", {h, other})), Mask({0, 1}));
+    EXPECT_EQ(f.read_mask(f.run("compare_eq_scalar", {h, scalar})), Mask({1, 0}));
+    EXPECT_EQ(f.read_mask(f.run("compare_ne_scalar", {h, scalar})), Mask({0, 1}));
+}
+
+/// @brief it should trap when two str series differ in length.
+TEST(SeriesModule, LengthMismatch_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "b"});
+    const auto other = f.store_strs({"a"});
+    expect_failure(
+        f.try_run("series_add", {h, other}),
+        "arc panic: series length mismatch in addition"
+    );
+    for (const auto *op: {"compare_eq", "compare_ne"})
+        expect_failure(
+            f.try_run(op, {h, other}),
+            "arc panic: series length mismatch in comparison"
+        );
+}
+
+/// @brief it should return handle 0 for an operand with an unknown handle.
+TEST(SeriesModule, OperatorsUnknownHandle_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a"});
+    for (const auto *op:
+         {"series_add",
+          "element_add",
+          "element_radd",
+          "compare_eq",
+          "compare_ne",
+          "compare_eq_scalar",
+          "compare_ne_scalar"}) {
+        EXPECT_EQ(f.run(op, {h, UNKNOWN_HANDLE}), 0) << op;
+        EXPECT_EQ(f.run(op, {UNKNOWN_HANDLE, h}), 0) << op;
+    }
 }
 
 }

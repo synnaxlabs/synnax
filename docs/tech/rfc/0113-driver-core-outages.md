@@ -114,17 +114,21 @@ closes both.
   backlog ends. The Core can then refuse the frames of the drainer, which it counts. The
   live writer never waits.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
-  of the same cluster, task, and channels that no reader has open, such as those of a
-  run before a Driver restart, and sends them through its backlog writer.
+  of the same cluster, task, and channels, in the same data types and units, that no
+  reader has open, such as those of a run before a Driver restart, and sends them
+  through its backlog writer. The drainer sends the segments in another type or unit,
+  also while the task runs, since the live writer claims no time before its first frame.
+  The backlog waits for them, as for the earlier frames of any other writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
   by default. The live writer commits once `commit_interval` (1 s) passes and it has
-  sent the frames it took from its queue, or once 1,024 frames, or 2 MB in at least 16
-  frames, wait since its last commit. A commit stops sends until the Core answers, so a
-  fast task commits as rarely as its memory allows. The Driver keeps up to 2.5 MB of the
-  confirmed frames for the task thread to reuse, which holds a commit of frames of up to
-  128 KB, and frees the rest. The queue size does not count the frames that wait for a
-  commit, so a writer commits after 512 KB once the frames that all tasks hold this way
-  reach a 16th of the queue size.
+  sent the frames it took from its queue, or once 1,024 frames, or 512 KB in at least 16
+  frames, wait since its last commit. A commit stops sends until the Core answers, so
+  the bound is 2 MB while the last commit took 1 ms or more, as when it waits for a
+  disk. The Driver keeps up to 2.5 MB of the confirmed frames for the task thread to
+  reuse, which holds a whole commit of frames of up to 128 KB, and frees the rest. The
+  queue size does not count the frames that wait for a commit, so a writer commits after
+  512 KB, whatever its commits take, once the frames that all tasks hold this way reach
+  a 16th of the queue size.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can
   hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
   has no start, so the Core reports such a frame at a write, not at the open. The client

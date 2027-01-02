@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,8 +17,12 @@ import (
 )
 
 var templateFuncs = template.FuncMap{
+	"ident":   ident,
 	"lcFirst": lcFirst,
 }
+
+// ident returns selector, such as "Other.Meta", as one identifier.
+func ident(selector string) string { return strings.ReplaceAll(selector, ".", "") }
 
 // lcFirst lowercases the first character of a string.
 func lcFirst(s string) string {
@@ -39,7 +43,7 @@ var translatorFileTemplate = template.Must(
 func {{.Name}}ToPB(r {{.GoType}}) (*{{.PBType}}, error) {
 {{- range .ErrorFields}}
 {{- if .HasError}}
-	{{lcFirst .GoName}}Val, err := {{.ForwardExpr}}
+	{{ident .GoName | lcFirst}}Val, err := {{.ForwardExpr}}
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +55,7 @@ func {{.Name}}ToPB(r {{.GoType}}) (*{{.PBType}}, error) {
 {{- end}}
 {{- range .ErrorFields}}
 {{- if .HasError}}
-		{{.PBName}}: {{lcFirst .GoName}}Val,
+		{{.PBName}}: {{ident .GoName | lcFirst}}Val,
 {{- else}}
 		{{.PBName}}: {{.ForwardExpr}},
 {{- end}}
@@ -92,11 +96,11 @@ func {{.Name}}FromPB(pb *{{.PBType}}) ({{.GoType}}, error) {
 	}
 {{- else if .HasBackwardError}}
 {{- if .BackwardCast}}
-	parsed{{.GoName}}, err := {{.BackwardExpr}}
+	parsed{{ident .GoName}}, err := {{.BackwardExpr}}
 	if err != nil {
 		return {{$goType}}{}, err
 	}
-	r.{{.GoName}} = {{.BackwardCast}}(parsed{{.GoName}})
+	r.{{.GoName}} = {{.BackwardCast}}(parsed{{ident .GoName}})
 {{- else}}
 	r.{{.GoName}}, err = {{.BackwardExpr}}
 	if err != nil {
@@ -332,11 +336,13 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 	if pb.{{.PBName}} != nil {
 		r.{{.GoName}} = make({{.MapValueConversion.GoMapType}}, len(pb.{{.PBName}}))
 		for k, v := range pb.{{.PBName}} {
-{{- if .MapValueConversion.BackwardKeyExpr}}
+{{- if .MapValueConversion.BackwardKeyHasError}}
 			key, err := {{.MapValueConversion.BackwardKeyExpr}}
 			if err != nil {
 				return {{$goType}}{}, err
 			}
+{{- else if .MapValueConversion.BackwardKeyExpr}}
+			key := {{.MapValueConversion.BackwardKeyExpr}}
 {{- end}}
 {{- if .MapValueConversion.BackwardHasError}}
 			converted, err := {{.MapValueConversion.BackwardValueExpr}}
@@ -379,7 +385,7 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 	}
 {{- else}}
 	if pb.{{.PBName}} != nil {
-{{- if or .IsOptionalStruct .IsOptionalEnum}}
+{{- if or .IsOptionalStruct .IsOptionalEnum .IsOptionalFixedBytes}}
 {{- if .HasBackwardError}}
 		val, err := {{.BackwardExpr}}
 		if err != nil {
@@ -467,14 +473,14 @@ func {{.Name}}ToPB{{if .TypeParams}}[{{range $i, $tp := .TypeParams}}{{if $i}}, 
 {{- end}}
 ) (*{{.PBType}}, error) {
 {{- range .TypeParamFields}}
-	{{lcFirst .GoName}}Any, err := {{.ForwardExpr}}
+	{{ident .GoName | lcFirst}}Any, err := {{.ForwardExpr}}
 	if err != nil {
 		return nil, err
 	}
 {{- end}}
 {{- range .ErrorFields}}
 {{- if .HasError}}
-	{{lcFirst .GoName}}Val, err := {{.ForwardExpr}}
+	{{ident .GoName | lcFirst}}Val, err := {{.ForwardExpr}}
 	if err != nil {
 		return nil, err
 	}
@@ -485,11 +491,11 @@ func {{.Name}}ToPB{{if .TypeParams}}[{{range $i, $tp := .TypeParams}}{{if $i}}, 
 		{{.PBName}}: {{.ForwardExpr}},
 {{- end}}
 {{- range .TypeParamFields}}
-		{{.PBName}}: {{lcFirst .GoName}}Any,
+		{{.PBName}}: {{ident .GoName | lcFirst}}Any,
 {{- end}}
 {{- range .ErrorFields}}
 {{- if .HasError}}
-		{{.PBName}}: {{lcFirst .GoName}}Val,
+		{{.PBName}}: {{ident .GoName | lcFirst}}Val,
 {{- else}}
 		{{.PBName}}: {{.ForwardExpr}},
 {{- end}}
@@ -527,11 +533,11 @@ func {{.Name}}FromPB{{if .TypeParams}}[{{range $i, $tp := .TypeParams}}{{if $i}}
 {{- range .ErrorFields}}
 {{- if .HasBackwardError}}
 {{- if .BackwardCast}}
-	parsed{{.GoName}}, err := {{.BackwardExpr}}
+	parsed{{ident .GoName}}, err := {{.BackwardExpr}}
 	if err != nil {
 		return {{$goType}}{}, err
 	}
-	r.{{.GoName}} = {{.BackwardCast}}(parsed{{.GoName}})
+	r.{{.GoName}} = {{.BackwardCast}}(parsed{{ident .GoName}})
 {{- else}}
 	r.{{.GoName}}, err = {{.BackwardExpr}}
 	if err != nil {

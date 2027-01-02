@@ -34,14 +34,6 @@ export const messageName = ({ method, path }: Line): string =>
 /** @returns the name of a message that answers a request, such as `GET /a response`. */
 export const replyName = (line: Line): string => `${messageName(line)} response`;
 
-/**
- * @returns the name of an endpoint in a status by the method and the filled path of
- * the request it sends, as the Core and the Driver name it: `endpoint GET /units/3`,
- * or `new GET endpoint` for an empty path.
- */
-export const endpointName = ({ method, path }: Line): string =>
-  path === "" ? `new ${method} endpoint` : `endpoint ${method} ${path}`;
-
 const BODILESS: ReadonlySet<http.Method> = new Set(["GET", "HEAD", "DELETE"]);
 
 /** @returns whether a request of method sends its body. */

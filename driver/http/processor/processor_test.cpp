@@ -21,13 +21,16 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/env/env.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 #include "driver/http/testutil/server.h"
@@ -178,6 +181,36 @@ TEST(ProcessorTest, SendsHeadersAndQueryAsGiven) {
     );
 }
 
+/// @brief it should name the Driver and its version in the User-Agent header.
+TEST(ProcessorTest, SendsDriverUserAgent) {
+    const auto server = serve({route("/r")});
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(make_request(server->base_url(), "/r")));
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_THAT(reqs[0].headers, Contains(Pair("User-Agent", curl::user_agent())));
+}
+
+/// @brief it should send only the User-Agent header of the request when it has one, in
+/// any letter case.
+TEST(ProcessorTest, RequestUserAgentReplacesDefault) {
+    for (const std::string name: {"User-Agent", "user-agent", "USER-AGENT"}) {
+        const auto server = serve({route("/r")});
+        auto req = make_request(server->base_url(), "/r");
+        req.headers = {name + ": custom/1.0"};
+
+        Processor proc;
+        ASSERT_NIL_P(proc.execute(req));
+        const auto reqs = server->received_requests();
+        ASSERT_EQ(reqs.size(), 1);
+        std::vector<std::string> agents;
+        for (const auto &[key, value]: reqs[0].headers)
+            if (absl::EqualsIgnoreCase(key, "User-Agent")) agents.push_back(value);
+        EXPECT_EQ(agents, std::vector<std::string>{"custom/1.0"});
+    }
+}
+
 /// @brief it should fail a request that runs past its timeout as unreachable.
 TEST(ProcessorTest, TimeoutError) {
     const auto server = serve({route("/slow", 2 * x::telem::SECOND)});
@@ -239,6 +272,234 @@ TEST(ProcessorTest, ConnectionResetDoesNotSkipQueue) {
         ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
         EXPECT_FALSE(err.matches(errors::SKIPPED_ERROR));
     }
+    EXPECT_EQ(server.requests(), 2);
+}
+
+/// @brief it should fail a request whose response ends early as temporary, not as
+/// unreachable, and send it only once.
+TEST(ProcessorTest, CutResponseIsTemporary) {
+    for (const std::string cut:
+         {"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
+          "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n",
+          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+          "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 10\r\n\r\nabc"}) {
+        SCOPED_TRACE(cut);
+        testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = cut});
+        ASSERT_NIL(server.start());
+        Processor proc;
+        const auto req = make_request(server.base_url(), "/", Method::POST);
+        const auto [resp, err] = proc.execute(req);
+        ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+        EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+        EXPECT_TRUE(resp.sent);
+        EXPECT_EQ(server.requests(), 1);
+    }
+}
+
+/// @brief parts of a 200 response, one of a known length and one in chunks.
+const std::vector<std::string> CUT_ANSWERS{
+    "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+};
+
+/// @returns the result of a request to an HTTPS server that sends cut and then ends the
+/// connection, with a TLS close when tls_close is true.
+std::pair<Response, x::errors::Error>
+execute_cut_over_tls(const std::string &cut, const bool tls_close) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {
+            .cut_answer = cut,
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .tls_close = tls_close,
+        }
+    );
+    EXPECT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/", Method::POST);
+    req.tls.verification_disabled = true;
+    Processor proc;
+    auto result = proc.execute(req);
+    EXPECT_EQ(server.requests(), 1);
+    return result;
+}
+
+/// @brief it should fail a request over TLS whose response ends early with a TLS close
+/// as temporary.
+TEST(ProcessorTest, CutResponseWithTLSCloseIsTemporary) {
+    for (const auto &cut: CUT_ANSWERS) {
+        SCOPED_TRACE(cut);
+        const auto [resp, err] = execute_cut_over_tls(cut, true);
+        ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+        EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+        EXPECT_TRUE(resp.sent);
+    }
+}
+
+/// @brief it should fail a request over TLS whose response ends early with no TLS close
+/// as critical, since a refused client certificate can give the same error.
+TEST(ProcessorTest, CutResponseWithNoTLSCloseIsCritical) {
+    for (const auto &cut: CUT_ANSWERS) {
+        SCOPED_TRACE(cut);
+        const auto resp = ASSERT_OCCURRED_AS_P(
+            execute_cut_over_tls(cut, false),
+            errors::CRITICAL_ERROR
+        );
+        EXPECT_TRUE(resp.sent);
+    }
+}
+
+/// @brief it should keep the error class and name the status code of a refusal whose
+/// response ends early.
+TEST(ProcessorTest, CutRefusalKeepsItsErrorClass) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.cut_answer = "HTTP/1.1 400 Bad Request\r\nContent-Length: 10\r\n\r\nabc"}
+    );
+    ASSERT_NIL(server.start());
+    Processor proc;
+    const auto [resp, err] = proc.execute(make_request(server.base_url(), "/"));
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+    EXPECT_EQ(err.data(), "returned 400, and the connection closed mid-response");
+    EXPECT_EQ(resp.status_code, 400);
+}
+
+struct ReusedHangupCase {
+    testutil::Hangup hangup;
+    bool secure;
+
+    friend std::ostream &operator<<(std::ostream &os, const ReusedHangupCase &c) {
+        return os << (c.secure ? "HTTPS " : "HTTP ")
+                  << (c.hangup == testutil::Hangup::CLOSE ? "close" : "reset");
+    }
+};
+
+/// @brief requests on a connection that the server keeps open for the first ones, and
+/// then ends with no response.
+class ReusedHangupTest : public ::testing::TestWithParam<ReusedHangupCase> {
+protected:
+    /// @returns a started server that gives answers and then hangs up.
+    static std::unique_ptr<testutil::HangupServer>
+    serve(std::vector<testutil::RawResponse> answers) {
+        const auto [hangup, secure] = GetParam();
+        auto server = std::make_unique<testutil::HangupServer>(
+            hangup,
+            testutil::HangupConfig{
+                .answers = std::move(answers),
+                .cert_path = secure ? CERT_PATH : "",
+                .key_path = secure ? KEY_PATH : "",
+            }
+        );
+        EXPECT_NIL(server->start());
+        return server;
+    }
+
+    /// @returns the error of a new connection that ends with no response. A reset of a
+    /// new TLS connection can mean a refused client certificate, so it is critical.
+    static x::errors::Error new_connection_error() {
+        return GetParam().secure ? errors::CRITICAL_ERROR : errors::TEMPORARY_ERROR;
+    }
+
+    static Request request(const testutil::HangupServer &server, const Method method) {
+        auto req = make_request(server.base_url(), "/r", method);
+        req.tls.verification_disabled = true;
+        return req;
+    }
+};
+
+/// @brief it should send a request that is not idempotent once when the connection
+/// that it reuses ends with no response, since the server may have acted on it.
+TEST_P(ReusedHangupTest, SendsRequestThatIsNotIdempotentOnce) {
+    const auto server = serve({testutil::OK_ANSWER});
+    Processor proc;
+    const auto req = request(*server, Method::POST);
+    ASSERT_NIL_P(proc.execute(req));
+    const auto resp = ASSERT_OCCURRED_AS_P(proc.execute(req), errors::TEMPORARY_ERROR);
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(server->requests(), 2);
+}
+
+/// @brief it should send an idempotent request again on a new connection when the
+/// connection that it reuses ends with no response.
+TEST_P(ReusedHangupTest, ResendsIdempotentRequest) {
+    const auto server = serve({testutil::OK_ANSWER});
+    Processor proc;
+    auto req = request(*server, Method::POST);
+    req.idempotent = true;
+    ASSERT_NIL_P(proc.execute(req));
+    ASSERT_OCCURRED_AS_P(proc.execute(req), new_connection_error());
+    EXPECT_EQ(server->requests(), 3);
+}
+
+/// @brief it should send a request that is not idempotent to the target of a 307 once
+/// when the connection of the redirect ends with no response.
+TEST_P(ReusedHangupTest, SendsRedirectedRequestThatIsNotIdempotentOnce) {
+    const auto server = serve({{
+        .bytes = "HTTP/1.1 307 Temporary Redirect\r\nLocation: /moved\r\n"
+                 "Content-Length: 0\r\n\r\n",
+    }});
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(request(*server, Method::POST)),
+        errors::TEMPORARY_ERROR
+    );
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(server->requests(), 2);
+}
+
+/// @brief it should send the GET that follows a 303 again, since the command itself
+/// got its response.
+TEST_P(ReusedHangupTest, ResendsGETAfterSeeOther) {
+    const auto server = serve({{
+        .bytes = "HTTP/1.1 303 See Other\r\nLocation: /status\r\n"
+                 "Content-Length: 0\r\n\r\n",
+    }});
+    Processor proc;
+    ASSERT_OCCURRED_AS_P(
+        proc.execute(request(*server, Method::POST)),
+        new_connection_error()
+    );
+    EXPECT_EQ(server->requests(), 3);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ProcessorTest,
+    ReusedHangupTest,
+    ::testing::Values(
+        ReusedHangupCase{testutil::Hangup::CLOSE, false},
+        ReusedHangupCase{testutil::Hangup::RESET, false},
+        ReusedHangupCase{testutil::Hangup::CLOSE, true},
+        ReusedHangupCase{testutil::Hangup::RESET, true}
+    ),
+    [](const ::testing::TestParamInfo<ReusedHangupCase> &info) {
+        return std::string(info.param.secure ? "HTTPS" : "HTTP") +
+               (info.param.hangup == testutil::Hangup::CLOSE ? "Close" : "Reset");
+    }
+);
+
+/// @brief it should send a request that is not idempotent once when the proxy tunnel
+/// that it reuses ends with no response. The response of the proxy that opens a new
+/// tunnel is not a response of the server.
+TEST(ProcessorTest, SendsRequestThatIsNotIdempotentOnceThroughProxy) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {
+            .answers = {testutil::OK_ANSWER},
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .tunnel = true,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/r", Method::POST);
+    req.tls.verification_disabled = true;
+    ASSERT_EQ(x::env::set("https_proxy", "http" + server.base_url().substr(5)), 0);
+    const x::defer::defer restore([] { x::env::unset("https_proxy"); });
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(req));
+    const auto resp = ASSERT_OCCURRED_AS_P(proc.execute(req), errors::TEMPORARY_ERROR);
+    EXPECT_TRUE(resp.sent);
     EXPECT_EQ(server.requests(), 2);
 }
 
@@ -508,6 +769,148 @@ TEST(ProcessorTest, ParallelPerResponseTimeRanges) {
                               : fast_resp.time_range.start - slow_resp.time_range.start;
     EXPECT_LT(start_diff, 10 * x::telem::MILLISECOND);
     EXPECT_GT(slow_resp.time_range.end, fast_resp.time_range.end);
+}
+
+/// @brief it should put the sample time after a slow TLS handshake, on the first
+/// request of a connection.
+TEST(ProcessorTest, SampleTimeExcludesHandshake) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/r")},
+            .secure = true,
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .handshake_delay = delay,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/r");
+    req.tls.verification_disabled = true;
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+    EXPECT_LE(resp.sample_time, resp.time_range.end);
+}
+
+/// @brief it should put the sample time after a slow redirect, since the redirect
+/// target gives the values.
+TEST(ProcessorTest, SampleTimeExcludesRedirect) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    const auto server = serve({
+        {
+            .path = "/old",
+            .status_code = 302,
+            .delay = delay,
+            .redirect_to = "/new",
+        },
+        route("/new"),
+    });
+
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(
+        proc.execute(make_request(server->base_url(), "/old"))
+    );
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+    EXPECT_LE(resp.sample_time, resp.time_range.end);
+}
+
+/// @brief it should find the start of a response whose status line is in lower case, as
+/// curl does, also after a redirect.
+TEST(ProcessorTest, SampleTimeReadsLowerCaseStatusLine) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    const testutil::RawResponse redirect{
+        .bytes = "HTTP/1.1 302 Found\r\nLocation: /new\r\nContent-Length: 0\r\n"
+                 "Connection: close\r\n\r\n",
+    };
+    const testutil::RawResponse answer{
+        .bytes = "http/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+        .delay = delay,
+    };
+    for (const auto &responses: {std::vector{answer}, std::vector{redirect, answer}}) {
+        testutil::HangupServer server(testutil::Hangup::CLOSE, {.answers = responses});
+        ASSERT_NIL(server.start());
+
+        Processor proc;
+        const auto resp = ASSERT_NIL_P(
+            proc.execute(make_request(server.base_url(), "/old"))
+        );
+        EXPECT_EQ(resp.body, "ok");
+        EXPECT_EQ(server.requests(), responses.size());
+        // The answer comes after delay, so its midpoint with any send is past half.
+        EXPECT_GE(resp.sample_time, resp.time_range.start + delay / 2);
+        EXPECT_LE(resp.sample_time, resp.time_range.end);
+    }
+}
+
+/// @brief it should time a request that curl sends again on a new connection by the
+/// last send, since the first one got no answer.
+TEST(ProcessorTest, SampleTimeOfResentRequestIsAfterLastSend) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.answers = {testutil::OK_ANSWER, {.delay = delay}, testutil::OK_ANSWER}}
+    );
+    ASSERT_NIL(server.start());
+    const auto req = make_request(server.base_url(), "/r");
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(req));
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    ASSERT_EQ(server.requests(), 3);
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+    EXPECT_LE(resp.sample_time, resp.time_range.end);
+}
+
+/// @brief it should not put the sample time of a request with no answer before its
+/// send.
+TEST(ProcessorTest, SampleTimeWithNoAnswerIsNotBeforeSend) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/slow", 10 * x::telem::SECOND)},
+            .secure = true,
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .handshake_delay = delay,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/slow");
+    req.tls.verification_disabled = true;
+
+    req.timeout = x::telem::SECOND;
+
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    ASSERT_TRUE(resp.sent);
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+}
+
+/// @brief it should keep the sample time within the time range on a reused connection,
+/// for a request with a body, and for a request that fails.
+TEST(ProcessorTest, SampleTimeIsWithinTimeRange) {
+    const auto server = serve({
+        route("/r"),
+        {.method = Method::POST, .path = "/r"},
+        route("/slow", 10 * x::telem::SECOND),
+    });
+    auto post = make_request(server->base_url(), "/r", Method::POST);
+    post.body = "{}";
+    auto slow = make_request(server->base_url(), "/slow");
+    slow.timeout = 50 * x::telem::MILLISECOND;
+    const auto get = make_request(server->base_url(), "/r");
+
+    Processor proc;
+    for (const auto &req: {get, get, post, slow}) {
+        const auto resp = proc.execute(req).first;
+        EXPECT_GE(resp.sample_time, resp.time_range.start);
+        EXPECT_LE(resp.sample_time, resp.time_range.end);
+    }
 }
 
 /// @brief it should return no results for an empty batch.
@@ -824,6 +1227,57 @@ TEST(ProcessorTest, RedirectToAnotherOriginDoesNotSendAPIKey) {
     }
     EXPECT_EQ(server->received_requests().size(), locations.size());
     EXPECT_TRUE(target->received_requests().empty());
+}
+
+/// @brief it should refuse a redirect to another origin before it looks up the name or
+/// connects, so a target that does not resolve or listen gives the same error.
+TEST(ProcessorTest, RedirectToAnotherOriginDoesNotConnect) {
+    // Port 9 of the loopback addresses has no listener.
+    const std::vector<std::string> targets = {
+        "http://device.invalid:80",
+        "http://127.0.0.1:9",
+        "http://[::1]:9",
+    };
+    std::vector<testutil::Route> routes;
+    routes.reserve(targets.size());
+    for (std::size_t i = 0; i < targets.size(); i++)
+        routes.push_back({
+            .path = "/old" + std::to_string(i),
+            .status_code = 302,
+            .redirect_to = targets[i] + "/new",
+        });
+    const auto server = serve(routes);
+
+    Processor proc;
+    for (std::size_t i = 0; i < targets.size(); i++) {
+        const auto req = make_request(server->base_url(), "/old" + std::to_string(i));
+        const auto err = proc.execute(req).second;
+        ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+        EXPECT_EQ(
+            err.data(),
+            "refused redirect to " + targets[i] +
+                ", a different scheme, host, or port than " + server->base_url()
+        );
+    }
+}
+
+/// @brief it should refuse a redirect to another origin that it has an open connection
+/// to.
+TEST(ProcessorTest, RedirectToAnotherOriginDoesNotReuseConnection) {
+    const auto target = serve({route("/ok"), route("/new")});
+    const auto server = serve({{
+        .path = "/old",
+        .status_code = 302,
+        .redirect_to = target->base_url() + "/new",
+    }});
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(make_request(target->base_url(), "/ok")));
+    ASSERT_OCCURRED_AS_P(
+        proc.execute(make_request(server->base_url(), "/old")),
+        errors::CRITICAL_ERROR
+    );
+    EXPECT_EQ(target->received_requests().size(), 1);
 }
 
 /// @brief it should serve single and batch calls from many threads at once.

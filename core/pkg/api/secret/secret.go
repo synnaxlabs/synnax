@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -32,6 +33,7 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -139,6 +141,9 @@ type Input struct {
 	Source secret.Source `json:"source"`
 	// Name is the name of the secret.
 	Name string `json:"name"`
+	// Handle is the handle of the secret. An empty handle asks the Core to make one
+	// from the name.
+	Handle handle.Handle `json:"handle"`
 	// Value is the plain text value of a stored secret.
 	Value string `json:"value"`
 	// Filename is the name of a file secret's file in the secrets folder of the rack.
@@ -155,7 +160,7 @@ type Input struct {
 }
 
 func (in Input) secret() (Secret, error) {
-	base := secret.Base{Key: in.Key, Name: in.Name}
+	base := secret.Base{Key: in.Key, Handle: in.Handle, Name: in.Name}
 	filename := cmp.Or(in.Filename, in.LegacyFilename)
 	v := validate.New()
 	switch in.Source {
@@ -276,32 +281,21 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.Secrets); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.Secrets,
+			s.internal.Uses,
+			func(e *Secret, uses []resource.ID) {
+				base := e.Base()
+				base.Uses = uses
+				e.SetBase(base)
+			},
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each secret, leaving out the resources the subject cannot
-// retrieve. A task config that uses a secret appears as its task. A secret with no
-// readable uses gets empty uses, so the response tells it apart from a secret whose
-// uses were not asked for.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	secrets []Secret,
-) error {
-	for i := range secrets {
-		base := secrets[i].Base()
-		uses, err := s.internal.Uses(ctx, snap, base.Key)
-		if err != nil {
-			return err
-		}
-		base.Uses = snap.Visible(uses)
-		secrets[i].SetBase(base)
-	}
-	return nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single secret. DispatchKey
@@ -365,10 +359,11 @@ type GrantCreateResponse struct {
 
 // CreateGrant creates a grant that lets the subject run the command once with the
 // secrets and certificates, within a minute. Only a user with create access on devices
-// and retrieve access on the task and on each secret and certificate may call it. It
+// and retrieve access on the task and on each secret and certificate may call it. A
+// command that framer.ActsOn covers needs update access on its record here too. It
 // returns query.ErrNotFound when the task of the command or a certificate does not
-// exist, and a validation error when the task is not on the subject rack or a
-// certificate is not a file of the subject rack.
+// exist, and a validation error when the task is not on the subject rack, a certificate
+// is not a file of the subject rack, or the command does not name its record.
 func (s *Service) CreateGrant(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -386,6 +381,19 @@ func (s *Service) CreateGrant(
 		Entry(&t).
 		Exec(ctx, tx); err != nil {
 		return GrantCreateResponse{}, err
+	}
+	record, acts, err := framer.ActsOn(t, req.Command)
+	if err != nil {
+		return GrantCreateResponse{}, err
+	}
+	if acts {
+		if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{record},
+		}); err != nil {
+			return GrantCreateResponse{}, err
+		}
 	}
 	v := validate.New()
 	if v.Ternaryf(

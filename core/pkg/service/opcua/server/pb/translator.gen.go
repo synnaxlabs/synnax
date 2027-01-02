@@ -15,7 +15,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -123,12 +122,9 @@ func ConnectionToPB(r server.Connection) (*Connection, error) {
 		ClientTimeout:         int64(r.ClientTimeout),
 		SecureChannelLifetime: int64(r.SecureChannelLifetime),
 		SessionTimeout:        int64(r.SessionTimeout),
+		ReadNodeTimeout:       int64(r.ReadNodeTimeout),
 		Auth:                  authVal,
 		Security:              securityVal,
-	}
-	if r.ReadNodeTimeout != nil {
-		v := int64(*r.ReadNodeTimeout)
-		pb.ReadNodeTimeout = &v
 	}
 	return pb, nil
 }
@@ -160,10 +156,7 @@ func ConnectionFromPB(pb *Connection) (server.Connection, error) {
 	r.ClientTimeout = telem.TimeSpan(pb.ClientTimeout)
 	r.SecureChannelLifetime = telem.TimeSpan(pb.SecureChannelLifetime)
 	r.SessionTimeout = telem.TimeSpan(pb.SessionTimeout)
-	if pb.ReadNodeTimeout != nil {
-		v := telem.TimeSpan(*pb.ReadNodeTimeout)
-		r.ReadNodeTimeout = &v
-	}
+	r.ReadNodeTimeout = telem.TimeSpan(pb.ReadNodeTimeout)
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -187,109 +180,6 @@ func ConnectionsFromPB(pbs []*Connection) ([]server.Connection, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = ConnectionFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadToPB converts Read to Read.
-func ReadToPB(r server.Read) (*Read, error) {
-	pb := &Read{
-		Key:     r.Key,
-		Node:    r.Node,
-		Field:   r.Field,
-		Channel: uint32(r.Channel),
-	}
-	return pb, nil
-}
-
-// ReadFromPB converts Read to Read.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ReadFromPB(pb *Read) (server.Read, error) {
-	var r server.Read
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	r.Key = pb.Key
-	r.Node = pb.Node
-	r.Field = pb.Field
-	r.Channel = channel.Key(pb.Channel)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ReadsToPB converts a slice of Read to Read.
-func ReadsToPB(rs []server.Read) ([]*Read, error) {
-	result := make([]*Read, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadsFromPB converts a slice of Read to Read.
-func ReadsFromPB(pbs []*Read) ([]server.Read, error) {
-	result := make([]server.Read, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteToPB converts Write to Write.
-func WriteToPB(r server.Write) (*Write, error) {
-	pb := &Write{
-		Key:     r.Key,
-		Node:    r.Node,
-		Channel: uint32(r.Channel),
-	}
-	return pb, nil
-}
-
-// WriteFromPB converts Write to Write.
-func WriteFromPB(pb *Write) (server.Write, error) {
-	var r server.Write
-	if pb == nil {
-		return r, nil
-	}
-	r.Key = pb.Key
-	r.Node = pb.Node
-	r.Channel = channel.Key(pb.Channel)
-	return r, nil
-}
-
-// WritesToPB converts a slice of Write to Write.
-func WritesToPB(rs []server.Write) ([]*Write, error) {
-	result := make([]*Write, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = WriteToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WritesFromPB converts a slice of Write to Write.
-func WritesFromPB(pbs []*Write) ([]server.Write, error) {
-	result := make([]server.Write, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = WriteFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -360,26 +250,12 @@ func ServerToPB(r server.Server) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	readsVal, err := ReadsToPB(r.Reads)
-	if err != nil {
-		return nil, err
-	}
-	writesVal, err := WritesToPB(r.Writes)
-	if err != nil {
-		return nil, err
-	}
-	unresolvedVal, err := UnresolvedsToPB(r.Unresolved)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Server{
+		Handle:     r.Handle,
 		Rack:       uint32(r.Rack),
 		Name:       r.Name,
 		Key:        r.Key.String(),
 		Connection: connectionVal,
-		Reads:      readsVal,
-		Writes:     writesVal,
-		Unresolved: unresolvedVal,
 	}
 	if r.Status != nil {
 		var err error
@@ -416,18 +292,7 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 			return server.Server{}, err
 		}
 	}
-	r.Reads, err = ReadsFromPB(pb.Reads)
-	if err != nil {
-		return server.Server{}, err
-	}
-	r.Writes, err = WritesFromPB(pb.Writes)
-	if err != nil {
-		return server.Server{}, err
-	}
-	r.Unresolved, err = UnresolvedsFromPB(pb.Unresolved)
-	if err != nil {
-		return server.Server{}, err
-	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	if pb.Status != nil {
@@ -632,6 +497,13 @@ func WhereToPB(r server.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -688,6 +560,13 @@ func WhereFromPB(pb *Where) (server.Where, error) {
 			return server.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return server.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
@@ -940,22 +819,29 @@ func FirstUseTrustsFromPB(pbs []*TrustFirstUsePayload) ([]server.FirstUseTrust, 
 // PinnedTrustToPB converts PinnedTrust to TrustPinnedPayload.
 func PinnedTrustToPB(r server.PinnedTrust) (*TrustPinnedPayload, error) {
 	pb := &TrustPinnedPayload{
+		Unconfirmed: r.Unconfirmed,
 		Certificate: r.Certificate.String(),
 	}
 	return pb, nil
 }
 
 // PinnedTrustFromPB converts TrustPinnedPayload to PinnedTrust.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func PinnedTrustFromPB(pb *TrustPinnedPayload) (server.PinnedTrust, error) {
 	var r server.PinnedTrust
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Certificate, err = uuid.Parse(pb.Certificate)
 	if err != nil {
 		return server.PinnedTrust{}, err
 	}
+	r.Unconfirmed = pb.Unconfirmed
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -1218,109 +1104,6 @@ func SignAndEncryptSecuritiesFromPB(pbs []*SecuritySignAndEncryptPayload) ([]ser
 	for i, pb := range pbs {
 		var err error
 		result[i], err = SignAndEncryptSecurityFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadUnresolvedToPB converts ReadUnresolved to UnresolvedReadPayload.
-func ReadUnresolvedToPB(r server.ReadUnresolved) (*UnresolvedReadPayload, error) {
-	pb := &UnresolvedReadPayload{
-		Key:     r.Key,
-		Node:    r.Node,
-		Field:   r.Field,
-		Channel: uint32(r.Channel),
-	}
-	return pb, nil
-}
-
-// ReadUnresolvedFromPB converts UnresolvedReadPayload to ReadUnresolved.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ReadUnresolvedFromPB(pb *UnresolvedReadPayload) (server.ReadUnresolved, error) {
-	var r server.ReadUnresolved
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	r.Key = pb.Key
-	r.Node = pb.Node
-	r.Field = pb.Field
-	r.Channel = channel.Key(pb.Channel)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ReadUnresolvedsToPB converts a slice of ReadUnresolved to UnresolvedReadPayload.
-func ReadUnresolvedsToPB(rs []server.ReadUnresolved) ([]*UnresolvedReadPayload, error) {
-	result := make([]*UnresolvedReadPayload, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadUnresolvedToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadUnresolvedsFromPB converts a slice of UnresolvedReadPayload to ReadUnresolved.
-func ReadUnresolvedsFromPB(pbs []*UnresolvedReadPayload) ([]server.ReadUnresolved, error) {
-	result := make([]server.ReadUnresolved, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadUnresolvedFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteUnresolvedToPB converts WriteUnresolved to UnresolvedWritePayload.
-func WriteUnresolvedToPB(r server.WriteUnresolved) (*UnresolvedWritePayload, error) {
-	pb := &UnresolvedWritePayload{
-		Key:     r.Key,
-		Node:    r.Node,
-		Channel: uint32(r.Channel),
-	}
-	return pb, nil
-}
-
-// WriteUnresolvedFromPB converts UnresolvedWritePayload to WriteUnresolved.
-func WriteUnresolvedFromPB(pb *UnresolvedWritePayload) (server.WriteUnresolved, error) {
-	var r server.WriteUnresolved
-	if pb == nil {
-		return r, nil
-	}
-	r.Key = pb.Key
-	r.Node = pb.Node
-	r.Channel = channel.Key(pb.Channel)
-	return r, nil
-}
-
-// WriteUnresolvedsToPB converts a slice of WriteUnresolved to UnresolvedWritePayload.
-func WriteUnresolvedsToPB(rs []server.WriteUnresolved) ([]*UnresolvedWritePayload, error) {
-	result := make([]*UnresolvedWritePayload, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = WriteUnresolvedToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteUnresolvedsFromPB converts a slice of UnresolvedWritePayload to WriteUnresolved.
-func WriteUnresolvedsFromPB(pbs []*UnresolvedWritePayload) ([]server.WriteUnresolved, error) {
-	result := make([]server.WriteUnresolved, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = WriteUnresolvedFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -1594,84 +1377,6 @@ func SecuritiesFromPB(pbs []*Security) ([]server.Security, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = SecurityFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UnresolvedToPB converts Unresolved to Unresolved.
-func UnresolvedToPB(r server.Unresolved) (*Unresolved, error) {
-	if r.Variant == nil {
-		return nil, nil
-	}
-	pb := &Unresolved{}
-	switch v := r.Variant.(type) {
-	case server.ReadUnresolved:
-		inner, err := ReadUnresolvedToPB(v)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Unresolved_Read{Read: inner}
-	case server.WriteUnresolved:
-		inner, err := WriteUnresolvedToPB(v)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Unresolved_Write{Write: inner}
-	default:
-		return nil, errors.Newf("Unresolved: unknown variant %T", r.Variant)
-	}
-	return pb, nil
-}
-
-// UnresolvedFromPB converts Unresolved to Unresolved.
-func UnresolvedFromPB(pb *Unresolved) (server.Unresolved, error) {
-	var r server.Unresolved
-	if pb == nil {
-		return r, nil
-	}
-	switch v := pb.Variant.(type) {
-	case *Unresolved_Read:
-		inner, err := ReadUnresolvedFromPB(v.Read)
-		if err != nil {
-			return r, err
-		}
-		m := inner
-		r.Variant = m
-	case *Unresolved_Write:
-		inner, err := WriteUnresolvedFromPB(v.Write)
-		if err != nil {
-			return r, err
-		}
-		m := inner
-		r.Variant = m
-	default:
-		return r, errors.Wrap(validate.ErrValidation, "Unresolved: no variant set")
-	}
-	return r, nil
-}
-
-// UnresolvedsToPB converts a slice of Unresolved to Unresolved.
-func UnresolvedsToPB(rs []server.Unresolved) ([]*Unresolved, error) {
-	result := make([]*Unresolved, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = UnresolvedToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UnresolvedsFromPB converts a slice of Unresolved to Unresolved.
-func UnresolvedsFromPB(pbs []*Unresolved) ([]server.Unresolved, error) {
-	result := make([]server.Unresolved, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = UnresolvedFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

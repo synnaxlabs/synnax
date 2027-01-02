@@ -11,7 +11,7 @@ package cmd
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -96,7 +96,7 @@ func fmtFiles(args []string, repoRoot string) ([]string, error) {
 			rel = append(rel, paths.EnsureOracleExtension(chain.FilePath(n)))
 		}
 	}
-	sort.Strings(rel)
+	slices.Sort(rel)
 	files := make([]string, len(rel))
 	for i, r := range rel {
 		files[i] = paths.Resolve(r, repoRoot)

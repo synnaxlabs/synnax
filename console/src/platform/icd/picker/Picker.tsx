@@ -19,7 +19,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Progress } from "@synnaxlabs/lyra/progress";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { CrudeTimeSpan } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, map } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 
@@ -238,8 +238,7 @@ export const Pane = ({ children }: PropsWithChildren): ReactElement => (
  */
 const addLabel = (counts: [noun: string, count: number][], idle: string): string => {
   const totals = new Map<string, number>();
-  for (const [noun, count] of counts)
-    if (count > 0) totals.set(noun, (totals.get(noun) ?? 0) + count);
+  for (const [noun, count] of counts) if (count > 0) map.increment(totals, noun, count);
   if (totals.size === 0) return `Add ${pluralize(idle)}`;
   const parts = [...totals].map(([noun, count]) => pluralize(noun, count, true));
   return `Add ${parts.join(" and ")}`;
@@ -250,8 +249,6 @@ export interface FooterProps extends PropsWithChildren {
   counts: [noun: string, count: number][];
   /** Names what the add button adds while nothing is picked. */
   idle: string;
-  /** Shows that the add waits, such as for a search to finish. */
-  loading?: boolean;
   /** Set, turns off the add button and says why. */
   disabledReason?: string;
   onAdd: () => void;
@@ -262,7 +259,6 @@ export interface FooterProps extends PropsWithChildren {
 export const Footer = ({
   counts,
   idle,
-  loading = false,
   disabledReason,
   onAdd,
   onCancel,
@@ -278,7 +274,6 @@ export const Footer = ({
         variant="filled"
         disabled={disabledReason != null || counts.every(([, count]) => count === 0)}
         tooltip={disabledReason}
-        status={loading ? "loading" : undefined}
         onClick={onAdd}
       >
         {addLabel(counts, idle)}

@@ -100,6 +100,23 @@ var _ = Describe("Detach", func() {
 			Expect(items[1]).To(Equal(item{name: "b"}))
 		})
 
+		It("Should drop a disabled binding of a field that is gone", func(
+			ctx SpecContext,
+		) {
+			withFields(ts, state)
+			store(ctx)
+			rm := reading(ts)
+			rm.DisabledBindings = []icd.ReadBinding{
+				{Field: temp, Channel: 2}, {Field: state, Channel: 3},
+			}
+			items := []item{{reads: []icd.ReadMessage{rm}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads[0].DisabledBindings).To(HaveExactElements(
+				HaveField("Field", state),
+			))
+			Expect(items[0].reads[0].Bindings).To(HaveLen(1))
+		})
+
 		It("Should report no change when of skips every item", func(ctx SpecContext) {
 			items := []item{{name: "a"}}
 			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
@@ -188,7 +205,7 @@ var _ = Describe("Detach", func() {
 	})
 })
 
-var _ = Describe("CheckStart", func() {
+var _ = Describe("CheckStart and CheckUnits", func() {
 	var (
 		ic       icd.ICD
 		resolver read.Resolver
@@ -284,24 +301,25 @@ var _ = Describe("CheckStart", func() {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 		})
-		check := func(ctx context.Context, unit string) error {
+		// readOf returns a read of the field through a scale that takes unit.
+		readOf := func(ctx context.Context, unit string) []read.Read {
 			GinkgoHelper()
 			key := MustSucceed(scaletestutil.Create(ctx, db, scales, unit))
 			rm := bound(oven)
 			rm.Bindings[0].Field = oven.Payload.FieldBases()[0].Key
 			rm.Bindings[0].Scale = &key
-			return resolver.CheckStart(ctx, db, reads(rm))
+			return reads(rm)
 		}
 
 		It("Should pass when the scale takes the unit of the field", func(
 			ctx SpecContext,
 		) {
-			Expect(check(ctx, "V")).To(Succeed())
+			Expect(resolver.CheckUnits(ctx, db, readOf(ctx, "V"))).To(Succeed())
 		})
 
 		It("Should return an error that names the field when the scale takes another",
 			func(ctx SpecContext) {
-				Expect(check(ctx, "K")).To(SatisfyAll(
+				Expect(resolver.CheckUnits(ctx, db, readOf(ctx, "K"))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(HavePrefix(
 						`field temp of message "Oven" is in V, but its scale`,
@@ -309,5 +327,11 @@ var _ = Describe("CheckStart", func() {
 				))
 			},
 		)
+
+		It("Should let a task start whose scale takes another unit", func(
+			ctx SpecContext,
+		) {
+			Expect(resolver.CheckStart(ctx, db, readOf(ctx, "K"))).To(Succeed())
+		})
 	})
 })

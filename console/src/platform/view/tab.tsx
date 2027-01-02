@@ -12,8 +12,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Panel as PPanel, Synnax, View } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
-import { plural } from "pluralize";
 import type { ReactElement } from "react";
 
 import { Panel } from "@/platform/panel";
@@ -28,7 +26,7 @@ const useOpen = (): view.View => View.use({ key: PPanel.useTabResource({}).key }
 
 /**
  * Builds the tab that shows a saved view in the explorer of the view's type. The tab is
- * named "<Types> › <view>". A deleted view shows as deleted, and can be restored.
+ * named after the view. A deleted view shows as deleted, and can be restored.
  */
 export const createTab = (explorers: Explorers): Panel.Tab => {
   const Content = (): ReactElement => {
@@ -44,7 +42,6 @@ export const createTab = (explorers: Explorers): Panel.Tab => {
     return (
       <>
         <ExplorerIcon />
-        <Text.Text {...rest}>{`${strings.capitalize(plural(type))} ›`}</Text.Text>
         <Text.MaybeEditable
           id={Panel.tabNameID(tabKey)}
           value={name}

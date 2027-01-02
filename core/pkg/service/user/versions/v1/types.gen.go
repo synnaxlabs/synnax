@@ -12,10 +12,15 @@
 package v1
 
 import (
-	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
+	"regexp"
+
+	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v1"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a user, represented as a UUID.
 type Key = v0.Key
@@ -26,7 +31,7 @@ type User struct {
 	// Key is the unique identifier for this user.
 	Key Key `json:"key" msgpack:"key"`
 	// Name is the user's display name.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// RootUser is true if this is a root/admin user with full system access. Root users
 	// cannot be deleted.
 	RootUser bool `json:"root_user" msgpack:"root_user"`
@@ -39,6 +44,8 @@ type User struct {
 func (u User) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", u.Name)
-	v.NonZero("role", u.Role)
+	if u.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(u.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }

@@ -167,6 +167,8 @@ export const Button = <E extends ElementType = "button">(
 
   const handleClick = (e: MouseEvent<HTMLElement>) => {
     if (!propagateClick) e.stopPropagation();
+    // The chassis is never natively disabled, so its form submit would run.
+    if (isDisabled && ownsEvent(e)) e.preventDefault();
     if (isDisabled || preview === true || preventClick) return;
     hold.onClick(e);
   };
@@ -235,11 +237,12 @@ export const Button = <E extends ElementType = "button">(
 
   const element = (
     <Text.Text
-      el={el}
+      el={resolvedEl}
       defaultEl={defaultEl}
       direction={variant === "card" ? "y" : "x"}
       align={variant === "card" ? "start" : undefined}
       justify={variant === "card" ? "start" : undefined}
+      alignSelf={variant === "card" ? "stretch" : undefined}
       className={CSS.cls(
         CSS.B(MODULE_CLASS),
         preventClick && CSS.BM(MODULE_CLASS, "prevent-click"),
@@ -267,7 +270,8 @@ export const Button = <E extends ElementType = "button">(
       square={square}
       overflow={variant === "card" ? "wrap" : "nowrap"}
       status={status}
-      href={href}
+      // Without its href, a disabled link opens on no click or context menu item.
+      href={isDisabled ? undefined : href}
       draggable={draggable}
       ref={combinedRef}
       {...record.purgeUndefined(rest)}

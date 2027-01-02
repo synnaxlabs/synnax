@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -45,6 +46,7 @@ var _ = Describe("DanglingMigration", func() {
 		groups := channeltestutil.OpenGroups(ctx, fresh)
 		MustOpen(color.OpenService(ctx, color.ServiceConfig{DB: fresh, Group: groups}))
 		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: fresh}))
+		MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: fresh}))
 		tables := MustOpen(table.OpenService(ctx, table.ServiceConfig{
 			DB:   fresh,
 			ImEx: imex.NewService(),

@@ -20,7 +20,10 @@
               "bands": [],
               "smooth": false
             },
-            "level": "h5",
+            "text_style": {
+              "type": "named",
+              "key": "Readout"
+            },
             "sparkline": {
               "visible": false,
               "overlaid": false,

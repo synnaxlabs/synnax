@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, location, xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Color } from "@/color";
@@ -34,6 +34,7 @@ export const Number = ({
 }: KindProps): ReactElement => {
   const {
     nodeKey,
+    look,
     config: {
       channel,
       rollingAverage,
@@ -41,15 +42,13 @@ export const Number = ({
       notation,
       redline,
       stalenessTimeout,
-      level,
-      textColor,
       strokeColor,
       fillColor,
       inlineSize,
       units,
     },
   } = rest;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const radius = Primitive.contentRadius(Theming.use());
   // The boxes are empty until the first measure, and nothing draws in an empty box.
   const { ref, box: content } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
@@ -57,22 +56,29 @@ export const Number = ({
     BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const [offNominal, setOffNominal] = useState(false);
   const faded = Lens.useFaded(nodeKey);
-  const source = telem.streamChannelValue({ channel, rollingAverage });
-  const { width, groupWidth, stale, received } = Value.use({
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit } = Readout.useUnit(channel, units);
+  const {
+    width,
+    groupWidth,
+    stale,
+    received,
+    units: shown = unit,
+  } = Value.use({
     aetherKey: nodeKey,
     faded,
-    color: resolve(textColor),
-    fill: resolve(fillColor),
-    level,
+    look,
+    fill,
     box: loading ? box.ZERO : content,
     telem: source,
     precision,
     notation,
     group: {
       width: inlineSize,
-      range: units === "%" ? PERCENT : undefined,
-      units,
+      range: unit === "%" ? PERCENT : undefined,
+      units: unit,
     },
+    location: location.CENTER,
     stalenessTimeout,
     placeholder: Readout.PLACEHOLDER,
   });
@@ -86,12 +92,13 @@ export const Number = ({
     <Frame
       {...rest}
       stale={stale}
-      unknown={unreadable}
+      missing={!received && !unreadable}
+      unreadable={unreadable}
       width={groupWidth == null ? undefined : width}
       minWidth={groupWidth ?? inlineSize}
-      units={units}
-      strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      units={shown}
+      strokeColor={stroke}
+      fillColor={fill}
       strip={
         redline.bands.length > 0 ? (
           <BandStrip.BandStrip

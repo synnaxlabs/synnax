@@ -29,12 +29,12 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
-#include "driver/bus/holders.h"
 #include "driver/can/clock.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
 #include "driver/can/port.h"
 #include "driver/can/status.h"
+#include "driver/common/holders.h"
 #include "driver/transport/connection.h"
 
 namespace driver::can {
@@ -44,7 +44,7 @@ constexpr std::size_t QUEUE_SIZE = 8192;
 
 /// @brief RECEIVE_TIMEOUT is the longest that the receive loop of a session waits on
 /// its port before it sets new filters or stops.
-const x::telem::TimeSpan RECEIVE_TIMEOUT = 20 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan RECEIVE_TIMEOUT = 20 * x::telem::MILLISECOND;
 
 class Session;
 
@@ -153,7 +153,7 @@ public:
     Session(
         Config cfg,
         synnax::can::bus::Bus bus,
-        std::unique_ptr<bus::Holders::Claim> claim,
+        std::unique_ptr<common::Holders::Claim> claim,
         Report report
     );
     /// @brief stops the receive loop, closes the port, and reports that the bus is
@@ -180,7 +180,7 @@ private:
 
     const Config cfg;
     const synnax::can::bus::Bus bus;
-    const std::unique_ptr<bus::Holders::Claim> claim;
+    const std::unique_ptr<common::Holders::Claim> claim;
 
     /// @brief mu guards the fields below it, and the queues of the subscriptions.
     std::mutex mu;
@@ -298,9 +298,14 @@ class Sessions {
 
     Session::Config cfg;
     /// @brief interfaces holds each interface for the bus whose session has it.
-    std::shared_ptr<bus::Holders> interfaces = std::make_shared<bus::Holders>();
+    std::shared_ptr<common::Holders> interfaces = std::make_shared<common::Holders>();
     std::mutex mu;
     std::unordered_map<std::string, Entry> entries;
+
+    /// @returns the claim of bus on its interface, or transport::CONFIG_ERROR naming
+    /// the bus that has the interface open.
+    std::pair<std::unique_ptr<common::Holders::Claim>, x::errors::Error>
+    claim(const synnax::can::bus::Bus &bus);
 
     /// @returns the session of bus, or a new one whose receive loop has not started,
     /// and true when it is new. The errors are those of acquire.
@@ -327,6 +332,12 @@ public:
     /// fix.
     std::pair<std::shared_ptr<Session>, x::errors::Error>
     acquire(const synnax::can::bus::Bus &bus, const Report &report);
+
+    /// @brief checks that a task on bus can open its interface, as Backend::verify
+    /// does, so it never joins the bus.
+    /// @returns the errors of Backend::verify, or transport::CONFIG_ERROR when another
+    /// bus has the interface open, naming that bus.
+    x::errors::Error verify(const synnax::can::bus::Bus &bus);
 
     /// @brief subscribes to the messages of bus that one of selectors selects, as
     /// acquire and Session::subscribe do. A new session opens its port with their

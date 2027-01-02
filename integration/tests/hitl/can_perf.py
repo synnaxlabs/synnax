@@ -50,7 +50,7 @@ class _FullBus(StationCase):
                     f"{name}: the host lost {d.dropped} frames and the adapter lost "
                     f"{d.overruns}, with {d.error_frames} error frames"
                 )
-            self.check(got, values)
+            self.check(counter, got, values, since)
         frame = self.client.read(
             sy.TimeRange(since, sy.Timestamp.MAX), [counter.received]
         )

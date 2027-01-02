@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@
 package filter
 
 import (
-	"bytes"
 	"slices"
 	"strings"
 	"text/template"
@@ -270,11 +269,7 @@ func generateFile(
 	}
 
 	addImports(data, req.RepoRoot)
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // failf returns an error about the filter where.
@@ -521,6 +516,9 @@ type orderData struct {
 	Name string
 	// Const is the OrderField constant that selects the sort.
 	Const string
+	// Values are the sorts whose values the cursor holds: the sort itself and, for an
+	// enum, the text sort that breaks its ties.
+	Values []orderData
 	// Field is the Cursor field that holds the sort value.
 	Field string
 	// Func is the service function that returns the sort's Order.
@@ -564,11 +562,12 @@ func generateRequestFile(
 	}
 	data.Orders = orders
 	addRequestImports(data, req.RepoRoot)
-	var buf bytes.Buffer
-	if err := requestTemplate.Execute(&buf, data); err != nil {
-		return nil, err
+	if conflicts := data.Conflicts(); len(conflicts) > 0 {
+		return nil, errors.Newf(
+			"filter %s: import alias conflicts: %v", where.QualifiedName, conflicts,
+		)
 	}
-	return buf.Bytes(), nil
+	return plugin.Render(requestTemplate, data)
 }
 
 // requestOrders returns the sorts that a request for the target of where can select.
@@ -583,15 +582,24 @@ func requestOrders(
 	}
 	var orders []orderData
 	for _, sort := range sorts {
-		goName := naming.ToPascalCase(sort.Name)
-		orders = append(orders, orderData{
-			Name:  sort.Name,
-			Const: "OrderField" + goName,
-			Field: goName,
-			Func:  "OrderBy" + goName,
-		})
+		order := orderOf(sort)
+		order.Values = []orderData{order}
+		if sort.Then != nil {
+			order.Values = append(order.Values, orderOf(*sort.Then))
+		}
+		orders = append(orders, order)
 	}
 	return orders, nil
+}
+
+func orderOf(sort resolution.Sort) orderData {
+	goName := naming.ToPascalCase(sort.Name)
+	return orderData{
+		Name:  sort.Name,
+		Const: "OrderField" + goName,
+		Field: goName,
+		Func:  "OrderBy" + goName,
+	}
 }
 
 func addRequestImports(data requestData, repoRoot string) {
@@ -638,18 +646,15 @@ func addImports(data templateData, repoRoot string) {
 	}
 	data.AddExternal("strconv")
 	internal("validate", "x/go/validate")
-	hasText := lo.SomeBy(data.Lines, func(l lineData) bool { return l.Text })
-	hasBare := lo.SomeBy(data.Lines, func(l lineData) bool { return !l.Typed })
-	needsMatch := hasText || lo.SomeBy(data.Lines, func(l lineData) bool {
-		return len(l.Comparisons()) > 0
-	})
-	if hasBare {
+	if lo.SomeBy(data.Lines, func(l lineData) bool { return !l.Typed }) {
 		internal("filter", "x/go/filter")
 	}
 	if lo.SomeBy(data.Lines, lineData.checksEnum) {
 		internal("errors", "x/go/errors")
 	}
-	if needsMatch {
+	if lo.SomeBy(data.Lines, func(l lineData) bool {
+		return l.Text || len(l.Comparisons()) > 0
+	}) {
 		internal("gorp", "gorp")
 	}
 }
@@ -909,19 +914,29 @@ func retrieveOrder(r RetrieveRequest) ({{$.Service}}Order{{$.Args}}, error) {
 		if r.After == nil {
 			return {{$.Service}}{{.Func}}(dir), nil
 		}
+{{- $order := .}}
+{{- if gt (len .Values) 1}}
+		if err := r.After.Validate(); err != nil {
+			return nil, validate.PathedError(err, "after")
+		}
+{{- end}}
+{{- range .Values}}
 		if r.After.{{.Field}} == nil {
 			return nil, validate.PathedError(
 				errors.Wrap(
 					validate.ErrValidation,
-					"is required to resume an order by {{.Name}}",
+					"is required to resume an order by {{$order.Name}}",
 				),
 				"after",
 				"{{.Name}}",
 			)
 		}
+{{- end}}
 		return {{$.Service}}{{.Func}}After(
 			dir,
+{{- range .Values}}
 			*r.After.{{.Field}},
+{{- end}}
 			r.After.Key,
 		), nil
 {{- end}}

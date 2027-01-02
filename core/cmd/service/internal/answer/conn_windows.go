@@ -39,9 +39,8 @@ type Conn struct {
 // Windows does not use the standard input of the command. The caller must call Answer.
 func Open(id string, _ io.Reader) (*Conn, error) {
 	if !pipeID.MatchString(id) {
-		return nil, errors.Mark(
-			errors.New("the ID of a pipe is 32 lowercase hexadecimal digits"),
-			validate.ErrValidation,
+		return nil, validate.Errorf(
+			"the ID of a pipe is 32 lowercase hexadecimal digits",
 		)
 	}
 	return &Conn{path: pipePrefix + id}, nil

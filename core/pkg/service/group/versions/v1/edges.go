@@ -64,10 +64,19 @@ var topLevelTypes = set.New(
 	resource.TypeRack,
 )
 
-// pinned reports whether a member of type t cannot sit in g, because g's chain has a
-// project or rack at its top.
-func pinned(g Group, t resource.Type, byKey map[string]Group) bool {
-	_, ok := TopParent(g, byKey)
+// MemberScope returns the scope of the groups that hold the type t, or an empty one for
+// a type that no group holds.
+func MemberScope(t resource.Type) resource.Type { return memberScopes[t] }
+
+// Pinned reports whether a member of type t cannot sit in a group with parent, because
+// the chain of the group has a project or rack at its top. parents holds the parent of
+// each group by its key.
+func Pinned(
+	t resource.Type,
+	parent *resource.ID,
+	parents map[string]*resource.ID,
+) bool {
+	_, ok := TopParent(parent, parents)
 	return ok && topLevelTypes.Contains(t)
 }
 
@@ -279,12 +288,13 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice,
 		resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
-		resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
+		resource.TypeOPCUAServer, resource.TypeArcFolder, resource.TypeSecret,
 		resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
-		resource.TypeCleanupRule,
+		resource.TypeRetentionRule,
 		resource.TypeEnumeration,
 		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -347,9 +357,9 @@ func (s *memberSweep) remove(
 func (g *groupGraph) sweepMembers(
 	groups []Group, edges []ontology.Relationship, ins alamos.Instrumentation,
 ) ([]ontology.Relationship, []Removal) {
-	values := make(map[string]Group, len(groups))
+	parents := make(map[string]*resource.ID, len(groups))
 	for _, grp := range groups {
-		values[grp.Key.String()] = grp
+		parents[grp.Key.String()] = grp.Parent
 	}
 	s := &memberSweep{g: g, ins: ins}
 	var (
@@ -359,7 +369,7 @@ func (g *groupGraph) sweepMembers(
 		overruled []ontology.Relationship
 	)
 	for _, e := range edges {
-		if !g.heldMember(e, values, s) {
+		if !g.heldMember(e, parents, s) {
 			continue
 		}
 		if _, ok := candidates[e.To]; !ok {
@@ -391,7 +401,7 @@ func (g *groupGraph) sweepMembers(
 // heldMember reports whether the edge e from a group to a member stays a candidate
 // membership. It records a removal in s for a group that cannot hold the member.
 func (g *groupGraph) heldMember(
-	e ontology.Relationship, values map[string]Group, s *memberSweep,
+	e ontology.Relationship, parents map[string]*resource.ID, s *memberSweep,
 ) bool {
 	if e.From.Type != resource.TypeGroup || e.To.Type == resource.TypeGroup {
 		return false
@@ -411,174 +421,29 @@ func (g *groupGraph) heldMember(
 		return false
 	}
 	// The member migrations remove a pinned member from its group.
-	return !pinned(*grp, e.To.Type, values)
+	return !Pinned(e.To.Type, grp.Parent, parents)
 }
 
-// MembersConfig configures a migration that moves the members of type Type out of the
-// ontology and into their group fields.
-type MembersConfig[K gorp.Key, E gorp.Entry[K]] struct {
-	// Name is the migration's key.
-	Name string
-	// Type is the resource type of the members.
-	Type resource.Type
-	// SetGroup sets the group of e.
-	SetGroup func(e E, group Key)
-	// ProjectOwned adds a parent edge to each grouped member from the project at the
-	// top of its group's chain.
-	ProjectOwned bool
-}
-
-// NewMembersMigration returns a migration that sets the group of each member from the
-// parent edge that points at it from a group whose scope holds Type. It then deletes
-// every parent edge from a group to a member. It stages a removal for each project or
-// rack in a group whose chain has a project or rack at its top.
-func NewMembersMigration[K gorp.Key, E gorp.Entry[K]](
-	cfg MembersConfig[K, E],
-) gorp.Migration {
-	return migrate.New(
-		cfg.Name,
-		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			return migrateMembers(ctx, tx, cfg, ins)
-		},
-	)
-}
-
-func migrateMembers[K gorp.Key, E gorp.Entry[K]](
-	ctx context.Context,
-	tx gorp.Tx,
-	cfg MembersConfig[K, E],
-	ins alamos.Instrumentation,
-) error {
-	edges, err := ontology.RetrieveRelationships(
-		ctx,
-		tx,
-		func(r ontology.Relationship) bool {
-			return r.Type == ontology.RelationshipTypeParentOf &&
-				r.From.Type == resource.TypeGroup &&
-				r.To.Type == cfg.Type
-		},
-	)
-	if err != nil || len(edges) == 0 {
-		return err
-	}
-	var groups []Group
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Group](), &groups).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
-	byKey := make(map[string]Group, len(groups))
-	for _, g := range groups {
-		byKey[g.Key.String()] = g
-	}
-	memberGroups, removals := memberGroupsOf(edges, byKey, cfg.Type, ins)
-	var members []E
-	if err := gorp.NewRetrieve[K, E]().
-		Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
-			_, ok := memberGroups[gorp.FormatKey(e.GorpKey())]
-			return ok, nil
-		})).
-		Entries(&members).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
-	owners := setMemberGroups(members, memberGroups, byKey, cfg)
-	if err := gorp.WrapWriter[K, E](tx).Set(ctx, members...); err != nil {
-		return err
-	}
-	if err := ontology.DeleteRelationships(ctx, tx, edges...); err != nil {
-		return err
-	}
-	if err := StageRemovals(ctx, tx, removals...); err != nil {
-		return err
-	}
-	return gorp.WrapWriter[string, *ontology.Relationship](
-		tx,
-	).Set(ctx, lo.ToSlicePtr(owners)...)
-}
-
-// setMemberGroups sets the group of each of members from memberGroups. It returns a
-// parent edge to each member from the project at the top of its group's chain when cfg
-// asks for one.
-func setMemberGroups[K gorp.Key, E gorp.Entry[K]](
-	members []E,
-	memberGroups, byKey map[string]Group,
-	cfg MembersConfig[K, E],
-) []ontology.Relationship {
-	var owners []ontology.Relationship
-	for i := range members {
-		id := gorp.FormatKey(members[i].GorpKey())
-		g := memberGroups[id]
-		cfg.SetGroup(members[i], g.Key)
-		if !cfg.ProjectOwned {
-			continue
-		}
-		if top, ok := TopParent(g, byKey); ok && top.Type == resource.TypeProject {
-			owners = append(owners, ontology.Relationship{
-				From: top,
-				Type: ontology.RelationshipTypeParentOf,
-				To:   resource.ID{Type: cfg.Type, Key: id},
-			})
-		}
-	}
-	return owners
-}
-
-// memberGroupsOf returns the group of each member of type t that edges place in a group
-// whose scope holds t, keyed by member key, and a removal for each member that sits in
-// a group outside its pinned parent.
-func memberGroupsOf(
-	edges []ontology.Relationship,
-	byKey map[string]Group,
-	t resource.Type,
-	ins alamos.Instrumentation,
-) (map[string]Group, []Removal) {
-	var (
-		memberGroups = make(map[string]Group, len(edges))
-		removals     []Removal
-	)
-	for _, e := range edges {
-		g, ok := byKey[e.From.Key]
-		if !ok || g.Scope != memberScopes[t] {
-			continue
-		}
-		if pinned(g, t, byKey) {
-			ins.L.Warn(
-				"dropped a member from a group outside its pinned parent",
-				zap.Stringer("group", g.Key),
-				zap.String("group_name", g.Name),
-				zap.Stringer("member", e.To),
-			)
-			removals = append(removals, Removal{
-				Group:     g.Key,
-				GroupName: g.Name,
-				Member:    e.To,
-				Reason:    RemovedPinned,
-			})
-			continue
-		}
-		if _, ok = memberGroups[e.To.Key]; !ok {
-			memberGroups[e.To.Key] = g
-		}
-	}
-	return memberGroups, removals
-}
-
-// TopParent returns the parent of the group at the top of g's chain, if it has one.
-func TopParent(g Group, byKey map[string]Group) (resource.ID, bool) {
+// TopParent returns the parent of the group at the top of the chain that starts at
+// parent, if it has one. parents holds the parent of each group by its key.
+func TopParent(
+	parent *resource.ID,
+	parents map[string]*resource.ID,
+) (resource.ID, bool) {
 	visited := set.New[string]()
-	for g.Parent != nil {
-		if g.Parent.Type != resource.TypeGroup {
-			return *g.Parent, true
+	for parent != nil {
+		if parent.Type != resource.TypeGroup {
+			return *parent, true
 		}
-		if visited.Contains(g.Parent.Key) {
+		if visited.Contains(parent.Key) {
 			return resource.ID{}, false
 		}
-		visited.Add(g.Parent.Key)
-		next, ok := byKey[g.Parent.Key]
+		visited.Add(parent.Key)
+		next, ok := parents[parent.Key]
 		if !ok {
 			return resource.ID{}, false
 		}
-		g = next
+		parent = next
 	}
 	return resource.ID{}, false
 }

@@ -13,7 +13,9 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"os"
 	"path/filepath"
@@ -29,6 +31,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// ErrKeyMismatch is returned when the secrets key cannot decrypt a data key that an
+// earlier start stored.
+var ErrKeyMismatch = errors.New(
+	"the secrets key does not match the key that encrypted this Core's secrets",
+)
+
 // EncryptionKey is a 32-byte AES-256 key.
 type EncryptionKey [32]byte
 
@@ -37,6 +45,19 @@ func NewEncryptionKey() EncryptionKey {
 	var k EncryptionKey
 	lo.Must(rand.Read(k[:]))
 	return k
+}
+
+// Derive returns the key that HKDF with SHA-256 derives from k for info, which names
+// the purpose. The same k and info always give the same key, and k does not follow
+// from it.
+func (k EncryptionKey) Derive(info string) EncryptionKey {
+	return EncryptionKey(lo.Must(hkdf.Key(sha256.New, k[:], nil, info, len(k))))
+}
+
+// Cipher returns an AES-256-GCM AEAD under k that makes a random nonce for each Seal,
+// so callers pass a nil nonce.
+func (k EncryptionKey) Cipher() cipher.AEAD {
+	return lo.Must(cipher.NewGCMWithRandomNonce(lo.Must(aes.NewCipher(k[:]))))
 }
 
 // ParseEncryptionKey decodes an encryption key from standard base64. It returns a
@@ -143,8 +164,8 @@ func createExclusive(path, data string) (err error) {
 	return syncDir(dir)
 }
 
-// CheckEncryptionKey returns an error when k cannot decrypt the data key of the stored
-// secrets. On a DB with no such data key, it creates one under k.
+// CheckEncryptionKey returns ErrKeyMismatch when k cannot decrypt the data key of the
+// stored secrets. On a DB with no such data key, it creates one under k.
 func CheckEncryptionKey(ctx context.Context, db *gorp.DB, k EncryptionKey) error {
 	_, err := openSecretCipher(ctx, db, k)
 	return err
@@ -155,36 +176,24 @@ func openSecretCipher(
 	db *gorp.DB,
 	k EncryptionKey,
 ) (cipher.AEAD, error) {
-	return OpenCipher(ctx, db, k, "sy_secret_data_key")
+	return OpenCipher(ctx, db, k, dataKeyName)
 }
 
 // OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key, so callers must not
-// make first calls for the same dataKeyKey at once. It returns an error when k cannot
-// decrypt the stored data key.
+// make first calls for the same dataKeyKey at once. It returns ErrKeyMismatch when k
+// cannot decrypt the stored data key.
 func OpenCipher(
 	ctx context.Context,
 	db *gorp.DB,
 	k EncryptionKey,
 	dataKeyKey string,
 ) (cipher.AEAD, error) {
-	outer, err := newAEAD(k)
+	dataKey, err := loadDataKey(ctx, db, k.Cipher(), []byte(dataKeyKey))
 	if err != nil {
 		return nil, err
 	}
-	dataKey, err := loadDataKey(ctx, db, outer, []byte(dataKeyKey))
-	if err != nil {
-		return nil, err
-	}
-	return newAEAD(dataKey)
-}
-
-func newAEAD(k EncryptionKey) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(k[:])
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCMWithRandomNonce(block)
+	return dataKey.Cipher(), nil
 }
 
 func loadDataKey(
@@ -210,9 +219,7 @@ func loadDataKey(
 		return EncryptionKey{}, err
 	}
 	if openErr != nil {
-		return EncryptionKey{}, errors.New(
-			"the secrets key does not match the key that encrypted this Core's secrets",
-		)
+		return EncryptionKey{}, ErrKeyMismatch
 	}
 	return EncryptionKey(plain), nil
 }

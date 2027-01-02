@@ -54,33 +54,8 @@ message Connection {
   // session_timeout is the timeout of the session.
   int64 session_timeout = 6;
   // read_node_timeout is the longest time that reading the details of one node may
-  // take. Absent for the Driver default of 20 seconds.
-  optional int64 read_node_timeout = 7;
-}
-
-// Read binds a node, or a member of its structure value, to a channel.
-message Read {
-  // key is the channel key as a string, which keys the binding in the list.
-  string key = 1;
-  // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-  // identifier alone in namespace 0.
-  string node = 2;
-  // field is the path to a member of the node's structure value. Names join with '.',
-  // and '&' escapes the next character. Empty binds the whole value.
-  string field = 3;
-  // channel is the channel that holds the samples of the node.
-  uint32 channel = 4;
-}
-
-// Write binds a node to the channel that commands it.
-message Write {
-  // key is the channel key as a string, which keys the binding in the list.
-  string key = 1;
-  // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-  // identifier alone in namespace 0.
-  string node = 2;
-  // channel is the channel that commands the node.
-  uint32 channel = 3;
+  // take.
+  int64 read_node_timeout = 7;
 }
 
 // StatusDetails identifies the server and rack that a status pertains to.
@@ -95,25 +70,22 @@ message StatusDetails {
 
 // Server is an OPC UA server that a rack's Driver connects to.
 message Server {
-  reserved 10;
+  reserved 8;
   // key uniquely identifies the server.
   string key = 1;
+  // handle names the server in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack whose Driver connects to the server.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the server.
-  string name = 3;
+  string name = 4;
   // connection holds the settings that the Driver connects with.
-  Connection connection = 4;
-  // reads bind the nodes that read tasks sample to channels.
-  repeated Read reads = 5;
-  // writes bind the nodes that write tasks command to channels.
-  repeated Write writes = 6;
-  // unresolved hold the bindings that wait for the scan task to resolve them.
-  repeated Unresolved unresolved = 7;
+  Connection connection = 5;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 8;
+  optional .service.status.pb.Status status = 6;
   // group is the group the server sits in, if any.
-  optional string group = 9;
+  optional string group = 7;
 }
 message WhereList {
   repeated Where values = 1;
@@ -148,7 +120,7 @@ message GroupKeyList {
 
 // Where is a filter that selects OPC UA servers.
 message Where {
-  reserved 9;
+  reserved 10;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -157,14 +129,16 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // rack selects by rack.
-  optional RackKeySet rack = 6;
+  optional RackKeySet rack = 7;
   // groups matches the servers in any of the given groups.
-  GroupKeyList groups = 7;
+  GroupKeyList groups = 8;
   // grouped matches the servers in a group, or in no group when false.
-  optional bool grouped = 8;
+  optional bool grouped = 9;
 }
 message AuthAnonymousPayload {}
 message AuthUsernamePayload {
@@ -182,6 +156,9 @@ message TrustFirstUsePayload {}
 message TrustPinnedPayload {
   // certificate is the only server certificate that the Driver trusts.
   string certificate = 1;
+  // unconfirmed is true when the Driver pinned the certificate itself and no person has
+  // confirmed it yet.
+  bool unconfirmed = 2;
 }
 message TrustValidationDisabledPayload {}
 message SecurityNonePayload {}
@@ -202,27 +179,6 @@ message SecuritySignAndEncryptPayload {
   optional string client_certificate = 2;
   // server_trust is which server certificates the Driver trusts.
   Trust server_trust = 3;
-}
-message UnresolvedReadPayload {
-  // key is the channel key as a string, which keys the binding in the list.
-  string key = 1;
-  // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-  // identifier alone in namespace 0.
-  string node = 2;
-  // field is the path to a member of the node's structure value. Names join with '.',
-  // and '&' escapes the next character. Empty binds the whole value.
-  string field = 3;
-  // channel is the channel that holds the samples of the node.
-  uint32 channel = 4;
-}
-message UnresolvedWritePayload {
-  // key is the channel key as a string, which keys the binding in the list.
-  string key = 1;
-  // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-  // identifier alone in namespace 0.
-  string node = 2;
-  // channel is the channel that commands the node.
-  uint32 channel = 3;
 }
 
 // Auth is how the Driver logs in to the server.
@@ -249,15 +205,5 @@ message Security {
     SecurityNonePayload none = 1;
     SecuritySignPayload sign = 2;
     SecuritySignAndEncryptPayload sign_and_encrypt = 3;
-  }
-}
-
-// Unresolved is a binding whose node ID names its namespace by index, as
-// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
-// it connects to the server.
-message Unresolved {
-  oneof variant {
-    UnresolvedReadPayload read = 1;
-    UnresolvedWritePayload write = 2;
   }
 }

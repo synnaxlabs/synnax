@@ -29,10 +29,6 @@ var _ = Describe("Translator", func() {
 			Name:    "PLC",
 			Address: net.Address{Host: "plc.local", Port: new(uint16(44819))},
 			Path:    "1,3",
-			Reads:   []controller.Read{{Key: "2", Tag: "Speed", Channel: 2}},
-			Writes: []controller.Write{
-				{Key: "5", Tag: "Program:Main.Start", Channel: 5},
-			},
 		}
 		encoded := MustSucceed(pb.ControllerToPB(c))
 		Expect(pb.ControllerFromPB(encoded)).To(Equal(c))

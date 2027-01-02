@@ -7,12 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { commands, server, userEvent } from "vitest/browser";
 
 import { Haul } from "@/haul";
 import { List } from "@/list";
-import { computed, dropHighlight, renderThemed, resolve } from "@/styletest";
+import { Shortcut } from "@/shortcut";
+import {
+  computed,
+  dropHighlight,
+  renderThemed,
+  resolve,
+  sideGaps,
+  withScrollbars,
+} from "@/styletest";
 
 const SELECTED = new Set(["2", "3"]);
 const DRAGGED_OVER = "4";
@@ -59,6 +69,91 @@ describe("List", () => {
     await userEvent.hover(row("1"));
     expect(computed(row("1"), "background-color")).toBe(
       resolve("var(--pluto-fill-hover)"),
+    );
+  });
+
+  describe("shortcut keys", () => {
+    const keyGap = async (os: runtime.OS): Promise<string> => {
+      await renderThemed(
+        <List.Frame data={["save"]}>
+          <List.Scroll>
+            <List.Items>
+              {({ key, ...rest }: List.ItemProps<string>) => (
+                <List.Item key={key} {...rest}>
+                  <Shortcut.Text binding={Shortcut.parse("Alt+S")} os={os} />
+                </List.Item>
+              )}
+            </List.Items>
+          </List.Scroll>
+        </List.Frame>,
+      );
+      const keys = document.querySelector(".lyra-shortcut__keys");
+      if (keys == null) throw new Error("the row shows no keys");
+      return computed(keys, "column-gap");
+    };
+
+    it("should keep spelled out keys apart on Windows", async () => {
+      expect(await keyGap("Windows")).toBe(resolve("0.5rem", "column-gap"));
+    });
+
+    it("should show glyphs as one unit on macOS", async () => {
+      expect(await keyGap("macOS")).toBe("0px");
+    });
+  });
+
+  describe("scroll bar", () => {
+    interface TallListProps {
+      count: number;
+    }
+
+    const TallList = ({ count }: TallListProps): ReactElement => (
+      <div style={{ height: 120 }}>
+        <List.Frame data={Array.from({ length: count }, (_, i) => `Item ${i}`)}>
+          <List.Scroll full="y">
+            <List.Items>
+              {({ key, ...rest }: List.ItemProps<string>) => (
+                <List.Item key={key} {...rest}>
+                  {rest.itemKey}
+                </List.Item>
+              )}
+            </List.Items>
+          </List.Scroll>
+        </List.Frame>
+      </div>
+    );
+
+    const measure = () => {
+      const box = document.querySelector(".lyra-list__scroll");
+      const item = document.querySelector(".lyra-list__item");
+      if (box == null || item == null) throw new Error("the list shows no items");
+      return {
+        ...sideGaps(item, box),
+        scrolls: box.scrollHeight > box.clientHeight,
+        overflows: box.scrollWidth > box.clientWidth,
+      };
+    };
+
+    it("should keep the place of its items when the list starts to scroll", async () => {
+      await withScrollbars(async () => {
+        const { rerender } = await renderThemed(<TallList count={1} />);
+        const short = measure();
+        expect(short.scrolls).toBe(false);
+        await rerender(<TallList count={30} />);
+        expect(measure()).toEqual({ ...short, scrolls: true });
+        expect(short.overflows).toBe(false);
+      });
+    });
+
+    it.runIf(server.browser === "webkit")(
+      "should inset its items by the same room on both sides",
+      async () => {
+        await withScrollbars(async () => {
+          await renderThemed(<TallList count={30} />);
+          const { left, right } = measure();
+          expect(left).toBeGreaterThan(0);
+          expect(right).toBe(left);
+        });
+      },
     );
   });
 

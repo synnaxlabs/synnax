@@ -17,7 +17,7 @@ import {
   type NodeColors,
   type NodeState,
 } from "@/components/stream/diagrams/theme";
-import type { NodeIcon } from "@/components/stream/diagrams/types";
+import type { Direction, NodeIcon } from "@/components/stream/diagrams/types";
 
 const TRANSITION = "all 0.3s ease";
 
@@ -31,6 +31,7 @@ interface NodeProps {
   value?: string;
   colors: NodeColors;
   state: NodeState;
+  direction: Direction;
   filterId?: string;
 }
 
@@ -126,7 +127,7 @@ export const Node = ({
 const PILL_TEXT = "var(--pluto-gray-l9)";
 const PILL_ICON = "var(--pluto-gray-l7)";
 
-const PILL_DESC = "var(--pluto-gray-l6)";
+const PILL_DESC = "var(--pluto-gray-l9)";
 
 export const PillNode = ({
   x,
@@ -138,6 +139,7 @@ export const PillNode = ({
   value,
   colors,
   state,
+  direction,
   filterId,
 }: NodeProps): ReactElement => {
   const hw = w / 2;
@@ -147,6 +149,9 @@ export const PillNode = ({
   const textColor = isActive ? colors.textColor : PILL_TEXT;
   const iconSize = isActive ? `${Math.round(h * 0.45)}px` : "14px";
   const hasDesc = value != null && value !== "";
+  // Pills sit side by side in the narrow layout, so a list breaks after its separator.
+  const down = direction === "down";
+  const desc = down ? value?.replace(" · ", " ·\n") : value;
   if (isActive)
     return (
       <g>
@@ -245,9 +250,13 @@ export const PillNode = ({
               variant="code"
               color={PILL_DESC}
               wrap={false}
-              style={{ transition: TRANSITION, fontSize: "10px" }}
+              style={{
+                transition: TRANSITION,
+                fontSize: down ? "11px" : "10px",
+                whiteSpace: "pre",
+              }}
             >
-              {value}
+              {desc}
             </Text.Text>
           )}
         </div>

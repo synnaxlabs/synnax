@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { table } from "@synnaxlabs/client";
 import { grid, type xy } from "@synnaxlabs/x";
+
+import { readRows, type RowsReader } from "@/table/readRows";
 
 /** The key, size, and cell keys of a row: what the grid lays out. */
 export interface RowLayout {
@@ -18,8 +19,11 @@ export interface RowLayout {
 }
 
 /** @returns the layout of each row, without the cell configs. */
-export const layoutOf = ({ rows }: Pick<table.Table, "rows">): RowLayout[] =>
-  rows.map(({ key, size, cells }) => ({ key, size, cells: cells.map((c) => c.key) }));
+export const layoutOf: RowsReader<RowLayout> = readRows(({ key, size, cells }) => ({
+  key,
+  size,
+  cells: cells.map((c) => c.key),
+}));
 
 // findCellPosition returns the (x, y) grid coordinates of the cell with the given key
 // in the given rows, or null if the cell isn't referenced by any row.
@@ -58,18 +62,30 @@ export interface Block {
   end: xy.XY;
 }
 
+/** @returns the least block that holds the places. There is at least one place. */
+export const boundsOf = (at: xy.XY[]): Block => {
+  const xs = at.map(({ x }) => x);
+  const ys = at.map(({ y }) => y);
+  return {
+    start: { x: Math.min(...xs), y: Math.min(...ys) },
+    end: { x: Math.max(...xs), y: Math.max(...ys) },
+  };
+};
+
+/** @returns how many cells a block has. */
+export const countOf = ({ start, end }: Block): number =>
+  (end.x - start.x + 1) * (end.y - start.y + 1);
+
 /** @returns the block that the cells fill, or null when they do not fill one. */
 export const blockOf = (rows: RowLayout[], cellKeys: string[]): Block | null => {
+  if (cellKeys.length === 0) return null;
   const keys = new Set(cellKeys);
   const at = rows.flatMap(({ cells }, y) =>
     cells.flatMap((key, x) => (keys.has(key) ? [{ x, y }] : [])),
   );
   if (at.length === 0) return null;
-  const xs = at.map(({ x }) => x);
-  const start = { x: Math.min(...xs), y: at[0].y };
-  const end = { x: Math.max(...xs), y: at[at.length - 1].y };
-  const size = (end.x - start.x + 1) * (end.y - start.y + 1);
-  return size === at.length ? { start, end } : null;
+  const block = boundsOf(at);
+  return countOf(block) === at.length ? block : null;
 };
 
 /** The indices of some rows and columns. */
@@ -93,19 +109,19 @@ export const coverageOf = (rows: RowLayout[], cellKeys: string[]): Coverage => {
     touched: { rows: [], columns: [] },
     whole: { rows: [], columns: [] },
   };
+  if (keys.size === 0) return coverage;
   const add = (axis: keyof Indices, index: number, cells: string[]) => {
     const count = cells.filter((key) => keys.has(key)).length;
     if (count === 0) return;
     coverage.touched[axis].push(index);
     if (count === cells.length) coverage.whole[axis].push(index);
   };
-  rows.forEach(({ cells }, y) => add("rows", y, cells));
-  rows[0]?.cells.forEach((_, x) =>
+  for (const [y, { cells }] of rows.entries()) add("rows", y, cells);
+  for (const x of rows[0]?.cells.keys() ?? [])
     add(
       "columns",
       x,
       rows.map(({ cells }) => cells[x]),
-    ),
-  );
+    );
   return coverage;
 };

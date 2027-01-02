@@ -1077,7 +1077,17 @@
           "type": "set",
           "set": {
             "path": ["nodes", "n1", "config"],
-            "value": { "variant": "group_box" }
+            "value": {
+              "variant": "group_box",
+              "label": {
+                "text": "",
+                "hidden": false,
+                "text_style": { "type": "fixed", "size": 12, "weight": 400 },
+                "direction": "x",
+                "max_inline_size": 400,
+                "align": "start"
+              }
+            }
           }
         }
       ],
@@ -1086,7 +1096,17 @@
           {
             "key": "n1",
             "position": { "x": 0, "y": 0 },
-            "config": { "variant": "group_box" }
+            "config": {
+              "variant": "group_box",
+              "label": {
+                "text": "",
+                "hidden": false,
+                "text_style": { "type": "fixed", "size": 12, "weight": 400 },
+                "direction": "x",
+                "max_inline_size": 400,
+                "align": "start"
+              }
+            }
           },
           {
             "key": "n2",
@@ -1149,7 +1169,7 @@
               "label": {
                 "text": "",
                 "hidden": false,
-                "level": "small",
+                "text_style": { "type": "fixed", "size": 12, "weight": 400 },
                 "positions": []
               },
               "states": [],
@@ -1172,7 +1192,7 @@
               "label": {
                 "text": "",
                 "hidden": false,
-                "level": "small",
+                "text_style": { "type": "fixed", "size": 12, "weight": 400 },
                 "positions": []
               },
               "states": [],

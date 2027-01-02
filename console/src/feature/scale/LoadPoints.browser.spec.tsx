@@ -26,8 +26,8 @@ import {
 const client = createTestClient();
 
 const POINTS = [
-  { preScaled: 0, scaled: 0 },
-  { preScaled: 1, scaled: 5 },
+  { raw: 0, scaled: 0 },
+  { raw: 1, scaled: 5 },
 ];
 
 /** Opens the fields of a new table scale, and returns the scale. */
@@ -61,7 +61,7 @@ const awaitPoints = async (key: scale.Key, points: [number, number][]) =>
   await waitFor(async () =>
     expect((await createTestClient().scales.retrieve(key)).curve).toEqual({
       type: "table",
-      breakpoints: points.map(([preScaled, scaled]) => ({ preScaled, scaled })),
+      breakpoints: points.map(([raw, scaled]) => ({ raw, scaled })),
     }),
   );
 
@@ -90,7 +90,7 @@ describe("LoadPoints", () => {
   it("should take another column of the file", async () => {
     const { key } = await openTable();
     await load("volts,psi,bar\n1,10,100\n2,20,200\n");
-    fireEvent.click(await screen.findByRole("button", { name: /^Values/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Scaled/ }));
     fireEvent.click(await screen.findByRole("option", { name: "bar" }));
     await awaitPoints(key, [
       [1, 100],
@@ -102,9 +102,9 @@ describe("LoadPoints", () => {
     [
       "a cell without its pair",
       "volts,psi\n1,10\n2,\n3,30\n",
-      "psi has an empty cell where volts has not",
+      '"psi" has an empty cell where "volts" has not',
     ],
-    ["one column", "volts\n1\n2\n", "points.csv needs two columns of numbers"],
+    ["one column", "volts\n1\n2\n", '"points.csv" needs two columns of numbers'],
   ])("should refuse a file with %s", async (_, contents, message) => {
     await openTable();
     await load(contents);

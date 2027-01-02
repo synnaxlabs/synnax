@@ -121,22 +121,33 @@ const parseCAN = (text: string): Parsed<icd.Payload> => {
 
 const UNSAFE_INTEGER_ERROR =
   "Integers must be from -9007199254740991 to 9007199254740991. Set a larger one " +
-  "in the ICD editor";
+  "in the ICD editor.";
+
+const NON_FINITE_ERROR = "Numbers must be finite, as JSON holds no NaN or Infinity";
 
 /** A string, or a number, in the text of a JSON document. */
 const TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+const numbersOf = (text: string): string[] =>
+  Array.from(text.matchAll(TOKEN), ([token]) => token).filter(
+    (token) => !token.startsWith('"'),
+  );
 
 /**
  * @returns whether the text of a JSON document holds an integer that a number cannot
  * hold, which JSON.parse rounds to another integer.
  */
 const holdsUnsafeInteger = (text: string): boolean =>
-  Array.from(text.matchAll(TOKEN), ([token]) => token).some(
-    (token) =>
-      !token.startsWith('"') &&
-      !/[.eE]/.test(token) &&
-      !Number.isSafeInteger(Number(token)),
+  numbersOf(text).some(
+    (token) => !/[.eE]/.test(token) && !Number.isSafeInteger(Number(token)),
   );
+
+/**
+ * @returns whether the text of a JSON document holds a number past the largest float,
+ * which JSON.parse turns into Infinity.
+ */
+const holdsNonFinite = (text: string): boolean =>
+  numbersOf(text).some((token) => !Number.isFinite(Number(token)));
 
 /** The kinds of a JSON field whose default the text of a document can hold. */
 const TYPED_KINDS = new Set<string>([
@@ -180,7 +191,12 @@ type Node = string | Map<string, Node>;
 
 const textOf = (field: icd.JSONField): string | null => {
   const { type, default: fallback } = field;
-  if (!TYPED_KINDS.has(type) || fallback == null || typeof fallback === "object")
+  if (
+    !TYPED_KINDS.has(type) ||
+    fallback == null ||
+    typeof fallback === "object" ||
+    (typeof fallback === "number" && !Number.isFinite(fallback))
+  )
     return null;
   if (type === "string") return JSON.stringify(fallback);
   return String(fallback);
@@ -280,6 +296,7 @@ export const parseTyped = (
   if (typeof document !== "object" || document == null || Array.isArray(document))
     return error;
   if (holdsUnsafeInteger(text)) return { error: UNSAFE_INTEGER_ERROR };
+  if (holdsNonFinite(text)) return { error: NON_FINITE_ERROR };
   const found = leaves(document, "");
   if (found.length === 0 || found[0].pointer === "") return error;
   const names = fieldNames(found.map(({ pointer }) => pointer));

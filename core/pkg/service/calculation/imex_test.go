@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -450,6 +450,110 @@ var _ = Describe("ImEx", func() {
 			got := retrieve(ctx, id)
 			Expect(got.Expression).To(Equal("return supply * 3"))
 			Expect(got.Operations).To(HaveLen(1))
+		})
+
+		Describe("Units", func() {
+			var gauge channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				gauge = createChannel(ctx, channel.Channel{
+					Name:     "gauge",
+					DataType: telem.Float32T,
+					Unit:     1,
+					Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+				})
+			})
+			// content is a file of a calculation that reads gauge. units is its list of
+			// units, or "" for a file with no list.
+			content := func(expression, units string) string {
+				if units != "" {
+					units = `, "units": ` + units
+				}
+				return `{
+					"version": 0,
+					"type": "calculation",
+					"name": "double",
+					"data_type": "float32",
+					"expression": "return ` + expression + `",
+					"operations": []` + units + `
+				}`
+			}
+			in := func(unit string) string {
+				return `[{"channel": ` + gauge.Key().
+					String() +
+					`, "unit": "` + unit + `"}]`
+			}
+			exported := func(ctx SpecContext) []byte {
+				GinkgoHelper()
+				return MustSucceed(json.Marshal(
+					MustSucceed(svc.Export(ctx, node.DB, id)),
+				))
+			}
+
+			DescribeTable("Should take the unit of the file and export it again",
+				func(ctx SpecContext, unit string, expected ...channel.UnitKey) {
+					text := content("gauge + 50psi", in(unit))
+					MustSucceed(update(ctx, read(text)))
+					units := retrieve(ctx, id).Units
+					found := make([]channel.UnitKey, 0, len(units))
+					for _, u := range units {
+						Expect(u.Channel).To(Equal(gauge.Key()))
+						found = append(found, u.Unit)
+					}
+					Expect(found).To(HaveExactElements(expected))
+					Expect(exported(ctx)).To(MatchJSON(text))
+				},
+				Entry("that the channel has now", "bar"),
+				Entry("that the channel had", "psi", channel.UnitKey(0)),
+				Entry("that the calculation is older than", "",
+					channel.UnitKey(telem.UnknownUnit)),
+			)
+
+			It("Should keep the units when the file has no list", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(update(ctx, read(content("gauge * 2", in("psi")))))
+				before := retrieve(ctx, id).Units
+				Expect(before).To(HaveLen(1))
+				MustSucceed(update(ctx, read(content("gauge * 3", ""))))
+				Expect(retrieve(ctx, id)).To(SatisfyAll(
+					HaveField("Expression", "return gauge * 3"),
+					HaveField("Units", before),
+				))
+			})
+
+			It("Should read a channel in its first unit when a file names none", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(update(ctx, read(content("gauge * 2", ""))))
+				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
+					{Channel: gauge.Key(), Unit: 0},
+				}))
+			})
+
+			It("Should give a new calculation the units of its file", func(
+				ctx SpecContext,
+			) {
+				output(ctx, channel.Channel{Name: "triple", Project: &stand.Key})
+				env := read(content("gauge * 3", in("psi")))
+				env.Name = "triple"
+				created := MustSucceed(importOne(
+					ctx, env, imex.ImportOptions{Parent: stand.ResourceID()},
+				))
+				Expect(retrieve(ctx, created).Units).To(Equal([]channel.UnitUse{
+					{Channel: gauge.Key(), Unit: 0},
+				}))
+			})
+
+			It("Should not name the unit of the output that it follows", func(
+				ctx SpecContext,
+			) {
+				out := retrieve(ctx, id).Output
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).
+						AddUnits(ctx, map[channel.Key]string{out: "psi"})
+				})).To(Succeed())
+				Expect(versions.DecodeUnits(read(string(exported(ctx))))).To(BeEmpty())
+			})
 		})
 
 		It("Should keep the primary that the file names", func(ctx SpecContext) {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, channel, DisconnectedError, type icd } from "@synnaxlabs/client";
+import { bus, DisconnectedError, type icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -42,11 +42,6 @@ import {
 import type { Messages } from "@/platform/icd/read";
 import { addHomeMessages, createNumbered, removeMade } from "@/platform/icd/sources";
 import { SpanField } from "@/platform/icd/SpanField";
-import {
-  commandTargets,
-  othersParams,
-  targetNaming,
-} from "@/platform/icd/targetChannels";
 import { Write } from "@/platform/icd/write";
 import { Task } from "@/platform/task";
 
@@ -131,7 +126,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
       ),
     });
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) => {
+    pick(get(path).value, icdKey, picked, (sent) => {
       const current = get(path).value;
       if (current.message.message !== sent.message) leave(current);
       const period = cycleNanos(picked);
@@ -166,7 +161,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             preview={isPreview}
           />
           <MessageError message={message} written />
-          <Write.ChannelError path={path.message.bindings} message={message} />
+          <Write.ChannelError path={path.message} message={message} />
           <SpanField
             path={path.period}
             label="Period"
@@ -201,21 +196,15 @@ const targetPayload = (targets: bus.WriteTarget[], messages: Messages): icd.Payl
 const duplicate = (target: bus.WriteTarget): bus.WriteTarget => ({
   ...target,
   key: id.create(),
-  message: Write.unbind(target.message),
 });
 
 export interface TargetsProps {
-  /** The device of the targets, with the channels that deploys stored for it. */
-  device: { key: string; name: string; write: Record<string, channel.Key> };
-}
-
-interface PanesProps extends TargetsProps {
-  /** The escaped name of the device, which starts the names of new channels. */
-  prefix: string;
+  /** The device of the targets. */
+  device: { name: string };
 }
 
 /** The targets as a tree, beside the details of the selected item. */
-const Panes = ({ device, prefix }: PanesProps): ReactElement => {
+const Panes = ({ device }: TargetsProps): ReactElement => {
   const client = Synnax.use();
   const ctx = Form.useContext();
   const handleError = Status.useErrorHandler();
@@ -226,24 +215,14 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
   const made = useRef(new Set<string>());
   const treeRef = useRef<HTMLDivElement>(null);
   const addDisabledReason = useAddDisabledReason(targets);
-  const commandChannelsOf = Write.useCommandChannels();
-  const others = Write.useOthers(device.key, othersParams(prefix));
-  const specs = commandChannelsOf(
-    commandTargets(prefix, targets),
-    device.write,
-    others,
-  );
-  const plans = Task.useCommandChannelPlans(device.write, specs);
   const messageOf = (target: bus.WriteTarget): Write.TargetMessage => ({
     icd: target.icd,
     message: target.message.message,
     path: TARGETS[target.key].message,
-    naming: targetNaming(prefix, ctx.get(TARGETS).value, target.key),
   });
   const { tree, handleSelect, contextMenu, renderItem, pane } = Write.useTree({
     path: TARGETS,
     messageOf,
-    plans,
     TargetItem,
     targetPane: (target, onAddField) => ({
       path: TARGETS[target.key],
@@ -340,7 +319,7 @@ export const Targets = ({ device }: TargetsProps): ReactElement => {
   const targets = Form.useFieldValue(TARGETS);
   return (
     <WithFormats icdKeys={targets.map(({ icd }) => icd)}>
-      <Panes device={device} prefix={channel.escapeInvalidName(device.name)} />
+      <Panes device={device} />
     </WithFormats>
   );
 };

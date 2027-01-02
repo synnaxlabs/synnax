@@ -38,7 +38,6 @@ TEST(Slave, Parses) {
     ASSERT_EQ(parsed.identifier, "");
     ASSERT_FALSE(parsed.disabled);
     ASSERT_TRUE(parsed.pdos.inputs.empty());
-    ASSERT_TRUE(parsed.read_bindings.empty());
     ASSERT_TRUE(parsed.op_modes.empty());
     ASSERT_FALSE(parsed.op_mode.has_value());
 }
@@ -54,7 +53,7 @@ TEST(Slave, RequiresMaster) {
     ASSERT_EQ(parser.errors->at(0)["path"], "master");
 }
 
-/// @brief it should round trip PDO entries and channel bindings through JSON.
+/// @brief it should round trip PDO entries through JSON.
 TEST(Slave, RoundTrips) {
     x::json::Parser in(valid_slave());
     auto s = Slave::parse(in);
@@ -71,8 +70,6 @@ TEST(Slave, RoundTrips) {
             0x1A00,
         }
     );
-    s.read_bindings.push_back({.index = 0x6000, .sub_index = 0x11, .channel = 7});
-    s.write_bindings.push_back({.index = 0x7000, .sub_index = 1, .command = 8});
     s.op_modes.push_back(
         {.name = "DC", .assign_activate = 0x300, .sync0_shift = x::telem::TimeSpan(-5)}
     );
@@ -82,10 +79,6 @@ TEST(Slave, RoundTrips) {
     ASSERT_EQ(parsed.pdos.inputs.size(), 1);
     ASSERT_EQ(parsed.pdos.inputs[0].data_type, x::telem::INT16_T);
     ASSERT_EQ(parsed.pdos.inputs[0].pdo_index, 0x1A00);
-    ASSERT_EQ(parsed.read_bindings[0].samples, SAMPLES_RAW);
-    ASSERT_EQ(parsed.read_bindings[0].channel, 7);
-    ASSERT_EQ(parsed.write_bindings[0].command, 8);
-    ASSERT_FALSE(parsed.write_bindings[0].state.has_value());
     ASSERT_EQ(parsed.op_modes[0].sync0_shift, x::telem::TimeSpan(-5));
     ASSERT_EQ(parsed.op_mode.value_or(OpModeChoice{}).assign_activate, 0x300);
     ASSERT_EQ(parsed.switched_at, x::telem::Timestamp(5));
@@ -125,30 +118,6 @@ TEST(Slave, RejectsUnknownStartupDataType) {
     ASSERT_EQ(parser.errors->at(0)["path"], "startup_parameters.0.data_type");
 }
 
-/// @brief it should reject a read binding without a channel.
-TEST(Slave, RequiresReadBindingChannel) {
-    auto j = valid_slave();
-    j["read_bindings"] = x::json::json::array(
-        {{{"index", 0x6000}, {"sub_index", 1}, {"channel", 0}}}
-    );
-    x::json::Parser parser(j);
-    Slave::parse(parser);
-    ASSERT_FALSE(parser.ok());
-    ASSERT_EQ(parser.errors->size(), 1);
-    ASSERT_EQ(parser.errors->at(0)["path"], "read_bindings.0.channel");
-}
-
-/// @brief it should reject a write binding without a command channel.
-TEST(Slave, RequiresWriteBindingCommand) {
-    auto j = valid_slave();
-    j["write_bindings"] = x::json::json::array({{{"index", 0x7000}, {"sub_index", 1}}});
-    x::json::Parser parser(j);
-    Slave::parse(parser);
-    ASSERT_FALSE(parser.ok());
-    ASSERT_EQ(parser.errors->size(), 1);
-    ASSERT_EQ(parser.errors->at(0)["path"], "write_bindings.0.command");
-}
-
 /// @brief it should round trip a where tree through JSON.
 TEST(Where, RoundTrips) {
     const auto m = x::uuid::create();
@@ -184,10 +153,6 @@ TEST(Slave, RoundTripsThroughProto) {
     mask.name = "Mask";
     mask.value = 9223372036854775809ULL;
     s.startup_parameters = {filter, mask};
-    s.read_bindings.push_back(
-        {.index = 0x6000, .sub_index = 0x11, .samples = SAMPLES_SCALED, .channel = 7}
-    );
-    s.write_bindings.push_back({.index = 0x7000, .sub_index = 1, .command = 8});
     s.op_modes.push_back(
         {.name = "DC", .assign_activate = 0x300, .sync0_shift = x::telem::TimeSpan(-5)}
     );
@@ -241,14 +206,6 @@ TEST(Slave, RejectsProtoUnionWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         startup_parameter_from_proto(::service::ethercat_slave::pb::StartupParameter{}),
         x::errors::DECODE
-    );
-}
-
-/// @brief it should reject a read binding with an unknown samples value.
-TEST(Slave, RejectsUnknownSamplesInProto) {
-    ASSERT_OCCURRED_AS_P(
-        samples_to_pb("unknown"),
-        x::errors::Error("unrecognized Samples value: unknown")
     );
 }
 }

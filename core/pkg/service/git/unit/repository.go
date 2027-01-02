@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,12 +53,13 @@ func (t tree) in(folder string) tree {
 	return lo.MapKeys(t, func(_, p string) string { return path.Join(folder, p) })
 }
 
-// emptied returns the path of the name file of each folder that holds no other file
-// once t has files and lacks removed. Some folders have no name file.
-func (t tree) emptied(files tree, removed []string) []string {
+// inUse returns the folders that hold a file with records once t has files and lacks
+// removed.
+func (t tree) inUse(files tree, removed []string) set.Set[string] {
 	kept := make(set.Set[string])
 	keep := func(p string) {
-		if path.Base(p) == imex.FolderFilename {
+		name := path.Base(p)
+		if name == imex.FolderFilename || isNoRecord(name, false) {
 			return
 		}
 		for dir := path.Dir(p); dir != "." && !kept.Contains(dir); dir = path.Dir(dir) {
@@ -74,6 +75,12 @@ func (t tree) emptied(files tree, removed []string) []string {
 	for p := range files {
 		keep(p)
 	}
+	return kept
+}
+
+// emptied returns the path of the file of each folder above removed that is not in
+// kept. Some folders have no such file.
+func emptied(kept set.Set[string], removed []string) []string {
 	var names []string
 	for _, p := range removed {
 		for dir := path.Dir(p); dir != "." && !kept.Contains(dir); dir = path.Dir(dir) {
@@ -234,13 +241,16 @@ func (r *repository) versionsOf(
 ) (versions, error) {
 	if p == nil {
 		stored, err := r.read(ctx, r.commits[project.Key{}].Hash, "")
+		if err != nil {
+			return versions{}, err
+		}
 		return versions{
 			base:   r.base.unit(""),
 			own:    r.own.unit(""),
 			theirs: r.theirs.unit(""),
 			head:   r.head.unit(""),
 			stored: stored.unit(""),
-		}, err
+		}, nil
 	}
 	in := func(t tree) tree {
 		if folder := r.folderOf(*p, t); folder != "" {
@@ -250,13 +260,16 @@ func (r *repository) versionsOf(
 	}
 	last := r.commits[p.Key]
 	stored, err := r.read(ctx, last.Hash, last.Path)
+	if err != nil {
+		return versions{}, err
+	}
 	return versions{
 		base:   in(r.base),
 		own:    in(r.own),
 		theirs: in(r.theirs),
 		head:   in(r.head),
 		stored: stored,
-	}, err
+	}, nil
 }
 
 // awaitsPush reports whether a commit of the Core that the remote does not have changed
@@ -331,5 +344,8 @@ func (r *repository) newFolder(want string) (string, error) {
 		}
 	}
 	name, err := imex.NewClaims(taken...).Folder(path.Base(want))
-	return path.Join(projectsFolder, name), err
+	if err != nil {
+		return "", err
+	}
+	return path.Join(projectsFolder, name), nil
 }

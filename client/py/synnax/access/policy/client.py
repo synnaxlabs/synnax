@@ -86,6 +86,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         internal: filter.BoolInput = ...,
         subjects: ID | list[ID] = ...,
         roles: role.Key | list[role.Key] = ...,
@@ -102,6 +103,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        internal: filter.BoolInput = ...,
+        subjects: ID | list[ID] = ...,
+        roles: role.Key | list[role.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Policy: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         internal: filter.BoolInput = ...,
         subjects: ID | list[ID] = ...,
         roles: role.Key | list[role.Key] = ...,
@@ -119,6 +138,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         internal: filter.BoolInput = ...,
         subjects: ID | list[ID] = ...,
         roles: role.Key | list[role.Key] = ...,
@@ -150,9 +170,10 @@ class Client:
         """Retrieves policies. With no arguments, retrieves every policy.
 
         Each filter field takes a value, a list of values, or an operator, and a policy
-        must match every field. A plain ``key`` returns one policy.
+        must match every field. A plain ``key`` or ``handle`` returns one policy.
 
         :param key: Keeps policies with this key.
+        :param handle: Keeps policies with this handle.
         :param internal: Keeps policies with this internal flag.
         :param subjects: Keeps the policies of the roles that any of these subjects
             hold.
@@ -168,8 +189,8 @@ class Client:
         :param after: Retrieves the policies past this position in the order: the key of
             the last policy of the page before, and its value of the order field.
         :param one: Returns one policy for any filter.
-        :returns: One policy for a plain ``key`` or when ``one`` is set, otherwise a
-            list of policies. The list leaves out keys that do not exist.
+        :returns: One policy for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of policies. The list leaves out keys that do not exist.
         :raises NotFoundError: If one policy is wanted and none matches.
         :raises MultipleFoundError: If one policy is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one policy is wanted

@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <chrono>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <utility>
@@ -40,6 +42,7 @@ class CreateResponse;
 class DeleteRequest;
 class DispatchRequest;
 class RetrieveRequest;
+class TareRequest;
 }
 
 namespace synnax::task {
@@ -70,6 +73,10 @@ using DeleteClient = freighter::
 using DispatchClient = freighter::
     UnaryClient<grpc::task::DispatchRequest, google::protobuf::Empty>;
 
+/// @brief Type alias for the transport used to change the tares of a task.
+using TareClient = freighter::
+    UnaryClient<grpc::task::TareRequest, google::protobuf::Empty>;
+
 /// @brief Stream output operator for Task.
 /// @param os The output stream.
 /// @param task The task to output.
@@ -95,16 +102,19 @@ public:
     /// @param task_retrieve_client Client for retrieving tasks.
     /// @param task_delete_client Client for deleting tasks.
     /// @param task_dispatch_client Client for dispatching actions to tasks.
+    /// @param task_tare_client Client for changing the tares of tasks.
     Client(
         std::shared_ptr<CreateClient> task_create_client,
         std::shared_ptr<RetrieveClient> task_retrieve_client,
         std::shared_ptr<DeleteClient> task_delete_client,
-        std::shared_ptr<DispatchClient> task_dispatch_client
+        std::shared_ptr<DispatchClient> task_dispatch_client,
+        std::shared_ptr<TareClient> task_tare_client
     ):
         task_create_client(std::move(task_create_client)),
         task_retrieve_client(std::move(task_retrieve_client)),
         task_delete_client(std::move(task_delete_client)),
-        task_dispatch_client(std::move(task_dispatch_client)) {}
+        task_dispatch_client(std::move(task_dispatch_client)),
+        task_tare_client(std::move(task_tare_client)) {}
 
     /// @brief Creates a task on its rack, or on the rack of the client when the task
     /// has none.
@@ -170,6 +180,22 @@ public:
     [[nodiscard]]
     x::errors::Error dispatch(Key key, const std::vector<Action> &actions) const;
 
+    /// @brief stores tares on the task with the given key and removes others.
+    /// @param key the key of the task.
+    /// @param tares the tares to store, each in place of the one its channel had.
+    /// @param clear the channels whose tares to remove.
+    /// @param deadline when to give up on the answer of the Core, if set.
+    /// @returns an error that matches NOT_FOUND when no task has the key, VALIDATION
+    /// when the task cannot hold a tare, or freighter::TIMEOUT at the deadline. The
+    /// Core may still make the change after a timeout.
+    [[nodiscard]]
+    x::errors::Error tare(
+        Key key,
+        const std::vector<Tare> &tares,
+        const std::vector<channel::Key> &clear = {},
+        std::optional<std::chrono::system_clock::time_point> deadline = std::nullopt
+    ) const;
+
     /// @brief Deletes a task by its key.
     /// @param key The key of the task to delete.
     /// @returns An error if the deletion failed.
@@ -188,5 +214,6 @@ private:
     std::shared_ptr<RetrieveClient> task_retrieve_client;
     std::shared_ptr<DeleteClient> task_delete_client;
     std::shared_ptr<DispatchClient> task_dispatch_client;
+    std::shared_ptr<TareClient> task_tare_client;
 };
 }

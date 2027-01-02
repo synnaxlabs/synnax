@@ -23,10 +23,18 @@ import { AccessDeniedError, InternalError } from "@/errors";
 import type { framer } from "@/framer";
 import { bindDerived, type DeriveParams } from "@/query/derived";
 import { list } from "@/query/list";
+import { type Inline, type Inlines, mapNamed, type References } from "@/query/named";
 import { isOffline } from "@/query/offline";
 import { space } from "@/query/space";
 import { createStreamer, type Listener, type Streamer } from "@/query/streamer";
-import { type Keyed, type ListenerSpec, Table, type TableParams } from "@/query/table";
+import {
+  fetchSurvivors,
+  isChange,
+  type Keyed,
+  type ListenerSpec,
+  Table,
+  type TableParams,
+} from "@/query/table";
 import type { Data, Params } from "@/query/types";
 
 export interface CacheParams {
@@ -98,12 +106,18 @@ export interface TableConfig<
 > extends Omit<TableParams<Key, Value>, "onError"> {
   /** Mirror listeners keeping this table current from stream channels. */
   listen?: Array<ListenerSpec<Key, Value>>;
+  /**
+   * Returns what a document holds in place of a named reference to a record, as the
+   * Core writes when it deletes the record. Omit it for records that no document refers
+   * to this way.
+   */
+  inline?: (value: Value) => Inline;
 }
 
 interface RegisteredTable {
   name: string;
-  /** Drops the records past cap. A derived table drops what its source drops. */
-  trim?: (cap: number) => void;
+  /** Drops the records past the cap. A derived table drops what its source drops. */
+  trim?: () => void;
   listeners: Listener[];
   reconcile?: () => Promise<void>;
   reset: () => void;
@@ -117,6 +131,19 @@ interface SpaceLifecycle {
   reset: () => void;
 }
 
+/** What replaces a reference to a record that a table holds, or last held. */
+interface HeldInline extends Inline {
+  live: boolean;
+}
+
+/** A table whose records a document can refer to. */
+interface InlineSource {
+  held: (key: record.Key) => HeldInline | undefined;
+  /** Fetches the records that the table does not hold, except any that the caller
+   *  cannot read. */
+  load: (keys: record.Key[]) => Promise<void>;
+}
+
 /**
  * The client's local mirror of cluster state: keyed tables, the change-stream loop,
  * connection epochs, and reconciliation. Holds zero domain knowledge — domain clients
@@ -126,14 +153,16 @@ interface SpaceLifecycle {
  * until the first {@link ensureStreaming} call. All tables and listeners must be
  * declared before streaming starts.
  */
-export class Cache {
+export class Cache implements References {
   private readonly tables: RegisteredTable[] = [];
   private readonly reactions: Listener[] = [];
+  private readonly inlineSources: InlineSource[] = [];
   private readonly spaces: SpaceLifecycle[] = [];
   private readonly detachers: destructor.Destructor[] = [];
   private readonly epochObserver = new observe.Observer<number>();
   private readonly downObserver = new observe.Observer<void>();
   private readonly missedObserver = new observe.Observer<void>();
+  private readonly recordObserver = new observe.Observer<record.Key>();
   private readonly params: CacheParams;
   private streamer: Streamer | null = null;
   private epochCount = 0;
@@ -149,7 +178,6 @@ export class Cache {
   private unmaintained = false;
   /** Whether the change stream is live, so tables may drop records. */
   private _live = false;
-  private trimScheduled = false;
 
   /**
    * Stable error sink for machinery built on this cache (dispatch
@@ -177,14 +205,27 @@ export class Cache {
   ): Table<Key, Value> {
     if (this.streamer != null)
       throw new Error(`cannot create table ${config.name} after streaming has started`);
-    const { name, listen, ...params } = config;
+    const { name, listen, inline, ...params } = config;
     const table = new Table<Key, Value>({ ...params, name, onError: this.onError });
-    this.register(table);
+    const trim = this.register(table);
+    if (inline != null)
+      this.inlineSources.push({
+        held: (key) => {
+          const live = table.get(key as Key);
+          const value = live ?? table.getTombstone(key as Key)?.corpse;
+          return value == null ? undefined : { ...inline(value), live: live != null };
+        },
+        load: async (keys) => {
+          // The table holds what it retrieves.
+          await fetchSurvivors(async (some) => {
+            await table.retrieve(some);
+            return [];
+          }, keys as Key[]);
+        },
+      });
     this.tables.push({
       name,
-      trim: (cap) => {
-        if (table.size > cap) table.trim(Math.floor(cap * TRIM_FLOOR));
-      },
+      trim,
       listeners: (listen ?? []).map((spec) => spec.bind(table)),
       reconcile: config.fetch == null ? undefined : async () => await table.reconcile(),
       reset: () => table.reset(),
@@ -222,35 +263,82 @@ export class Cache {
     return table;
   }
 
-  /** Trims the cache after each write that grows the table past the cap. */
-  private register<Key extends record.Key, Value extends state.State>(
-    table: Table<Key, Value>,
-  ): void {
-    const cap = this.params.recordCap ?? DEFAULT_RECORD_CAP;
-    this.detachers.push(
-      table.subscribeBatch(() => {
-        if (table.size > cap) this.scheduleTrim();
-      }),
-    );
-  }
-
-  private scheduleTrim(): void {
-    if (this.trimScheduled) return;
-    this.trimScheduled = true;
-    queueMicrotask(() => {
-      this.trimScheduled = false;
-      this.trim();
+  /**
+   * Replaces each named reference in value to a record that this cache saw deleted, as
+   * the Core does in every document when it deletes the record.
+   * @returns value itself when it holds no such reference, and a copy otherwise.
+   */
+  inlineDeleted<T>(value: T): T {
+    return mapNamed(value, (ref) => {
+      const held = this.inlineOf(ref.key);
+      return held == null || held.live ? ref : held.value;
     });
   }
 
+  inlinesIn(value: unknown): Inlines {
+    const inlines: Inlines = {};
+    mapNamed(value, (ref) => {
+      const held = this.inlineOf(ref.key);
+      if (held != null) inlines[ref.key] = held.value;
+      return ref;
+    });
+    return inlines;
+  }
+
+  async fit<T>(value: T, project?: string, inlines: Inlines = {}): Promise<T> {
+    const missing = new Set<string>();
+    mapNamed(value, (ref) => {
+      if (this.inlineOf(ref.key) == null) missing.add(ref.key);
+      return ref;
+    });
+    if (missing.size > 0)
+      await Promise.all(this.inlineSources.map(({ load }) => load([...missing])));
+    return mapNamed(value, (ref) => {
+      const held = this.inlineOf(ref.key);
+      if (held == null) return inlines[ref.key];
+      const usable = held.live && (held.project == null || held.project === project);
+      return usable ? ref : held.value;
+    });
+  }
+
+  private inlineOf(key: record.Key): HeldInline | undefined {
+    for (const source of this.inlineSources) {
+      const held = source.held(key);
+      if (held != null) return held;
+    }
+    return undefined;
+  }
+
   /**
-   * Drops records past the cap from every table. Nothing drops while the change stream
-   * is down, so a view reopened offline still shows what it showed.
+   * Trims the table after a write that grows it past the cap, and tells the subscribers
+   * of {@link onRecordChange}. A write to one table never trims another: a trim leaves
+   * the version of its table, so only the write tells an unmaintained answer that it
+   * may lack an entry. Nothing drops while the change stream is down, so a view
+   * reopened offline still shows what it showed.
+   * @returns a function that trims the table now.
    */
-  private trim(): void {
-    if (!this._live) return;
+  private register<Key extends record.Key, Value extends state.State>(
+    table: Table<Key, Value>,
+  ): () => void {
     const cap = this.params.recordCap ?? DEFAULT_RECORD_CAP;
-    this.tables.forEach(({ trim }) => trim?.(cap));
+    let scheduled = false;
+    const trim = (): void => {
+      scheduled = false;
+      if (this._live && table.size > cap) table.trim(Math.floor(cap * TRIM_FLOOR));
+    };
+    this.detachers.push(
+      table.subscribeBatch((events) => {
+        if (table.size > cap && !scheduled) {
+          scheduled = true;
+          // On the next task, when the list that fetched the records holds them. WebKit
+          // can land several replies in one task.
+          setTimeout(trim, 0);
+        }
+        for (const event of events)
+          if (isChange(event)) this.recordObserver.notify(event.key);
+      }),
+    );
+    return trim;
   }
 
   /**
@@ -415,6 +503,15 @@ export class Cache {
   }
 
   /**
+   * Subscribes to the key of each record that changes in any table that
+   * {@link createTable} made. Returns a destructor that unsubscribes.
+   * @internal
+   */
+  onRecordChange(callback: (key: record.Key) => void): destructor.Destructor {
+    return this.recordObserver.onChange(callback);
+  }
+
+  /**
    * Subscribes to misses: the stream missed changes because it fell behind or because
    * the caller's access changed. The stream stays open and the epoch holds, so changes
    * sent after the miss still arrive. Returns a destructor that unsubscribes.
@@ -514,7 +611,7 @@ export class Cache {
     this.epochCount++;
     this.epochObserver.notify(this.epochCount);
     this.scheduleReconcile();
-    this.trim();
+    for (const { trim } of this.tables) trim?.();
   }
 
   // Runs one reconcile at a time. A request during a reconcile runs one more after it,

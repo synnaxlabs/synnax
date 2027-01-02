@@ -12,8 +12,7 @@
 package v0
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -84,6 +83,7 @@ func (a *Auth) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (c Cluster) EncodeOrc(w *orc.Writer) error {
 	w.Write(c.Key[:])
+	w.String(c.Handle)
 	w.Uint32(uint32(c.Rack))
 	w.String(c.Name)
 	w.Bool(c.Brokers != nil)
@@ -100,15 +100,6 @@ func (c Cluster) EncodeOrc(w *orc.Writer) error {
 	}
 	if err := c.Auth.EncodeOrc(w); err != nil {
 		return err
-	}
-	w.Bool(c.Reads != nil)
-	if c.Reads != nil {
-		w.Uint32(uint32(len(c.Reads)))
-		for i := range c.Reads {
-			if err := c.Reads[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
 	}
 	if c.Group != nil {
 		w.Bool(true)
@@ -129,6 +120,9 @@ func (c Cluster) EncodeOrc(w *orc.Writer) error {
 func (c *Cluster) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(c.Key[:]); err != nil {
+		return err
+	}
+	if c.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -164,24 +158,6 @@ func (c *Cluster) DecodeOrc(r *orc.Reader) error {
 	}
 	if err = c.Auth.DecodeOrc(r); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			c.Reads = make([]Read, n)
-			for i := range c.Reads {
-				if err = c.Reads[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
 	}
 	{
 		present, err := r.Bool()
@@ -227,56 +203,6 @@ func (c *Credentials) DecodeOrc(r *orc.Reader) error {
 	}
 	if _, err := r.Read(c.Password[:]); err != nil {
 		return err
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (rv Read) EncodeOrc(w *orc.Writer) error {
-	w.String(rv.Topic)
-	if rv.RecordKey != nil {
-		w.Bool(true)
-		w.String(*rv.RecordKey)
-	} else {
-		w.Bool(false)
-	}
-	w.Write(rv.Message[:])
-	w.String(rv.Pointer)
-	w.Uint32(uint32(rv.Channel))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (rv *Read) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if rv.Topic, err = r.String(); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv string
-			if hv, err = r.String(); err != nil {
-				return err
-			}
-			rv.RecordKey = &hv
-		}
-	}
-	if _, err := r.Read(rv.Message[:]); err != nil {
-		return err
-	}
-	if rv.Pointer, err = r.String(); err != nil {
-		return err
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rv.Channel = channel.Key(rawV)
 	}
 	return nil
 }

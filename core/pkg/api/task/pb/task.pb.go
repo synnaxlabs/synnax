@@ -205,8 +205,10 @@ type RetrieveRequest struct {
 	Limit *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
 	// include_status includes the status of each record.
 	IncludeStatus bool `protobuf:"varint,6,opt,name=include_status,json=includeStatus,proto3" json:"include_status,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// include_channel_slots includes the channel_slots of each record.
+	IncludeChannelSlots bool `protobuf:"varint,7,opt,name=include_channel_slots,json=includeChannelSlots,proto3" json:"include_channel_slots,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RetrieveRequest) Reset() {
@@ -281,6 +283,13 @@ func (x *RetrieveRequest) GetIncludeStatus() bool {
 	return false
 }
 
+func (x *RetrieveRequest) GetIncludeChannelSlots() bool {
+	if x != nil {
+		return x.IncludeChannelSlots
+	}
+	return false
+}
+
 // RetrieveResponse holds the tasks a RetrieveRequest selects.
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -350,7 +359,7 @@ const file_core_pkg_api_task_pb_task_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x17.api.task.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\xae\x02\n" +
+	"descending\"\xe2\x02\n" +
 	"\x0fRetrieveRequest\x121\n" +
 	"\x05where\x18\x01 \x01(\v2\x16.service.task.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
@@ -358,7 +367,8 @@ const file_core_pkg_api_task_pb_task_proto_rawDesc = "" +
 	"\x05order\x18\x03 \x01(\v2\x12.api.task.pb.OrderH\x01R\x05order\x88\x01\x01\x12.\n" +
 	"\x05after\x18\x04 \x01(\v2\x13.api.task.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
 	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12%\n" +
-	"\x0einclude_status\x18\x06 \x01(\bR\rincludeStatusB\b\n" +
+	"\x0einclude_status\x18\x06 \x01(\bR\rincludeStatus\x122\n" +
+	"\x15include_channel_slots\x18\a \x01(\bR\x13includeChannelSlotsB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +

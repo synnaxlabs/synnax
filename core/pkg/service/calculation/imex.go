@@ -13,16 +13,19 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -44,22 +47,31 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeCalculation,
-		Version: versions.Latest,
-		Links:   versions.Links,
+		Type:       resource.TypeCalculation,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Absent:     []string{readsField, channelversions.UnitsField},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
 	}
 }
+
+// readsField holds the channels that a compile finds, so a file leaves it out.
+const readsField = "reads"
 
 // file is the body of the file of a calculation, which has the name of its output.
 type file struct {
 	// DataType is the data type of the output.
 	DataType telem.DataType `json:"data_type"`
 	Calculation
+	// Units replaces the units of Calculation, which hold keys of this Core.
+	Units []channelversions.FileUnit `json:"units,omitzero"`
 }
 
 // Export retrieves the calculation identified by id from snap and serializes it with
-// the name and the data type of its output, stamping versions.Latest. The file leaves
-// out the output, and the reads, which a compile finds. Export returns
+// the name and the data type of its output, stamping versions.Latest. Export returns
 // query.ErrNotFound if no calculation has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -70,19 +82,24 @@ func (s *Service) Export(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	var f file
+	var c Calculation
 	if err = s.NewRetrieve().
 		Where(MatchKeys(key)).
-		Entry(&f.Calculation).
+		Entry(&c).
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
-	output, err := s.output(ctx, snap, f.Calculation)
+	output, err := s.output(ctx, snap, c)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	f.DataType = output.DataType
-	return s.envelopeOf(output.Name, f)
+	units, err := s.channels.FileUnits(ctx, snap, fileChannels(c), c.Units)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(output.Name, file{
+		DataType: output.DataType, Calculation: c, Units: units,
+	})
 }
 
 // Lift implements imex.Importer.
@@ -90,36 +107,37 @@ func (s *Service) Lift(
 	ctx context.Context,
 	env imex.Envelope,
 ) (imex.Envelope, error) {
-	c, dataType, err := decodeFile(ctx, env)
+	f, err := decodeFile(ctx, env)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	return s.envelopeOf(env.Name, file{DataType: dataType, Calculation: c})
+	return s.envelopeOf(env.Name, f)
 }
 
 func (s *Service) envelopeOf(name string, f file) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: name,
 	}
-	if err := env.Encode(f, "output", "reads"); err != nil {
+	if err := env.Encode(f, "output", readsField); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
 }
 
-// decodeFile returns the calculation that env holds, and the data type of its output.
-func decodeFile(
-	ctx context.Context,
-	env imex.Envelope,
-) (Calculation, telem.DataType, error) {
+// decodeFile returns the file that env holds.
+func decodeFile(ctx context.Context, env imex.Envelope) (file, error) {
 	c, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
-		return Calculation{}, "", err
+		return file{}, err
+	}
+	units, err := versions.DecodeUnits(env)
+	if err != nil {
+		return file{}, err
 	}
 	f, err := env.Decode[struct {
 		DataType telem.DataType `json:"data_type"`
 	}]()
-	return c, f.DataType, err
+	return file{DataType: f.DataType, Calculation: c, Units: units}, err
 }
 
 // Decode decodes env into a Calculation that its Write persists on the channel with the
@@ -130,7 +148,7 @@ func decodeFile(
 // no such channel, and when the expression does not give the data type of the file. It
 // fails as Writer.Create and Writer.Apply do.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	c, dataType, err := decodeFile(ctx, env)
+	f, err := decodeFile(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -146,12 +164,16 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, err
 		}
-		c := c
+		c := f.Calculation
 		c.Output = output.Key()
 		w := s.importWriter(tx, opts)
 		if opts.Record != nil {
-			err = w.update(ctx, *opts.Record, &c)
+			err = w.update(ctx, *opts.Record, output, &c, f.Units)
 		} else {
+			c.Units, err = w.unitsOfFile(ctx, output, c, f.Units, Calculation{})
+			if err != nil {
+				return resource.ID{}, err
+			}
 			err = withoutOutput(w.Create(ctx, &c))
 		}
 		if err != nil {
@@ -161,12 +183,12 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, err
 		}
-		if output.DataType != dataType {
+		if output.DataType != f.DataType {
 			return resource.ID{}, validate.PathedError(errors.Wrapf(
 				validate.ErrValidation,
 				"the expression gives %s, but the file says %s",
 				output.DataType,
-				dataType,
+				f.DataType,
 			), "data_type")
 		}
 		return ResourceID(c.Key), nil
@@ -206,16 +228,14 @@ func (s *Service) ImportOrder(
 			return nil, err
 		}
 		byOutput[output.Key()] = i
+		// The reads need no units: the result names them also when units do not match.
 		result, err := analyzer.AnalyzeExpression(
-			ctx, output, c.Expression, compiler.HasDerivative(c.Operations),
+			ctx, output, c.Expression, compiler.HasDerivative(c.Operations), nil,
 		)
-		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
-			continue
-		}
-		if err != nil {
+		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 			return nil, err
 		}
-		reads[i] = slices.Concat(result.Deps, resets(c.Operations))
+		reads[i] = slices.Concat(result.Deps, Resets(c.Operations))
 	}
 	order := make([]int, 0, len(files))
 	seen := make(set.Set[int], len(files))
@@ -283,12 +303,14 @@ func (s *Service) importWriter(tx gorp.Tx, opts imex.ImportOptions) Writer {
 	return s.NewWriter(tx).WithAllowed(allowed)
 }
 
-// update gives c the key of the stored calculation id and writes what differs in c to
-// it.
+// update gives c, which writes output, the key of the stored calculation id, and writes
+// what differs in c and in units, the units of its file, to it.
 func (w Writer) update(
 	ctx context.Context,
 	id resource.ID,
+	output channel.Channel,
 	c *Calculation,
+	units []channelversions.FileUnit,
 ) (err error) {
 	if c.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
@@ -304,6 +326,14 @@ func (w Writer) update(
 		return validate.PathedError(errors.Wrap(
 			validate.ErrValidation, "a calculation cannot move to another channel",
 		), "name")
+	}
+	if c.Units, err = w.unitsOfFile(ctx, output, *c, units, prev); err != nil {
+		return err
+	}
+	if !slices.Equal(c.Units, prev.Units) {
+		if err = w.setUnits(ctx, c.Key, c.Units); err != nil {
+			return err
+		}
 	}
 	acts := changes(prev, *c)
 	// Without a set, the save drops a primary that does not fit the new expression.
@@ -325,6 +355,44 @@ func uncompiled(err error) error {
 	}
 	return validate.PathedError(
 		errors.Wrap(validate.ErrValidation, d.Error()), "expression",
+	)
+}
+
+// fileChannels returns the channels whose units the file of c names: the ones that c
+// reads, and its output when c gives it another unit than the one of the channel.
+func fileChannels(c Calculation) []channel.Key {
+	return lo.Filter(channelsOf(c), func(key channel.Key, _ int) bool {
+		return key != c.Output ||
+			slices.ContainsFunc(c.Units, func(u channel.UnitUse) bool {
+				return u.Channel == key
+			})
+	})
+}
+
+// unitsOfFile returns the units of c, the calculation of a file that names file. prev
+// is the stored calculation that the file changes, or the zero Calculation for a new
+// one. The numbers are in the first unit of a channel that gets no unit from the file.
+func (w Writer) unitsOfFile(
+	ctx context.Context,
+	output channel.Channel,
+	c Calculation,
+	file []channelversions.FileUnit,
+	prev Calculation,
+) ([]channel.UnitUse, error) {
+	uses, settled, err := w.channels.NewWriter(w.tx).
+		UsesOfFile(ctx, file, prev.Units, fileChannels(prev))
+	if err != nil {
+		return nil, err
+	}
+	// An expression that does not compile names its channels too. The write reports it.
+	result, err := w.newAnalyzer().AnalyzeExpression(
+		ctx, output, c.Expression, compiler.HasDerivative(c.Operations), uses,
+	)
+	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
+		return nil, err
+	}
+	return w.channels.PinFirstUnits(
+		ctx, w.tx, uses, lo.Without(result.Deps, append(settled, output.Key())...),
 	)
 }
 

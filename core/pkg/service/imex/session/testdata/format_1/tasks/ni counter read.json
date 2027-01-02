@@ -9,6 +9,7 @@
   "channels": [
     {
       "type": "ci_frequency",
+      "scale": "plant_1 (3)",
       "key": "ch-ci-frequency",
       "name": "fixture_ci_frequency",
       "disabled": false,
@@ -39,6 +40,7 @@
     },
     {
       "type": "ci_period",
+      "scale": "plant_3 (1)",
       "key": "ch-ci-period",
       "name": "fixture_ci_period",
       "disabled": true,
@@ -86,6 +88,7 @@
     },
     {
       "type": "ci_two_edge_sep",
+      "scale": "plant_6 (1)",
       "key": "ch-ci-two-edge-sep",
       "name": "fixture_ci_two_edge_sep",
       "disabled": false,

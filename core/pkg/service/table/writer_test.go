@@ -342,14 +342,16 @@ var _ = Describe("Writer", func() {
 			s := seed(ctx)
 			Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
 				table.NewSetAction(table.SetPayload{
-					Path:  []string{"rows", "r0", "cells", "a", "config", "weight"},
-					Value: 0,
+					Path: []string{"rows", "r0", "cells", "a", "config", "text_style"},
+					Value: map[string]any{
+						"type": "fixed", "size": 7, "weight": 400,
+					},
 				}),
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(
-					ContainSubstring("weight: must be greater than or equal to 1"),
-				),
+				MatchError(ContainSubstring(
+					"text_style.size: must be greater than or equal to 8",
+				)),
 			))
 			Expect(retrieve(ctx, s.Key).Rows).To(Equal(s.Rows))
 		})

@@ -33,13 +33,13 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"golang.org/x/sync/errgroup"
 )
 
 // readGroup holds the samples of one group of an ICD message in the records of one key.
@@ -372,14 +372,14 @@ func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
 		err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
 	}()
 	if !t.cfg.DataSavingDisabled {
-		sCtx, stop := signal.WithCancel(
-			ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
-		)
+		fillCtx, stop := context.WithCancel(ctx)
+		f := newFiller(t)
+		var fills errgroup.Group
+		fills.Go(func() error { return t.RunRecovered(fillCtx, f.run) })
 		defer func() {
 			stop()
-			err = errors.Combine(err, sCtx.Wait())
+			err = errors.Combine(err, fills.Wait())
 		}()
-		sCtx.Go(newFiller(t).run, signal.RecoverWithErrOnPanic())
 	}
 	return t.consume(ctx)
 }
@@ -393,6 +393,9 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 		kgo.AutoCommitMarks(),
 		kgo.FetchMaxWait(t.factoryCfg.FetchMaxWait.Duration()),
 		kgo.MetadataMinAge(t.factoryCfg.MetadataMinAge.Duration()),
+		// A poll reports a lost cluster, and Close returns without one, only once the
+		// client stops its retries, which takes up to 45 s by default.
+		kgo.RetryTimeout(t.factoryCfg.PingTimeout.Duration()),
 		kgo.OnPartitionsAssigned(
 			func(context.Context, *kgo.Client, map[string][]int32) {
 				t.reassigned.Store(true)
@@ -511,6 +514,7 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 	if t.cfg.DataSavingDisabled {
 		cfg.Mode = framer.WriterModeStreamOnly
 	}
+	cfg.Units, cfg.UnitKeys = task.UnitsOf(t.task, cfg.Keys)
 	w, err := t.factoryCfg.Framer.OpenWriter(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -708,7 +712,7 @@ func (rs *readRecords) convert(rec *kgo.Record, skip func(row, string)) bool {
 	}
 	samples, ok, err := rd.source.Decode(rec.Value)
 	if err != nil {
-		skip(r, "Record value: "+err.Error())
+		skip(r, "Record value: "+task.ErrorText(err))
 	} else if !ok {
 		skip(r, "Record value matches no message")
 	}

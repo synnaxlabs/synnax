@@ -23,7 +23,7 @@ import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { bandStrip } from "@/vis/bandStrip/aether";
+import { bands } from "@/vis/bands/aether";
 
 const ascending: compare.Comparator<color.Band> = (a, b) => a.threshold - b.threshold;
 
@@ -49,8 +49,6 @@ interface BandItemProps {
   path: deep.Path<color.Band[]>;
   bar: BarProps;
   duplicate: boolean;
-  /** Whether a person can mark the band as normal. */
-  markable: boolean;
   onRemove: (key: string) => void;
 }
 
@@ -60,7 +58,6 @@ const BandItem = ({
   path,
   bar,
   duplicate,
-  markable,
   onRemove,
 }: BandItemProps): ReactElement => {
   const bandPath = path[itemKey];
@@ -88,21 +85,19 @@ const BandItem = ({
         }}
       />
       <Flex.Box x gap="small" className={CSS.BE("redline-form", "actions")}>
-        {markable && (
-          <Form.Field path={bandPath.normal} showLabel={false} showHelpText={false}>
-            {({ value, onChange }) => (
-              <Button.Toggle
-                value={value}
-                onChange={onChange}
-                size="small"
-                tooltip="Values in this band are normal"
-                aria-label="Normal"
-              >
-                <Icon.Check />
-              </Button.Toggle>
-            )}
-          </Form.Field>
-        )}
+        <Form.Field path={bandPath.normal} showLabel={false} showHelpText={false}>
+          {({ value, onChange }) => (
+            <Button.Toggle
+              value={value}
+              onChange={onChange}
+              size="small"
+              tooltip="Values in this band are normal"
+              aria-label="Normal"
+            >
+              <Icon.Check />
+            </Button.Toggle>
+          )}
+        </Form.Field>
         <Form.Field path={bandPath.flashing} showLabel={false} showHelpText={false}>
           {({ value, onChange }) => (
             <Button.Toggle
@@ -110,6 +105,7 @@ const BandItem = ({
               onChange={onChange}
               size="small"
               tooltip="Flash while the value is in this band"
+              aria-label="Flash"
             >
               <Icon.Bolt />
             </Button.Toggle>
@@ -150,24 +146,19 @@ const TransitionField = ({ path }: TransitionFieldProps): ReactElement => (
 export interface RedlineFormProps {
   /** The path of the redline. */
   path: deep.Path<color.Scale>;
-  /** Whether a person can mark a band as normal. */
-  markable?: boolean;
 }
 
 /**
  * Edits a redline as a list of threshold bands, lowest first. Rows sort by threshold
  * as thresholds change.
  */
-export const RedlineForm = ({
-  path,
-  markable = false,
-}: RedlineFormProps): ReactElement => {
+export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
   const redline = Form.useFieldValue(path);
   const { push, remove } = Form.useFieldListUtils(path.bands);
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
-  const { bands, smooth } = redline;
-  const sorted = bands.toSorted(ascending);
+  const { smooth } = redline;
+  const sorted = redline.bands.toSorted(ascending);
   const keys = sorted.map(({ key }) => key);
   const items = new Map(
     sorted.map(({ key, threshold, color: c, flashing }, i) => {
@@ -178,7 +169,7 @@ export const RedlineForm = ({
           ? `linear-gradient(to bottom, ${css}, ${color.cssString(next.color)})`
           : css;
       const off = color.cssString(
-        color.setOpacity(c, color.opacity(c) * bandStrip.FLASH_OPACITY),
+        color.setOpacity(c, color.opacity(c) * bands.FLASH_OPACITY),
       );
       const bar: BarProps = { on, off: flashing ? off : undefined };
       const duplicate = sorted.some((b, j) => j !== i && b.threshold === threshold);
@@ -198,7 +189,7 @@ export const RedlineForm = ({
       {
         key: id.create(),
         threshold,
-        color: color.construct(palette[bands.length % palette.length]),
+        color: color.construct(palette[sorted.length % palette.length]),
         flashing: false,
         normal: false,
       },
@@ -222,7 +213,6 @@ export const RedlineForm = ({
                       itemKey={itemKey}
                       index={index}
                       path={path.bands}
-                      markable={markable}
                       onRemove={remove}
                       {...item}
                     />

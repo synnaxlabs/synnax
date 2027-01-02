@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -85,12 +85,15 @@ func (s *Service) readUnits(
 		}
 		return s.cfg.Project.NewRetrieve().Entries(&projects).Exec(ctx, snap)
 	})
+	if err != nil {
+		return nil, nil, err
+	}
 	slices.SortFunc(projects, func(a, b project.Project) int {
 		return cmp.Or(
 			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key.String(), b.Key.String()),
 		)
 	})
-	return r, projects, err
+	return r, projects, nil
 }
 
 // changesOf returns the changed files that allowed lets a person see of the project p,
@@ -188,14 +191,16 @@ func (s *Service) compareUnit(
 	if err != nil {
 		return comparison{}, err
 	}
-	now, err := s.cfg.Applier.Compare(ctx, files, c.folder, in.head.in(c.folder))
+	now, err := s.cfg.Applier.Compare(
+		ctx, snap, files, c.folder, in.head.in(c.folder),
+	)
 	if err != nil {
 		return comparison{}, err
 	}
 	before := now
 	if !maps.Equal(in.stored, in.head) {
 		if before, err = s.cfg.Applier.Compare(
-			ctx, files, c.folder, in.stored.in(c.folder),
+			ctx, snap, files, c.folder, in.stored.in(c.folder),
 		); err != nil {
 			return comparison{}, err
 		}
@@ -259,7 +264,7 @@ func rootOf(files []session.TreeFile) string {
 
 func kindOf(f session.Compared) ChangeKind {
 	switch {
-	case f.File == nil:
+	case f.File == nil && len(f.Write) == 0:
 		return ChangeKindRemoved
 	case f.Exists:
 		return ChangeKindChanged

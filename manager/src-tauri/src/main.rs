@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,9 +15,14 @@ mod copy;
 mod export;
 #[cfg(windows)]
 mod frame;
+#[cfg(target_os = "macos")]
+mod menu;
+mod network;
+#[cfg(windows)]
 mod panel;
 mod release;
 mod service;
+mod settings;
 mod setup;
 mod snapshot;
 mod tray;
@@ -30,11 +35,18 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(target_os = "macos")]
+use menu::Menu;
+#[cfg(windows)]
 use panel::Panel;
 use snapshot::{Change, Snapshot};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-use watch::Watcher;
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogBuilder, MessageDialogButtons, MessageDialogKind,
+};
+use watch::{Notices, Watcher};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 /// Starts the tool with its icon only, as the login entry does.
 const BACKGROUND: &str = "--background";
@@ -44,6 +56,8 @@ const QUESTION: &str = "question";
 
 /// The question before an update to a file.
 const UPDATE_FILE: &str = "update_file";
+/// The question before the data moves to the folder that a person chose.
+const MOVE: &str = "move";
 
 /// The question that waits for a window that opens.
 #[derive(Default)]
@@ -88,12 +102,26 @@ fn open(background: bool) {
             check,
             check_release,
             choose_file,
+            choose_folder,
             dismiss_update,
+            dismiss_move,
             question,
             save_certificate,
             open_console,
+            networks,
+            show_data,
+            show_old_data,
+            show_settings,
             open_window,
+            ask,
+            tell,
+            #[cfg(target_os = "macos")]
+            copy_text,
+            #[cfg(target_os = "macos")]
+            show_menu,
+            #[cfg(windows)]
             close_panel,
+            #[cfg(windows)]
             resize_panel,
             show_icon,
             hide_icon
@@ -105,12 +133,19 @@ fn open(background: bool) {
             app.manage(Question::default());
             #[cfg(windows)]
             app.manage(webview::Notice::default());
-            // Only a Windows computer can lack the part that draws the pages.
+            // A Windows computer can lack the part that draws the pages.
+            #[cfg(windows)]
             if tauri::webview_version().is_ok() {
                 app.manage(Panel::new(app)?);
             }
             tray::open(app)?;
-            Watcher::start(app, hidden_path(app)?.exists(), read_dismissed(app)?);
+            #[cfg(target_os = "macos")]
+            app.manage(Menu::new(app)?);
+            let dismissed = Notices {
+                update: read_dismissed(app, UPDATE_DISMISSED)?,
+                data_move: read_dismissed(app, MOVE_DISMISSED)?,
+            };
+            Watcher::start(app, hidden_path(app)?.exists(), dismissed);
             if !background {
                 window::open(app)?;
             }
@@ -165,15 +200,24 @@ fn hidden_path(app: &AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().app_local_data_dir()?.join("icon-hidden"))
 }
 
-/// Returns the path of the file that names the failed update that the user dismissed.
-fn dismissed_path(app: &AppHandle) -> tauri::Result<PathBuf> {
-    Ok(app.path().app_local_data_dir()?.join("update-dismissed"))
+/// The file that names the failed update that the user dismissed.
+const UPDATE_DISMISSED: &str = "update-dismissed";
+/// The file that names the result of a move of the data that the user dismissed.
+const MOVE_DISMISSED: &str = "move-dismissed";
+
+fn read_dismissed(app: &AppHandle, name: &str) -> tauri::Result<Option<i64>> {
+    // Without the file, or with a broken one, the tool shows the notice again.
+    let path = app.path().app_local_data_dir()?.join(name);
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    Ok(text.parse().ok())
 }
 
-fn read_dismissed(app: &AppHandle) -> tauri::Result<Option<i64>> {
-    // Without the file, or with a broken one, the tool shows the failure again.
-    let text = std::fs::read_to_string(dismissed_path(app)?).unwrap_or_default();
-    Ok(text.parse().ok())
+fn keep_dismissed(app: &AppHandle, name: &str, notice: Option<i64>) -> Result<(), String> {
+    let Some(notice) = notice else {
+        return Ok(());
+    };
+    let folder = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    write_file(&folder.join(name), &notice.to_string()).map_err(|e| e.to_string())
 }
 
 /// Writes a file of this tool, and its folder when there is none.
@@ -238,13 +282,38 @@ fn choose_file(
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn dismiss_update(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
-    let Some(failure) = watcher.dismiss_update() else {
+/// Lets the person choose a new folder for the data, then asks in the window whether to
+/// move it there.
+#[tauri::command(async)]
+fn choose_folder(
+    app: AppHandle,
+    watcher: State<'_, Watcher>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    let folder = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose where to keep the data")
+        .set_can_create_directories(true)
+        .blocking_pick_folder();
+    let Some(folder) = folder else {
         return Ok(());
     };
-    let path = dismissed_path(&app).map_err(|e| e.to_string())?;
-    write_file(&path, &failure.to_string()).map_err(|e| e.to_string())
+    watcher.set_folder(&app, folder.into_path().map_err(|e| e.to_string())?)?;
+    window
+        .emit_to(window::LABEL, QUESTION, MOVE)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn dismiss_update(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
+    keep_dismissed(&app, UPDATE_DISMISSED, watcher.dismiss_update())
+}
+
+#[tauri::command]
+fn dismiss_move(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
+    keep_dismissed(&app, MOVE_DISMISSED, watcher.dismiss_move())
 }
 
 #[tauri::command]
@@ -295,6 +364,27 @@ fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
     watcher.open_console()
 }
 
+/// Returns the networks that this computer is on.
+#[tauri::command(async)]
+fn networks() -> Result<Vec<network::Entry>, String> {
+    network::read().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn show_data(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_data()
+}
+
+#[tauri::command(async)]
+fn show_old_data(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_old_data()
+}
+
+#[tauri::command(async)]
+fn show_settings(watcher: State<'_, Watcher>) -> Result<(), String> {
+    watcher.show_settings()
+}
+
 // Windows blocks forever when a command that is not async makes a window.
 #[tauri::command(async)]
 fn open_window(
@@ -312,11 +402,72 @@ fn open_window(
     window::open(&app)
 }
 
+/// Returns a small dialog of the system. Windows shows its title only small, in the
+/// title bar, so the message goes above the detail there.
+fn dialog(app: &AppHandle, message: String, detail: String) -> MessageDialogBuilder<tauri::Wry> {
+    #[cfg(target_os = "macos")]
+    let (title, text) = (message, detail);
+    #[cfg(windows)]
+    let (title, text) = ("Synnax Core Manager", format!("{message}\n\n{detail}"));
+    app.dialog().message(text).title(title)
+}
+
+/// Asks the person a question, and returns whether the answer is `confirm`.
+#[tauri::command(async)]
+fn ask(app: AppHandle, message: String, detail: String, confirm: String) -> bool {
+    dialog(&app, message, detail)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            confirm,
+            "Cancel".into(),
+        ))
+        .blocking_show()
+}
+
+/// Returns whether the person works in the page now.
+#[cfg(target_os = "macos")]
+fn is_in_front(page: &WebviewWindow) -> bool {
+    page.is_focused().unwrap_or_default()
+}
+
+/// Returns whether the person works in the page now. On Windows the web view takes the
+/// focus from its window, so this looks at the window in front instead.
+#[cfg(windows)]
+fn is_in_front(page: &WebviewWindow) -> bool {
+    // SAFETY: The call takes nothing, and its answer is only compared.
+    let front = unsafe { GetForegroundWindow() };
+    page.hwnd().is_ok_and(|window| window.0 == front.0)
+}
+
+/// Tells the person what went wrong, unless a page of the tool is in front.
+#[tauri::command(async)]
+fn tell(app: AppHandle, message: String, detail: String) {
+    if !app.webview_windows().values().any(is_in_front) {
+        dialog(&app, message, detail)
+            .kind(MessageDialogKind::Error)
+            .blocking_show();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn copy_text(text: &str) {
+    menu::copy(text);
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn show_menu(menu: State<'_, Menu>, entries: Vec<menu::Entry>) {
+    menu.show(entries);
+}
+
+#[cfg(windows)]
 #[tauri::command]
 fn close_panel(panel: State<'_, Panel>) {
     panel.close();
 }
 
+#[cfg(windows)]
 #[tauri::command]
 fn resize_panel(panel: State<'_, Panel>, height: f64) {
     panel.resize(height);
@@ -333,14 +484,9 @@ fn show_icon(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn hide_icon(
-    app: AppHandle,
-    watcher: State<'_, Watcher>,
-    panel: State<'_, Panel>,
-) -> Result<(), String> {
+fn hide_icon(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
     let path = hidden_path(&app).map_err(|e| e.to_string())?;
     write_file(&path, "").map_err(|e| e.to_string())?;
-    panel.close();
     watcher.set_icon_hidden(true);
     Ok(())
 }

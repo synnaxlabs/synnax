@@ -60,8 +60,8 @@ class _ReadTask[C: BaseModel, Ch: _Keyed](
         *,
         device: object = None,
         name: str = "",
-        sample_rate: CrudeRate = 10,
-        stream_rate: CrudeRate = 5,
+        sample_rate: CrudeRate | None = None,
+        stream_rate: CrudeRate | None = None,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
         channels: Sequence[Ch] | None = None,
@@ -70,8 +70,7 @@ class _ReadTask[C: BaseModel, Ch: _Keyed](
             return
         _refuse_task_device(device)
         self.config = self._config_t(
-            sample_rate=Rate(sample_rate),
-            stream_rate=Rate(stream_rate),
+            **task.given_rates(sample_rate, stream_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
             channels=list(channels) if channels is not None else [],
@@ -124,7 +123,7 @@ class _WriteTask[C: BaseModel, Ch: _Keyed](
         ...
 
 
-class AnalogReadTask(_ReadTask[AnalogReadConfig, AIChannel]):
+class AnalogReadTask(task.TareMixin, _ReadTask[AnalogReadConfig, AIChannel]):
     """A task for reading analog data from NI devices and writing them to a Synnax
     cluster. For detailed information on configuring and operating an analog read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/analog-read-task
@@ -132,8 +131,11 @@ class AnalogReadTask(_ReadTask[AnalogReadConfig, AIChannel]):
     :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -174,7 +176,7 @@ class AnalogWriteTask(_WriteTask[AnalogWriteConfig, AOChannel]):
         return self.config.channels
 
 
-class CounterReadTask(_ReadTask[CounterReadConfig, CIChannel]):
+class CounterReadTask(task.TareMixin, _ReadTask[CounterReadConfig, CIChannel]):
     """A task for reading counter data from NI devices and writing them to a Synnax
     cluster. For detailed information on configuring and operating a counter read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/counter-read-task
@@ -182,8 +184,11 @@ class CounterReadTask(_ReadTask[CounterReadConfig, CIChannel]):
     :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -207,8 +212,11 @@ class DigitalReadTask(_ReadTask[DigitalReadConfig, DIChannel]):
     :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.

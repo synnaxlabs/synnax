@@ -14,6 +14,7 @@ syntax = "proto3";
 package service.icd.pb;
 
 import "core/pkg/service/resource/pb/resource.proto";
+import "x/go/filter/pb/filter.proto";
 import "x/go/http/pb/http.proto";
 import "x/go/payload/pb/payload.proto";
 
@@ -148,8 +149,8 @@ message HTTPRequest {
   // parameters are the headers, query parameters, and path parameters of the request.
   repeated HTTPParameter parameters = 3;
   // idempotent is true when the server takes a request sent twice as one, so a task may
-  // send it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE
-  // request is idempotent whatever this value is.
+  // send it again after the server may have acted on it. A request of any method but
+  // POST and PATCH is idempotent whatever this value is.
   bool idempotent = 4;
 }
 
@@ -192,16 +193,18 @@ message ICD {
   reserved 6;
   // key is the unique identifier for the ICD.
   string key = 1;
+  // handle names the ICD in files, links, and scripts. It is unique in its project.
+  string handle = 2;
   // name is a human-readable name for the ICD.
-  string name = 2;
-  // messages are the messages the ICD holds.
-  repeated Message messages = 3;
+  string name = 3;
   // framing is how a byte stream splits into the ICD's messages, or absent when each
   // message arrives whole.
   optional Framing framing = 4;
   // uses are the tasks that use the ICD and that the caller can read, filled only when
   // a retrieve request asks for them.
   ResourceIdList uses = 5;
+  // messages are the messages the ICD holds.
+  repeated Message messages = 7;
 }
 message WhereList {
   repeated Where values = 1;
@@ -221,7 +224,7 @@ message UuidSet {
 
 // Where is a filter that selects ICDs.
 message Where {
-  reserved 5;
+  reserved 6;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -230,6 +233,8 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
 }
 
 // BinaryBaseField carries the parts every binary field shares.

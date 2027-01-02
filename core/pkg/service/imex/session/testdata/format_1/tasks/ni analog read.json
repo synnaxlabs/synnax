@@ -9,6 +9,7 @@
   "channels": [
     {
       "type": "ai_voltage",
+      "scale": "plant_1 (1)",
       "key": "ch-ai-voltage",
       "name": "fixture_ai_voltage",
       "disabled": false,
@@ -22,6 +23,7 @@
     },
     {
       "type": "ai_accel",
+      "scale": "plant_2",
       "key": "ch-ai-accel",
       "name": "fixture_ai_accel",
       "disabled": false,
@@ -57,6 +59,7 @@
     },
     {
       "type": "ai_current",
+      "scale": "plant_4",
       "key": "ch-ai-current",
       "name": "fixture_ai_current",
       "disabled": false,
@@ -72,6 +75,7 @@
     },
     {
       "type": "ai_bridge",
+      "scale": "plant_5",
       "key": "ch-ai-force-bridge-table",
       "name": "fixture_ai_force_bridge_table",
       "disabled": false,
@@ -89,6 +93,7 @@
     },
     {
       "type": "ai_bridge",
+      "scale": "plant_6",
       "key": "ch-ai-force-bridge-2pt",
       "name": "fixture_ai_force_bridge_two_point_lin",
       "disabled": false,
@@ -193,6 +198,7 @@
     },
     {
       "type": "ai_bridge",
+      "scale": "plant_12",
       "key": "ch-ai-pressure-bridge-table",
       "name": "fixture_ai_pressure_bridge_table",
       "disabled": false,
@@ -210,6 +216,7 @@
     },
     {
       "type": "ai_bridge",
+      "scale": "plant_13",
       "key": "ch-ai-pressure-bridge-2pt",
       "name": "fixture_ai_pressure_bridge_two_point_lin",
       "disabled": false,
@@ -250,6 +257,7 @@
     },
     {
       "type": "ai_bridge",
+      "scale": "plant_16",
       "key": "ch-ai-torque-bridge-table",
       "name": "fixture_ai_torque_bridge_table",
       "disabled": true,
@@ -267,6 +275,7 @@
     },
     {
       "type": "ai_bridge",
+      "scale": "plant_17",
       "key": "ch-ai-torque-bridge-2pt",
       "name": "fixture_ai_torque_bridge_two_point_lin",
       "disabled": false,

@@ -21,6 +21,7 @@ export const LIST_COMMAND = "palette_show_commands";
 const SearchCommand = Command.create({
   key: SEARCH_COMMAND,
   name: "Search",
+  aliases: ["find", "go to"],
   icon: <Icon.Search />,
   keys: ["Mod+P"],
 });
@@ -28,6 +29,7 @@ const SearchCommand = Command.create({
 const ListCommand = Command.create({
   key: LIST_COMMAND,
   name: "Show commands",
+  aliases: ["palette", "actions"],
   icon: <Icon.Terminal />,
   keys: ["Mod+Shift+P"],
 });
@@ -38,6 +40,7 @@ export const SHEET_COMMAND = "shortcut_sheet_show";
 const SheetCommand = Command.create({
   key: SHEET_COMMAND,
   name: "Show keyboard shortcuts",
+  aliases: ["hotkeys", "keybindings", "help"],
   icon: <Icon.Keyboard.Command />,
   keys: ["Mod+/"],
 });
@@ -48,24 +51,54 @@ const createEditCommand = (
   key: keyof typeof Shortcut.DEFAULT_BINDINGS,
   name: string,
   icon: Icon.ReactElement,
+  requires: string,
 ) =>
   Command.create({
     key,
     name,
     icon,
+    job: "Edit",
+    requires,
     keys: Shortcut.DEFAULT_BINDINGS[key],
     useVisible: Command.useHidden,
   });
 
+const EDIT = "Edit a visualization and click it";
+
 /** The editing commands of Lyra's parts, listed so a person can change their keys. */
 export const EDIT_COMMANDS = [
-  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />),
-  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />),
-  createEditCommand(Shortcut.CUT_COMMAND, "Cut", <Icon.Cut />),
-  createEditCommand(Shortcut.COPY_COMMAND, "Copy", <Icon.Copy />),
-  createEditCommand(Shortcut.PASTE_COMMAND, "Paste", <Icon.Paste />),
-  createEditCommand(Shortcut.SUBMIT_COMMAND, "Submit", <Icon.Check />),
-  createEditCommand(Shortcut.CANCEL_COMMAND, "Cancel", <Icon.Close />),
+  createEditCommand(Shortcut.UNDO_COMMAND, "Undo", <Icon.Undo />, EDIT),
+  createEditCommand(Shortcut.REDO_COMMAND, "Redo", <Icon.Redo />, EDIT),
+  createEditCommand(
+    Shortcut.CUT_COMMAND,
+    "Cut",
+    <Icon.Cut />,
+    "Select symbols or text in a field",
+  ),
+  createEditCommand(
+    Shortcut.COPY_COMMAND,
+    "Copy",
+    <Icon.Copy />,
+    "Select text or symbols",
+  ),
+  createEditCommand(
+    Shortcut.PASTE_COMMAND,
+    "Paste",
+    <Icon.Paste />,
+    "Click a text field, or edit a schematic and click its canvas",
+  ),
+  createEditCommand(
+    Shortcut.SUBMIT_COMMAND,
+    "Submit",
+    <Icon.Check />,
+    "Open a dialog with a form, or edit a calculation",
+  ),
+  createEditCommand(
+    Shortcut.CANCEL_COMMAND,
+    "Cancel",
+    <Icon.Close />,
+    "Open a dialog or a menu",
+  ),
 ];
 
 export const COMMANDS = [SearchCommand, ListCommand, SheetCommand];

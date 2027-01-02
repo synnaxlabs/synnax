@@ -656,13 +656,17 @@ TEST_F(RackConfigTest, PasswordOnly) {
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
 
-/// @brief it should default a missing password when only a username is set.
-TEST_F(RackConfigTest, UsernameOnly) {
+/// @brief it should fail to load without an API key or a password, and name each way to
+/// set the password.
+TEST_F(RackConfigTest, LoadWithoutCredentials) {
     x::env::set("SYNNAX_DRIVER_USERNAME", "envuser");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_USERNAME"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
-    ASSERT_EQ(cfg.connection.username, "envuser");
-    ASSERT_EQ(cfg.connection.password, "seldon");
+    const auto [cfg, err] = Config::load(state_args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    for (const auto *way:
+         {"--password", "SYNNAX_DRIVER_PASSWORD", "connection.password", "login"})
+        EXPECT_NE(err.data().find(way), std::string::npos) << way;
+    EXPECT_EQ(cfg.connection.username, "envuser");
 }
 
 /// @brief it should prefer a saved API key over a username and password.
@@ -1543,6 +1547,41 @@ TEST_F(RackConfigTest, UpgradeSavedSecure) {
     cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.insecure, std::nullopt);
     ASSERT_TRUE(ASSERT_NIL_P(cfg.connection.tls()).enabled);
+}
+
+/// @brief it should use the default max_retries in place of the 5 that each Driver
+/// before 0.63 saved, with or without the secure flag.
+TEST_F(RackConfigTest, UpgradeSavedMaxRetries) {
+    save_raw_conn_params(R"({"secure":true,"max_retries":5})");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 3);
+    save_raw_conn_params(R"({"ca_cert":"/etc/synnax/ca.pem","max_retries":5})");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 3);
+    ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
+}
+
+/// @brief it should keep a saved max_retries that a person chose: any value but 5, and
+/// a 5 beside insecure, which only a Driver from 0.63 on saves.
+TEST_F(RackConfigTest, KeepSavedMaxRetries) {
+    save_raw_conn_params(R"({"secure":true,"max_retries":7})");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 7);
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = false, .max_retries = 5}));
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 5);
+}
+
+/// @brief it should use a max_retries of 5 from the config file over a saved 5.
+TEST_F(RackConfigTest, ConfigFileMaxRetriesOverridesSaved) {
+    save_raw_conn_params(R"({"secure":true,"max_retries":5})");
+    const auto config_path = write_config(
+        "max-retries-config.json",
+        R"({"connection": {"max_retries": 5}})"
+    );
+    auto config_args = file_args(config_path);
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.max_retries, 5);
 }
 
 /// @brief it should let command line arguments turn TLS off over a config file.

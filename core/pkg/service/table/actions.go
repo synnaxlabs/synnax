@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
@@ -54,6 +55,61 @@ func colIndex(cols []Column, key string) int {
 	return slices.IndexFunc(cols, func(c Column) bool { return c.Key == key })
 }
 
+// rowKeys returns the key of each row, in order.
+func rowKeys(rows []Row) []string {
+	return lo.Map(rows, func(r Row, _ int) string { return r.Key })
+}
+
+// colKeys returns the key of each column, in order.
+func colKeys(cols []Column) []string {
+	return lo.Map(cols, func(c Column, _ int) string { return c.Key })
+}
+
+// frozenAfterMove returns the key of the last frozen row or column once the one at
+// index from has moved to index to, or nil when none is left. The frozen ones are the
+// first of keys, up to the one that frozen names. One that moves in among them joins
+// them, and one that moves out leaves them. A frozen that keys does not hold stays.
+func frozenAfterMove(frozen *string, keys []string, from, to int) *string {
+	if frozen == nil {
+		return nil
+	}
+	count := slices.Index(keys, *frozen) + 1
+	if count == 0 {
+		return frozen
+	}
+	wasFrozen, isFrozen := from < count, to < count
+	if wasFrozen && !isFrozen {
+		count--
+	} else if isFrozen && !wasFrozen {
+		count++
+	}
+	if count == 0 {
+		return nil
+	}
+	keys = move(keys, from, min(to, len(keys)-1))
+	return &keys[count-1]
+}
+
+// removeRowAt removes the row at index idx.
+func removeRowAt(state *Table, idx int) {
+	// A removed row leaves the frozen rows as one that moves past the last row does.
+	state.FrozenRow = frozenAfterMove(
+		state.FrozenRow, rowKeys(state.Rows), idx, len(state.Rows),
+	)
+	state.Rows = slices.Delete(state.Rows, idx, idx+1)
+}
+
+// removeColAt removes the column at index idx, with its cell in each row.
+func removeColAt(state *Table, idx int) {
+	state.FrozenColumn = frozenAfterMove(
+		state.FrozenColumn, colKeys(state.Columns), idx, len(state.Columns),
+	)
+	state.Columns = slices.Delete(state.Columns, idx, idx+1)
+	for i := range state.Rows {
+		state.Rows[i].Cells = slices.Delete(state.Rows[i].Cells, idx, idx+1)
+	}
+}
+
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
 // table.
 func (CreatePayload) Handle(Table) (Table, error) {
@@ -86,7 +142,7 @@ func (p RemoveRowPayload) Handle(state Table) (Table, error) {
 	if idx == -1 {
 		return state, nil
 	}
-	state.Rows = slices.Delete(state.Rows, idx, idx+1)
+	removeRowAt(&state, idx)
 	return state, nil
 }
 
@@ -115,16 +171,8 @@ func (p RemoveColPayload) Handle(state Table) (Table, error) {
 	if idx == -1 {
 		return state, nil
 	}
-	state.Columns = slices.Delete(state.Columns, idx, idx+1)
-	deleteCells(state.Rows, idx)
+	removeColAt(&state, idx)
 	return state, nil
-}
-
-// deleteCells removes the cell at index idx from each row.
-func deleteCells(rows []Row, idx int) {
-	for i := range rows {
-		rows[i].Cells = slices.Delete(rows[i].Cells, idx, idx+1)
-	}
 }
 
 // Handle resizes the row with the given key. Sizes below the minimum cell dimension are
@@ -163,7 +211,9 @@ func (p MoveRowPayload) Handle(state Table) (Table, error) {
 	if from == -1 {
 		return state, nil
 	}
-	state.Rows = move(state.Rows, from, min(int(p.To), len(state.Rows)-1))
+	to := min(int(p.To), len(state.Rows)-1)
+	state.FrozenRow = frozenAfterMove(state.FrozenRow, rowKeys(state.Rows), from, to)
+	state.Rows = move(state.Rows, from, to)
 	return state, nil
 }
 
@@ -175,6 +225,9 @@ func (p MoveColPayload) Handle(state Table) (Table, error) {
 		return state, nil
 	}
 	to := min(int(p.To), len(state.Columns)-1)
+	state.FrozenColumn = frozenAfterMove(
+		state.FrozenColumn, colKeys(state.Columns), from, to,
+	)
 	state.Columns = move(state.Columns, from, to)
 	for i := range state.Rows {
 		state.Rows[i].Cells = move(state.Rows[i].Cells, from, to)
@@ -196,20 +249,66 @@ func cellPositions(rows []Row) map[string]cellPos {
 	return pos
 }
 
-// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its fill
-// and borders. No-op if no row holds a cell with that key.
+// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its format.
+// No-op if no row holds a cell with that key.
 func (p SetCellPayload) Handle(state Table) (Table, error) {
-	pos, ok := cellPositions(state.Rows)[p.Cell.Key]
-	if !ok {
-		return state, nil
-	}
-	state.Rows[pos.row].Cells[pos.col].Config = p.Cell.Config
+	p.setIn(state.Rows, cellPositions(state.Rows))
 	return state, nil
+}
+
+// setIn is Handle for a caller that holds the positions of the cells in rows.
+func (p SetCellPayload) setIn(rows []Row, posOf map[string]cellPos) {
+	if pos, ok := posOf[p.Cell.Key]; ok {
+		rows[pos.row].Cells[pos.col].Config = p.Cell.Config
+	}
+}
+
+// reduceBatch returns what Reduce returns. It reads the positions of the cells once for
+// all the set_cell actions between two actions that can move a cell, so a large batch
+// of them takes linear time.
+func reduceBatch(state Table, acts ...Action) (Table, error) {
+	var (
+		posOf map[string]cellPos
+		err   error
+	)
+	for i, a := range acts {
+		if a.Type == ActionTypeSetCell && a.SetCell != nil {
+			if posOf == nil {
+				posOf = cellPositions(state.Rows)
+			}
+			a.SetCell.setIn(state.Rows, posOf)
+			continue
+		}
+		if !keepsCellPositions(a.Type) {
+			posOf = nil
+		}
+		if state, err = Reduce(state, acts[i:i+1]...); err != nil {
+			return Table{}, err
+		}
+	}
+	return state, nil
+}
+
+// keepsCellPositions returns true if no action of the type adds, removes, or moves a
+// cell. A path action reaches only the fields of a cell.
+func keepsCellPositions(t string) bool {
+	switch t {
+	case ActionTypeSetCell,
+		ActionTypeResizeRow,
+		ActionTypeResizeCol,
+		ActionTypeSet,
+		ActionTypeRemove,
+		ActionTypeInsert,
+		ActionTypeMove:
+		return true
+	default:
+		return false
+	}
 }
 
 // Handle erases the selected cells. Fully-selected rows and columns are removed
 // entirely; surviving cells in the selection take the template's config, keeping their
-// keys, fills, and borders. Keys that no row holds are skipped.
+// keys and format. Keys that no row holds are skipped.
 func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	if len(p.Cells) == 0 {
 		return state, nil
@@ -241,11 +340,10 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	}
 	slices.Sort(fullColIdx)
 	for _, idx := range slices.Backward(fullRowIdx) {
-		state.Rows = slices.Delete(state.Rows, idx, idx+1)
+		removeRowAt(&state, idx)
 	}
 	for _, idx := range slices.Backward(fullColIdx) {
-		state.Columns = slices.Delete(state.Columns, idx, idx+1)
-		deleteCells(state.Rows, idx)
+		removeColAt(&state, idx)
 	}
 	posOf = cellPositions(state.Rows)
 	for k := range selected {
@@ -256,14 +354,14 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	return state, nil
 }
 
-// Handle applies the set to the table's name, group, project, or gridlines, or to the
-// config, fill, or borders of a cell.
+// Handle applies the set to the table's name, group, project, gridlines, or frozen row
+// or column, or to the config, fill, borders, alignment, or merge of a cell.
 func (p SetPayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Set(p))
 }
 
-// Handle applies the remove to the table's group, project, or gridlines, or to the
-// config, fill, or borders of a cell.
+// Handle applies the remove to the table's group, project, gridlines, or frozen row or
+// column, or to the config, fill, borders, alignment, or merge of a cell.
 func (p RemovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Remove(p))
 }

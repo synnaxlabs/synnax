@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"encoding/json/v2"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -110,7 +111,17 @@ var _ = Describe("ImEx", func() {
 		"name": "pt_1",
 		"data_type": "float32",
 		"virtual": true,
-		"description": "Helium supply pressure"
+		"description": "Helium supply pressure",
+		"unit": ""
+	}`
+	const inPsi = `{
+		"version": 3,
+		"type": "channel",
+		"name": "pt_1",
+		"data_type": "float32",
+		"virtual": true,
+		"description": "Helium supply pressure",
+		"unit": "psi"
 	}`
 
 	It("Should report the form of its files", func() {
@@ -124,7 +135,7 @@ var _ = Describe("ImEx", func() {
 			HaveField("Part", &imex.Part{
 				Field:  "calculation",
 				Type:   resource.TypeCalculation,
-				Shared: []string{"data_type"},
+				Shared: []string{"name", "data_type"},
 			}),
 		))
 	})
@@ -154,8 +165,28 @@ var _ = Describe("ImEx", func() {
 					"name": "` + ch.Name + `",
 					"data_type": "float64",
 					"virtual": false,
-					"description": ""
+					"description": "",
+					"unit": ""
 				}`))
+		})
+
+		It("Should write the unit of new samples and no unit from before", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{
+				Name:        "pt_1",
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Description: "Helium supply pressure",
+				Project:     &stand3.Key,
+				Unit:        2,
+				Units:       map[channel.UnitKey]string{0: "kPa", 1: "bar", 2: "psi"},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			Expect(json.Marshal(MustSucceed(svc.Export(ctx, db, ch.ResourceID())))).
+				To(MatchJSON(inPsi))
 		})
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
@@ -181,6 +212,13 @@ var _ = Describe("ImEx", func() {
 				"description": "Helium supply pressure",
 				"group": "`+pressure.Key.String()+`"
 			}`))))).To(MatchJSON(pt1))
+		})
+
+		It("Should write the symbol of a unit that Synnax knows", func(
+			ctx SpecContext,
+		) {
+			env := read(strings.Replace(inPsi, "psi", " PSI", 1))
+			Expect(json.Marshal(MustSucceed(svc.Lift(ctx, env)))).To(MatchJSON(inPsi))
 		})
 
 		It("Should refuse a version that no export wrote", func(ctx SpecContext) {
@@ -209,6 +247,24 @@ var _ = Describe("ImEx", func() {
 			Expect(got.DataType).To(Equal(telem.Float32T))
 			Expect(got.Virtual).To(BeTrue())
 			Expect(got.Description).To(Equal("Helium supply pressure"))
+		})
+
+		It("Should give a new channel the unit of the file", func(ctx SpecContext) {
+			env := read(strings.Replace(inPsi, "psi", " PSI", 1))
+			id := MustSucceed(importOne(ctx, env, in(stand3)))
+			got := retrieve(ctx, id)
+			Expect(got.Unit).To(Equal(channel.UnlabeledUnit))
+			Expect(got.Units).To(Equal(map[channel.UnitKey]string{0: "psi"}))
+			Expect(json.Marshal(MustSucceed(svc.Export(ctx, db, id)))).
+				To(MatchJSON(inPsi))
+		})
+
+		It("Should refuse a unit of two lines", func(ctx SpecContext) {
+			env := read(strings.Replace(inPsi, "psi", `p\nsi`, 1))
+			Expect(importOne(ctx, env, in(stand3))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				WithTransform(pathOf, Equal([]string{"unit"})),
+			))
 		})
 
 		It("Should place the channel in the project of its folder", func(
@@ -346,6 +402,30 @@ var _ = Describe("ImEx", func() {
 			update(ctx, pt1, in(stand3))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		})
+
+		It("Should set the first unit and keep the samples from before", func(
+			ctx SpecContext,
+		) {
+			got := update(ctx, inPsi, in(stand3))
+			Expect(got.UnitText()).To(Equal("psi"))
+			Expect(got.Units).To(HaveLen(1))
+			Expect(update(ctx, inPsi, in(stand3))).To(Equal(got))
+		})
+
+		DescribeTable(
+			"Should change the unit and keep the one of the old samples",
+			func(
+				ctx SpecContext, unit string,
+			) {
+				before := update(ctx, inPsi, in(stand3))
+				got := update(ctx, strings.Replace(inPsi, "psi", unit, 1), in(stand3))
+				Expect(got.UnitText()).To(Equal(unit))
+				Expect(got.Units).To(HaveLen(2))
+				Expect(got.Units).To(HaveKeyWithValue(before.Unit, "psi"))
+			},
+			Entry("to another one", "bar"),
+			Entry("to none", ""),
+		)
 
 		It("Should refuse to change whether the channel is virtual", func(
 			ctx SpecContext,

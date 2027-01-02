@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,9 @@
 package cesium_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path"
@@ -191,6 +193,75 @@ func withIndex(index, data cesium.ChannelKey, dt telem.DataType) []testutil.Chan
 	}
 }
 
+// store writes a sample each second from first to last to keys, as storeAt does.
+func store(
+	ctx context.Context,
+	db *cesium.DB,
+	index cesium.ChannelKey,
+	first, last int64,
+	keys ...cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	seconds := make([]int64, 0, last-first+1)
+	for sec := first; sec <= last; sec++ {
+		seconds = append(seconds, sec)
+	}
+	storeAt(ctx, db, index, seconds, keys...)
+}
+
+// storeAt writes a sample at each of seconds to keys, on the clock of index, in one
+// write. The value of a sample is its second.
+func storeAt(
+	ctx context.Context,
+	db *cesium.DB,
+	index cesium.ChannelKey,
+	seconds []int64,
+	keys ...cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	stamps := make([]telem.TimeStamp, len(seconds))
+	for i, sec := range seconds {
+		stamps[i] = telem.TimeStamp(sec) * telem.SecondTS
+	}
+	fr := telem.UnaryFrame(index, telem.NewSeries(stamps))
+	chs := make([]testutil.Channel, 1, 1+len(keys))
+	chs[0] = testutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT}
+	for _, key := range keys {
+		chs = append(chs, testutil.Channel{
+			Key: key, Index: index, DataType: telem.Int64T,
+		})
+		fr = fr.Append(key, telem.NewSeries(seconds))
+	}
+	Expect(write(ctx, db, stamps[0], fr, chs...)).To(Succeed())
+}
+
+// valuesIn returns the samples of key in fr.
+func valuesIn[T telem.Sample](fr cesium.Frame, key cesium.ChannelKey) []T {
+	series := fr.Get(key)
+	out := make([]T, 0, series.Len())
+	for _, s := range series.Series {
+		out = append(out, s.Unmarshal[T]()...)
+	}
+	return out
+}
+
+// int64s returns the int64 samples or the stamps of key in fr.
+func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	return valuesIn[int64](fr, key)
+}
+
+// wholeSeconds returns the stamps of the index key in fr in seconds, and fails when one
+// is not on a whole second.
+func wholeSeconds(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	GinkgoHelper()
+	stamps := int64s(fr, key)
+	for i, stamp := range stamps {
+		Expect(stamp%int64(telem.SecondTS)).To(BeZero(), "stamp %d", stamp)
+		stamps[i] = stamp / int64(telem.SecondTS)
+	}
+	return stamps
+}
+
 // skipping returns a filter that skips keys, or nil when keys is empty.
 func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 	if len(keys) == 0 {
@@ -227,12 +298,7 @@ func readValues[T telem.Sample](
 	key cesium.ChannelKey,
 ) []T {
 	GinkgoHelper()
-	series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
-	values := make([]T, 0, len(series))
-	for _, s := range series {
-		values = append(values, s.Unmarshal[T]()...)
-	}
-	return values
+	return valuesIn[T](MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)), key)
 }
 
 // segments returns the paths of the segment files of key in fs.
@@ -246,6 +312,22 @@ func segments(fs fs.FS, key cesium.ChannelKey) []string {
 		}
 	}
 	return names
+}
+
+// segmentNames returns the names of the segment files of key in fs. A missing
+// directory has none.
+func segmentNames(fs fs.FS, key cesium.ChannelKey) ([]string, error) {
+	infos, err := listDir(fs, channelKeyToPath(key))
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, info := range infos {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			names = append(names, info.Name())
+		}
+	}
+	return names, nil
 }
 
 // segmentSync matches a sync of a segment file.
@@ -263,6 +345,24 @@ func logSync(c *fstestutil.Call) bool {
 	return c.Op == fstestutil.OpSync && strings.HasSuffix(c.Path, ".log")
 }
 
+// logWriteOf returns a Match for a write to a log file that holds marker.
+func logWriteOf(marker []byte) fstestutil.Match {
+	return func(c *fstestutil.Call) bool {
+		return logWrite(c) && bytes.Contains(c.Data, marker)
+	}
+}
+
+// tombstoneWrite returns a Match for the log write of a Tombstone of tr.
+func tombstoneWrite(tr telem.TimeRange) fstestutil.Match {
+	start := binary.LittleEndian.AppendUint64(nil, uint64(tr.Start))
+	return logWriteOf(binary.LittleEndian.AppendUint64(start, uint64(tr.End)))
+}
+
+// segmentRead matches a read of a segment file.
+func segmentRead(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpReadAt && strings.HasSuffix(c.Path, ".seg")
+}
+
 // segmentRemove matches a remove of a segment file.
 func segmentRemove(c *fstestutil.Call) bool {
 	return c.Op == fstestutil.OpRemove && strings.HasSuffix(c.Path, ".seg")
@@ -272,6 +372,15 @@ func segmentRemove(c *fstestutil.Call) bool {
 func removeOf(name string) fstestutil.Match {
 	return func(c *fstestutil.Call) bool {
 		return c.Op == fstestutil.OpRemove && c.Path == name
+	}
+}
+
+// removesIn returns a Match for a remove of the directory of key or of a file below it.
+func removesIn(key cesium.ChannelKey) fstestutil.Match {
+	dir := channelKeyToPath(key)
+	return func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpRemove &&
+			(c.Path == dir || strings.HasPrefix(c.Path, dir+"/"))
 	}
 }
 
@@ -329,6 +438,31 @@ func failNext(disk *fstestutil.Interceptor, match fstestutil.Match, err error) {
 	})
 }
 
+// errSyncRefused is the error of a sync that refuseSync refuses.
+var errSyncRefused = errors.New("sync refused")
+
+// refuseSync makes disk refuse the first sync of the directory dir after each removal
+// of target.
+func refuseSync(disk *fstestutil.Interceptor, dir, target string) {
+	GinkgoHelper()
+	var removed atomic.Bool
+	disk.Add(removeOf(target), func(_ *fstestutil.Call, next func() error) error {
+		err := next()
+		if err == nil {
+			removed.Store(true)
+		}
+		return err
+	})
+	disk.Add(func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpSyncDir && c.Path == dir && removed.Load()
+	}, func(_ *fstestutil.Call, next func() error) error {
+		if removed.Swap(false) {
+			return errSyncRefused
+		}
+		return next()
+	})
+}
+
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 
 // listDir returns the files in dir of fs. A missing dir has none: a DB removes the
@@ -369,3 +503,16 @@ func TestCesium(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// dirNames returns the names in dir, or nil when dir does not exist.
+func dirNames(fsys fs.FS, dir string) ([]string, error) {
+	infos, err := fsys.List(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	names := make([]string, 0, len(infos))
+	for _, info := range infos {
+		names = append(names, info.Name())
+	}
+	return names, err
+}

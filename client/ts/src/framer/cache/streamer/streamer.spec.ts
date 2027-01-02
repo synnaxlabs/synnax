@@ -18,7 +18,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -511,6 +511,7 @@ describe("Multiplexed", () => {
       expect(stream.update).toHaveBeenCalledWith([1, 2], {
         waitForAck: true,
         untimedKeys: [],
+        renewedUnits: [],
       });
       expect(waited).toHaveBeenCalled();
     });
@@ -529,6 +530,7 @@ describe("Multiplexed", () => {
       expect(stream.update).toHaveBeenCalledExactlyOnceWith([1], {
         waitForAck: true,
         untimedKeys: [],
+        renewedUnits: [],
       });
       const waited = vi.fn();
       void h.streamer.waitAcked([1]).then(waited);
@@ -579,6 +581,130 @@ describe("Multiplexed", () => {
       const error = new UnexpectedError("telemetry streamer is closed");
       await expect(closed).rejects.toThrow(error);
       await expect(h.streamer.waitAcked([1])).rejects.toThrow(error);
+    });
+  });
+
+  describe("renewUnit", () => {
+    /** Gives the frames that push receives, and holds each update until ack. */
+    class LiveStream extends FakeStream {
+      private readonly acks: (() => void)[] = [];
+      private readonly waiting: ((frame: framer.Frame) => void)[] = [];
+
+      override update = vi.fn<framer.Streamer["update"]>(
+        async () => await new Promise<void>((resolve) => this.acks.push(resolve)),
+      );
+
+      ack = async (): Promise<void> => {
+        this.acks.shift()?.();
+        await pass(0);
+      };
+
+      push = async (frame: framer.Frame): Promise<void> => {
+        this.waiting.shift()?.(frame);
+        await pass(0);
+      };
+
+      override async next(): Promise<IteratorResult<framer.Frame>> {
+        const { promise, resolve } = Promise.withResolvers<framer.Frame>();
+        this.waiting.push(resolve);
+        const end = super.next();
+        return await Promise.race([
+          promise.then((value) => ({ done: false as const, value })),
+          end,
+        ]);
+      }
+    }
+
+    const frame = (value: number): framer.Frame =>
+      new framer.Frame(
+        [1, 2],
+        [1, 2].map(() => new Series(new Float32Array([value]))),
+      );
+
+    /** The keys of each frame that the handler received since the last call. */
+    const received = (handler: Mock<cacheStreamer.FrameHandler>): channel.Key[][] => {
+      const keys = handler.mock.calls.map(([grouped]) => [...grouped.keys()]);
+      handler.mockClear();
+      return keys;
+    };
+
+    it("should drop the samples of the channel until the Core renews its unit", async () => {
+      const stream = new LiveStream();
+      await using h = createStreamer({ streams: [stream] });
+      const handler = vi.fn<cacheStreamer.FrameHandler>();
+      h.demand([1, 2], handler);
+      await pass(200);
+      await stream.push(frame(1));
+      expect(received(handler)).toEqual([[1, 2]]);
+      const flush = vi.spyOn(h.joins, "flush");
+      h.streamer.renewUnit(1);
+      expect(flush.mock.calls).toEqual([[1]]);
+      const waited = vi.fn();
+      void h.streamer.waitAcked([1]).then(waited);
+      await h.streamer.waitAcked([2]);
+      await stream.push(frame(2));
+      expect(received(handler)).toEqual([[2]]);
+      await pass(200);
+      expect(stream.update.mock.calls).toEqual([
+        [[1, 2], { waitForAck: true, untimedKeys: [], renewedUnits: [1] }],
+      ]);
+      await stream.push(frame(3));
+      expect(received(handler)).toEqual([[2]]);
+      expect(waited).not.toHaveBeenCalled();
+      await stream.ack();
+      expect(waited).toHaveBeenCalled();
+      await stream.push(frame(4));
+      expect(received(handler)).toEqual([[1, 2]]);
+      await pass(1000);
+      expect(stream.update).toHaveBeenCalledTimes(1);
+    });
+
+    it("should renew a unit again when it changes during the update", async () => {
+      const stream = new LiveStream();
+      await using h = createStreamer({ streams: [stream] });
+      const handler = vi.fn<cacheStreamer.FrameHandler>();
+      h.demand([1, 2], handler);
+      await pass(200);
+      h.streamer.renewUnit(1);
+      await pass(200);
+      h.streamer.renewUnit(1);
+      await stream.ack();
+      await stream.push(frame(1));
+      expect(received(handler)).toEqual([[2]]);
+      await pass(200);
+      expect(stream.update.mock.calls.map(([, opts]) => opts?.renewedUnits)).toEqual([
+        [1],
+        [1],
+      ]);
+      await stream.ack();
+      await stream.push(frame(2));
+      expect(received(handler)).toEqual([[1, 2]]);
+    });
+
+    it("should hold the wait for a renewed unit through a reconnect", async () => {
+      const stream = new LiveStream();
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1]);
+      await pass(200);
+      h.streamer.renewUnit(1);
+      h.hooks[0].onDrop(LOST);
+      h.hooks[0].onReopen();
+      const waited = vi.fn();
+      void h.streamer.waitAcked([1]).then(waited);
+      await pass(200);
+      expect(waited).not.toHaveBeenCalled();
+      await stream.ack();
+      expect(waited).toHaveBeenCalled();
+    });
+
+    it("should do nothing for a channel with no demand", async () => {
+      const stream = new LiveStream();
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1]);
+      await pass(200);
+      h.streamer.renewUnit(2);
+      await pass(200);
+      expect(stream.update).not.toHaveBeenCalled();
     });
   });
 

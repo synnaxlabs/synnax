@@ -25,4 +25,37 @@ TEST(TestSessions, DeleteOwnSessionLogsInAgain) {
     ASSERT_FALSE(next.is_nil());
     ASSERT_NE(next.to_string(), ended.to_string());
 }
+
+/// @brief it should not log in again with a password when another client ends its
+/// session, until the caller does.
+TEST(TestSessions, RevokedPasswordSessionStaysEnded) {
+    const auto admin = new_test_client();
+    auto client = new_test_client();
+    ASSERT_NIL(client.auth->authenticate());
+    ASSERT_NIL(admin.sessions.del({client.auth->current_session().key}));
+    ASSERT_OCCURRED_AS_P(client.api_keys.retrieve(), ERR_SESSION_REVOKED);
+    ASSERT_OCCURRED_AS_P(client.api_keys.retrieve(), ERR_SESSION_REVOKED);
+    ASSERT_NIL(client.auth->authenticate());
+    ASSERT_NIL_P(client.api_keys.retrieve());
+}
+
+/// @brief it should bring a rack with a valid API key back after its session ends.
+TEST(TestSessions, RevokedRackLogsInAgain) {
+    const auto admin = new_test_client();
+    const auto rack = ASSERT_NIL_P(admin.racks.create("revoked rack"));
+    const auto key = ASSERT_NIL_P(
+        admin.api_keys.create("rack key", synnax::rack::resource_id(rack.key))
+    );
+    auto conn = test_client_config();
+    conn.username.clear();
+    conn.password.clear();
+    conn.api_key = key.token;
+    const auto driver = Synnax(conn);
+    ASSERT_NIL(driver.auth->authenticate());
+    const auto ended = driver.auth->current_session().key;
+    ASSERT_NIL(admin.sessions.del({ended}));
+    ASSERT_NIL_P(driver.racks.retrieve(rack.key));
+    ASSERT_NE(driver.auth->current_session().key.to_string(), ended.to_string());
+    ASSERT_NIL(admin.api_keys.del({key.key.key}));
+}
 }

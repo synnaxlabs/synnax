@@ -368,7 +368,7 @@ reserve_error(const std::string &name, const unsigned int index, const int ret) 
     if (ret == -EBUSY)
         return x::errors::Error(
             errors::ACTIVATION_ERROR,
-            "another program uses " + name + ". Stop it, then start the task again"
+            "another program uses " + name + ". Stop it, then start the task again."
         );
     if (ret == -ENODEV)
         return x::errors::Error(
@@ -376,7 +376,7 @@ reserve_error(const std::string &name, const unsigned int index, const int ret) 
             std::format(
                 "no network port is attached to {}. Set MASTER{}_DEVICE in the IgH "
                 "configuration to the MAC address of the port, then restart IgH "
-                "with 'sudo systemctl restart ethercat'",
+                "with 'sudo systemctl restart ethercat'.",
                 name,
                 index
             )
@@ -476,7 +476,7 @@ x::errors::Error Master::initialize() {
             errors::MASTER_INIT_ERROR,
             "failed to open " + this->name() +
                 ". Check that libethercat comes from the EtherLab version of the "
-                "ec_master kernel module"
+                "ec_master kernel module."
         );
 
     const auto release = [this](const x::errors::Error &err) {
@@ -796,7 +796,7 @@ x::errors::Error Master::write(
             errors::SETTING_CONFLICT,
             "the IgH master cannot change " + param.to_string() + " of module " +
                 std::to_string(position) + " (" + slave.name +
-                ") while other tasks run the bus. Stop them, then start this task first"
+                ") while other tasks run the bus. Stop them, then start this task first."
         );
     };
     for (const auto &param: parameters) {

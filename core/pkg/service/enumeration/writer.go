@@ -30,6 +30,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Enumeration]
 	named      group.NamedTable[Key, *Enumeration]
+	handled    group.HandledTable[Key, *Enumeration]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -52,14 +53,17 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 		e.Key = uuid.New()
 	}
 	return w.write(ctx, e, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, e, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, e)
 	})
 }
 
-// replace gives e the key of the stored enumeration id and writes e in its place, by
-// the rules of CreateMany. It returns an error wrapping query.ErrNotFound when there is
-// none, and one wrapping validate.ErrValidation when a built-in would move into a
-// project.
+// replace gives e the key and the handle of the stored enumeration id and writes e in
+// its place, by the rules of CreateMany. It returns an error wrapping query.ErrNotFound
+// when there is none, and one wrapping validate.ErrValidation when a built-in would
+// move into a project.
 func (w Writer) replace(
 	ctx context.Context,
 	id resource.ID,
@@ -71,6 +75,7 @@ func (w Writer) replace(
 	return group.SiblingError(w.write(ctx, e, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Enumeration](e.Key)).
 		ChangeErr(func(_ gorp.Context, stored *Enumeration) (*Enumeration, error) {
+			e.Handle = stored.Handle
 			return e, checkBuiltinMove(*stored, e.Project)
 		}).
 		Exec))
@@ -145,6 +150,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, e *Enumeration) (*Enumeration, error) {
 			next, err := Reduce(*e, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(e, &next); err != nil {
 				return nil, err
 			}
 			if err := check(next); err != nil {

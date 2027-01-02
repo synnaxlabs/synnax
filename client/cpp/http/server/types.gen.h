@@ -18,16 +18,16 @@
 #include <variant>
 #include <vector>
 
-#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/http/auth/types.gen.h"
-#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/tls/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
@@ -46,9 +46,6 @@ class RetrieveResponse;
 namespace service::http_server::pb {
 class BaseResponse;
 class HealthCheck;
-class Read;
-class ReadRequest;
-class Request;
 class Response;
 class ResponseBooleanPayload;
 class ResponseNullPayload;
@@ -57,19 +54,14 @@ class ResponseStringPayload;
 class Server;
 class StatusDetails;
 class Where;
-class Write;
 }
 
 namespace synnax::http::server {
 
 struct BaseResponse;
-struct Request;
-struct ReadRequest;
 struct StatusDetails;
 struct Where;
 struct Cursor;
-struct Write;
-struct Read;
 struct Order;
 struct HealthCheck;
 struct RetrieveRequest;
@@ -93,44 +85,6 @@ struct BaseResponse {
     to_proto() const;
     static std::pair<BaseResponse, x::errors::Error>
     from_proto(const ::service::http_server::pb::BaseResponse &pb);
-};
-
-/// @brief Request identifies the request that a write task sends.
-struct Request {
-    /// @brief method is the method of the request.
-    std::string method = ::x::http::METHOD_POST;
-    /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    ::x::http::Path path = "";
-    /// @brief query are the query parameters of the request, in sorted order.
-    std::vector<::x::http::QueryParam> query = {};
-
-    static Request parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::Request;
-    [[nodiscard]] std::pair<::service::http_server::pb::Request, x::errors::Error>
-    to_proto() const;
-    static std::pair<Request, x::errors::Error>
-    from_proto(const ::service::http_server::pb::Request &pb);
-};
-
-/// @brief ReadRequest identifies the request that a read task polls.
-struct ReadRequest {
-    /// @brief method is the method of the request.
-    std::string method = ::x::http::METHOD_GET;
-    /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    ::x::http::Path path = "";
-    /// @brief query are the query parameters of the request, in sorted order.
-    std::vector<::x::http::QueryParam> query = {};
-
-    static ReadRequest parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::ReadRequest;
-    [[nodiscard]] std::pair<::service::http_server::pb::ReadRequest, x::errors::Error>
-    to_proto() const;
-    static std::pair<ReadRequest, x::errors::Error>
-    from_proto(const ::service::http_server::pb::ReadRequest &pb);
 };
 
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
@@ -162,6 +116,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief rack selects by rack.
@@ -209,7 +165,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the server at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -302,49 +258,6 @@ response_from_proto(const ::service::http_server::pb::Response &pb);
 [[nodiscard]] inline const BaseResponse &base(const Response &value) {
     return std::visit([](const auto &v) -> const BaseResponse & { return v; }, value);
 }
-
-/// @brief Write binds a request to the channel whose commands send it.
-struct Write {
-    /// @brief key uniquely identifies the binding within the server.
-    std::string key;
-    /// @brief request is the request that commands send.
-    Request request;
-    /// @brief channel is the channel whose commands send the request.
-    ::synnax::channel::Key channel = 0;
-    /// @brief field is the ICD field whose values the commands of the channel set, if
-    /// any.
-    std::optional<::synnax::icd::FieldKey> field;
-
-    static Write parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::Write;
-    [[nodiscard]] std::pair<::service::http_server::pb::Write, x::errors::Error>
-    to_proto() const;
-    static std::pair<Write, x::errors::Error>
-    from_proto(const ::service::http_server::pb::Write &pb);
-};
-
-/// @brief Read binds a value in the responses of a request to a channel.
-struct Read {
-    /// @brief key uniquely identifies the binding within the server.
-    std::string key;
-    /// @brief request is the request whose responses hold the value.
-    ReadRequest request;
-    /// @brief pointer is the JSON Pointer to the value in the response body.
-    ::x::payload::Pointer pointer = "";
-    /// @brief channel is the channel that holds the samples of the value.
-    ::synnax::channel::Key channel = 0;
-
-    static Read parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::Read;
-    [[nodiscard]] std::pair<::service::http_server::pb::Read, x::errors::Error>
-    to_proto() const;
-    static std::pair<Read, x::errors::Error>
-    from_proto(const ::service::http_server::pb::Read &pb);
-};
 
 /// @brief Order is a sort of servers.
 struct Order {
@@ -449,10 +362,13 @@ struct RetrieveRequest {
 struct Server {
     /// @brief key uniquely identifies the server.
     Key key;
+    /// @brief handle names the server in files, links, and scripts. It is unique among
+    /// the devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack whose Driver connects to the server.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the server.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief transport is how the Driver connects to the server: in plain text or over
     /// TLS.
     ::synnax::tls::Transport transport = ::synnax::tls::Transport{
@@ -474,10 +390,6 @@ struct Server {
     };
     /// @brief health_check is the request that the Driver checks the server with.
     HealthCheck health_check = {};
-    /// @brief reads bind the values that read tasks poll to channels.
-    std::vector<Read> reads = {};
-    /// @brief writes bind the requests that write tasks send to channels.
-    std::vector<Write> writes = {};
     /// @brief status is the current connection status of the server.
     std::optional<Status> status;
 

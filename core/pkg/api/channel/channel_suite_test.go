@@ -78,6 +78,10 @@ var (
 		apichannel.CountLimitedRequest,
 		apichannel.CountLimitedResponse,
 	]
+	countWithin freighter.UnaryHandler[
+		apichannel.CountWithinRequest,
+		apichannel.CountWithinResponse,
+	]
 	author user.User
 )
 
@@ -121,6 +125,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)
 	countLimited = bind.Read(binder, apiSvc.CountLimited)
+	countWithin = bind.Read(binder, apiSvc.CountWithin)
 	author = MustSucceed(
 		rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{Name: "test"}),
 	)

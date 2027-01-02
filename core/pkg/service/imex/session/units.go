@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -135,6 +135,13 @@ func (t *Tree) unit(owner resource.ID, types []resource.Type) ([]TreeFile, error
 		return nil, err
 	}
 	files = append(files, header)
+	if owner.IsZero() && len(types) > 0 {
+		rule, err := of.coreRule()
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, rule...)
+	}
 	for i, f := range files {
 		for _, id := range f.Records {
 			rec, _, err := of.recs.get(id)

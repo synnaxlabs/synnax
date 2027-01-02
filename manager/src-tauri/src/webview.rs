@@ -54,7 +54,7 @@ pub fn explain(app: &AppHandle) {
                 w!(
                     "To open this tool, Windows needs Microsoft Edge WebView2, which this computer does not have.\n\nThe Synnax Core installer for Windows brings it. Run synnax-setup again, then click the icon. The Core keeps its data and settings."
                 ),
-                w!("Synnax Core"),
+                w!("Synnax Core Manager"),
                 MB_ICONINFORMATION | MB_SETFOREGROUND,
             );
         }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,11 +38,15 @@ export const useCreateGroup = (): ((
     const name = await rename({
       initialValue: "",
       allowEmpty: false,
-      title: "Schematic.Symbol.Group.Create",
+      title: "Schematic.Symbol.Folder.Create",
       icon: <Icon.Group />,
       action: "Create",
       alternative: offerImport
-        ? { label: "Import group", icon: <Icon.Import />, onClick: () => importGroup() }
+        ? {
+            label: "Import folder",
+            icon: <Icon.Import />,
+            onClick: () => importGroup(),
+          }
         : undefined,
     });
     if (name == null || name.length === 0) return undefined;
@@ -161,8 +165,12 @@ export const GroupContextMenu = ({
       <Export.ContextMenuItem
         onClick={() =>
           exportGroup({
-            stream: (client) =>
-              client.schematics.symbols.exportGroup(item.key, imex.JSON_OPTIONS),
+            source: async (client) => ({
+              stream: await client.schematics.symbols.exportGroup(
+                item.key,
+                imex.JSON_OPTIONS,
+              ),
+            }),
             name: item.name,
             extension: "zip",
           })

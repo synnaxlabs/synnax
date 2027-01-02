@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -25,14 +25,13 @@ _SCROLL_STEP = 200
 _SCROLL_SETTLE_MS = 150
 _POLL_MS = 100
 _DEFAULT_TIMEOUT_MS = 5000
-# A search result shows the name of its group after its own name. The name drops it.
+# A line can show more than its name, such as a value, a count, or the group of a search
+# result. These scripts read only the element that holds the name.
 _MOUNTED_JS = """(els) => els
     .filter((el) => el.checkVisibility())
     .map((el) => {
-        const text = el.innerText.trim();
-        const group = el.querySelector(".console-tree-item__group");
-        if (group == null) return [el.id, text];
-        return [el.id, text.slice(0, -group.innerText.length).trim()];
+        const name = el.querySelector("[id$='-name']") ?? el;
+        return [el.id, name.innerText.trim()];
     })"""
 _SCROLL_TO_TOP_JS = """(el) => {
     const tree = el.closest(".lyra-tree");
@@ -52,7 +51,9 @@ _NESTED_NAMES_JS = """(parent, prefix) => {
     const names = [];
     for (const el of items.slice(start + 1)) {
         if (Number(el.getAttribute("aria-level")) <= level) return [names, true];
-        if (el.id.startsWith(prefix)) names.push(el.innerText.trim());
+        if (!el.id.startsWith(prefix)) continue;
+        const name = el.querySelector("[id$='-name']") ?? el;
+        names.push(name.innerText.trim());
     }
     const virtualizer = tree.querySelector(".lyra-list__virtualizer");
     if (virtualizer == null) return [names, true];
@@ -141,19 +142,17 @@ class Tree:
                 return self.by_id(item_id)
         return None
 
-    def _scroll_to(self, offset: int) -> None:
-        self.page.locator(_CONTAINER).first.evaluate(
-            "(el, top) => { el.scrollTop = top; }", offset
-        )
+    def _scroll_to(self, tree: Locator, offset: int) -> None:
+        tree.evaluate("(el, top) => { el.scrollTop = top; }", offset)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
 
-    def _scroll_step(self) -> int:
+    def _scroll_step(self, tree: Locator) -> int:
         """Scroll distance that keeps every row inside some window of the sweep.
 
         The window mounts a viewport of rows plus an overscan on each side, so a step
         of one viewport never skips a row.
         """
-        height = self.page.locator(_CONTAINER).first.evaluate("(el) => el.clientHeight")
+        height = tree.evaluate("(el) => el.clientHeight")
         return max(_SCROLL_STEP, int(height))
 
     def find_by_name(
@@ -161,8 +160,9 @@ class Tree:
     ) -> Locator | None:
         """Find a tree item by its ID prefix and display name.
 
-        The tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
-        the tree from the top until the item mounts.
+        A tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
+        each visible tree from the top until the item mounts. A toolbar with a Global
+        section shows two trees.
 
         :param prefix: The ID prefix (e.g., 'role:', 'user:', 'channel:').
         :param name: The display name of the item.
@@ -172,16 +172,18 @@ class Tree:
         found = self._match(prefix, name, exact=exact)
         if found is not None:
             return found
-        virtualizer = self.page.locator(f"{_CONTAINER} {_VIRTUALIZER}").first
-        if virtualizer.count() == 0:
-            return None
-        total = virtualizer.evaluate("(el) => el.scrollHeight")
-        for offset in range(0, int(total), self._scroll_step()):
-            self._scroll_to(offset)
-            found = self._match(prefix, name, exact=exact)
-            if found is not None:
-                return found
-        self._scroll_to(0)
+        trees = self.page.locator(f"{_CONTAINER}:visible").filter(
+            has=self.page.locator(_VIRTUALIZER)
+        )
+        for i in range(trees.count()):
+            tree = trees.nth(i)
+            total = tree.locator(_VIRTUALIZER).evaluate("(el) => el.scrollHeight")
+            for offset in range(0, int(total), self._scroll_step(tree)):
+                self._scroll_to(tree, offset)
+                found = self._match(prefix, name, exact=exact)
+                if found is not None:
+                    return found
+            self._scroll_to(tree, 0)
         return None
 
     def wait_for_name(
@@ -403,9 +405,9 @@ class Tree:
         for item in items[1:]:
             item.click(modifiers=["ControlOrMeta"])
         last_item = items[-1]
-        self.ctx_menu.action(last_item, "Group selection")
-        # "Group selection" creates a group but doesn't enter name edit mode. The newly
-        # created group gets the "selected" class.
+        self.ctx_menu.action(last_item, "Move to new folder")
+        # "Move to new folder" creates a group but doesn't enter name edit mode. The new
+        # group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
         key = self.key_of(new_group)
@@ -428,18 +430,19 @@ class Tree:
         return item_id.split(":", 1)[1]
 
     def delete_group(self, item: Locator | str, *, only_if_empty: bool = False) -> None:
-        """Delete/ungroup a group via context menu.
+        """Delete a group via context menu.
 
         Accepts either a Locator or a group name string. The context menu shows
-        "Delete" for empty groups and "Ungroup" for non-empty groups. A channel group
-        that holds deleted channels opens a dialog that lists them, and the helper
-        presses its button. Any other group changes with no dialog.
+        "Delete" for empty groups and "Delete folder only" for the others, which moves
+        what the group holds to its parent. A channel group that holds deleted channels
+        opens a dialog that lists them, and the helper presses its button. Any other
+        group changes with no dialog.
 
         :param item: The Locator for the group, or the group name as a string.
-        :param only_if_empty: If True, only delete the group when the context
-            menu shows "Delete" (empty group). Skips groups that show "Ungroup"
-            (still have children). The caller should leave the group expanded so
-            the context menu accurately reflects emptiness.
+        :param only_if_empty: If True, only delete the group when the context menu
+            shows "Delete" (empty group). Skips groups that show "Delete folder only"
+            (still have children). The caller should leave the group expanded so the
+            context menu accurately reflects emptiness.
         """
         if isinstance(item, str):
             item = self.get_group(item)
@@ -447,14 +450,14 @@ class Tree:
             self.collapse(item)
         self.ctx_menu.open_on(item)
         if self.ctx_menu.has_option("Delete"):
-            verb = "Delete"
-        elif not only_if_empty and self.ctx_menu.has_option("Ungroup"):
-            verb = "Ungroup"
+            option = "Delete"
+        elif not only_if_empty and self.ctx_menu.has_option("Delete folder only"):
+            option = "Delete folder only"
         else:
             self.ctx_menu.close()
             return
-        self.ctx_menu.click_option(verb)
-        self.layout.confirm_change(verb, lambda: item.count() == 0)
+        self.ctx_menu.click_option(option)
+        self.layout.confirm_change("Delete", lambda: item.count() == 0)
 
     def move_to_group(self, source: Locator, group_name: str) -> str:
         """Move a tree item into a group via drag-and-drop.

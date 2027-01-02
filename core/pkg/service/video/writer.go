@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@ import (
 	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -29,6 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Video]
 	named      group.NamedTable[Key, *Video]
+	handled    group.HandledTable[Key, *Video]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -55,19 +55,26 @@ func (w Writer) Create(ctx context.Context, v *Video) error {
 		v.Key = uuid.New()
 	}
 	return w.write(ctx, v, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, v, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, v)
 	})
 }
 
-// replace gives v the key of the stored video view id and writes v in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives v the key and the handle of the stored video view id and writes v in
+// its place, by the rules of Create. It returns an error wrapping query.ErrNotFound
+// when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, v *Video) (err error) {
 	if v.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
 	return group.SiblingError(w.write(ctx, v, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Video](v.Key)).
-		Change(func(gorp.Context, *Video) *Video { return v }).
+		Change(func(_ gorp.Context, stored *Video) *Video {
+			v.Handle = stored.Handle
+			return v
+		}).
 		Exec))
 }
 
@@ -105,20 +112,11 @@ func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) err
 	if p != nil {
 		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
 	}
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Video](keys...),
-			gorp.Match(func(_ gorp.Context, e *Video) (bool, error) {
-				return lo.FromPtr(e.Project) != lo.FromPtr(p), nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Video) *Video {
-			moved = append(moved, e.Key)
-			e.Project = p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Video) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
@@ -157,6 +155,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Video) (*Video, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			var placed project.Placement

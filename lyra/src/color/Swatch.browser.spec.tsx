@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
@@ -40,6 +41,18 @@ describe("Swatch", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(swatch);
+  });
+
+  it("should name its picker", async () => {
+    await renderThemed(
+      <Shortcut.Provider>
+        <Color.Swatch value="#ff0000" onChange={() => {}} aria-label="Fill" />
+      </Shortcut.Provider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Fill" }));
+    await expect
+      .element(page.getByRole("dialog", { name: "Color picker" }))
+      .toBeVisible();
   });
 
   it("should close its picker on a second click", async () => {
@@ -159,7 +172,7 @@ describe("Swatch", () => {
       pick(c, GREEN);
       pick(c, BLUE);
       expect(onChange).toHaveBeenCalledTimes(2);
-      expect(color.hex(onChange.mock.calls[1][0])).toEqual(`#${BLUE}`);
+      expect(color.hex(mustAt(onChange.mock.calls, 1)[0])).toEqual(`#${BLUE}`);
     });
   });
 
@@ -264,7 +277,7 @@ describe("Swatch", () => {
       });
       fireEvent.click(swatchOf(c));
       pick(c, BLUE);
-      expect(color.hex(onChange.mock.calls[0][0])).toEqual(`#${BLUE}`);
+      expect(color.hex(mustAt(onChange.mock.calls, 0)[0])).toEqual(`#${BLUE}`);
     });
 
     it("should call onChange with undefined when the user picks Auto", () => {
@@ -344,7 +357,7 @@ describe("Swatch", () => {
       pick(c, BLUE);
       closePicker(c);
       expect(onChange).toHaveBeenCalledOnce();
-      expect(color.hex(onChange.mock.calls[0][0])).toEqual(`#${BLUE}`);
+      expect(color.hex(mustAt(onChange.mock.calls, 0)[0])).toEqual(`#${BLUE}`);
     });
 
     it("should call onChange when a click on the swatch closes the picker", () => {
@@ -352,7 +365,7 @@ describe("Swatch", () => {
       pick(c, GREEN);
       fireEvent.click(swatchOf(c));
       expect(onChange).toHaveBeenCalledOnce();
-      expect(color.hex(onChange.mock.calls[0][0])).toEqual(`#${GREEN}`);
+      expect(color.hex(mustAt(onChange.mock.calls, 0)[0])).toEqual(`#${GREEN}`);
     });
 
     it("should not call onChange when the picker closes without a change", () => {
@@ -410,7 +423,7 @@ describe("Swatch", () => {
           clientY: root.top + 1,
         });
         expect(onChange).toHaveBeenCalledOnce();
-        expect(color.hex(onChange.mock.calls[0][0])).toEqual(`#${BLUE}`);
+        expect(color.hex(mustAt(onChange.mock.calls, 0)[0])).toEqual(`#${BLUE}`);
       });
     });
   });
@@ -479,7 +492,7 @@ describe("Swatch", () => {
   });
 
   describe("drop", () => {
-    const renderPair = (target: ReactElement): HTMLElement[] => {
+    const renderPair = (target: ReactElement): [HTMLElement, HTMLElement] => {
       const c = render(
         <Haul.Provider>
           <Color.Swatch value={RED} onChange={vi.fn()} />
@@ -487,11 +500,12 @@ describe("Swatch", () => {
         </Haul.Provider>,
         { wrapper: Wrapper },
       );
-      const swatches = [
-        ...c.container.querySelectorAll<HTMLElement>(`.${CSS.B("color-swatch")}`),
-      ];
-      fireEvent.dragStart(swatches[0], { dataTransfer: new DataTransfer() });
-      return swatches;
+      const swatches = c.container.querySelectorAll<HTMLElement>(
+        `.${CSS.B("color-swatch")}`,
+      );
+      const source = mustAt(swatches, 0);
+      fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
+      return [source, mustAt(swatches, 1)];
     };
 
     it("should highlight a changeable swatch, strongly under the drag", () => {

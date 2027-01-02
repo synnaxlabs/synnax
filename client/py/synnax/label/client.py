@@ -109,6 +109,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -123,6 +124,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -137,6 +139,22 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Label: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -153,6 +171,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -183,9 +202,11 @@ class Client:
         """Retrieves labels from the Core. With no arguments, retrieves every label.
 
         Each filter field takes a value, a list of values, or an operator, and a label
-        must match every field. A plain ``key`` or ``name`` returns one label.
+        must match every field. A plain ``key``, ``handle``, or ``name`` returns one
+        label.
 
         :param key: Keeps labels with this key.
+        :param handle: Keeps labels with this handle.
         :param name: Keeps labels with this name.
         :param and_: Keeps labels that match every filter in the list.
         :param or_: Keeps labels that match any filter in the list.
@@ -199,8 +220,9 @@ class Client:
         :param after: Retrieves the labels past this position in the order: the key of
             the last label of the page before, and its value of the order field.
         :param one: Returns one label for any filter.
-        :returns: One label for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of labels. The list leaves out keys that do not exist.
+        :returns: One label for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of labels. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one label is wanted and none matches.
         :raises MultipleFoundError: If one label is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one label is wanted
@@ -227,7 +249,7 @@ class Client:
         :param key: The key of the label to rename.
         :param name: The new name for the label.
         :raises NotFoundError: If no label has the key.
-        :raises ValidationError: If the name is empty.
+        :raises ValidationError: If the name is empty or has whitespace at an end.
         """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))

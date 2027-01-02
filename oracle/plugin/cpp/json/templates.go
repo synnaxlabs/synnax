@@ -127,6 +127,14 @@ inline x::json::json {{.Name}}::to_json() const {
     return j;
 }
 {{- end}}
+{{- if .SaveChecks}}
+
+inline void {{.Name}}::validate_save(x::json::Parser &parser) const {
+{{- range .SaveChecks}}
+    if ({{.Invalid}}) parser.field_err("{{.Key}}", {{.Message}});
+{{- end}}
+}
+{{- end}}
 {{- end}}
 {{- range .ArrayWrappers}}
 

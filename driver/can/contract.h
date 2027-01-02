@@ -34,9 +34,9 @@
 
 namespace driver::can::contract {
 /// @brief TIMEOUT is the longest that a spec waits for a frame.
-const auto TIMEOUT = x::telem::SECOND;
+inline constexpr auto TIMEOUT = x::telem::SECOND;
 /// @brief QUIET is how long a spec waits to show that no frame arrives.
-const auto QUIET = 100 * x::telem::MILLISECOND;
+inline constexpr auto QUIET = 100 * x::telem::MILLISECOND;
 
 /// @returns the filter of the identifier id, extended when extended is true.
 inline Filter filter_of(const std::uint32_t id, const bool extended = false) {
@@ -136,6 +136,28 @@ TYPED_TEST_P(Contract, OpenRefusesAdapterOfAnotherBackend) {
         err.data().find("but the bus uses " + describe(bus.adapter)),
         std::string::npos
     ) << err.data();
+}
+
+/// @brief it should verify a bus on an interface of the host, also while a port has it
+/// open, and leave the port open.
+TYPED_TEST_P(Contract, VerifiesBus) {
+    const auto bus = this->rig.bus();
+    ASSERT_NIL(this->rig.backend().verify(bus));
+    const auto reader = this->open({filter_of(0x123)});
+    ASSERT_NIL(this->rig.backend().verify(bus));
+    const auto writer = this->open_peer();
+    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
+    EXPECT_EQ(read(*reader).size(), 1U);
+}
+
+/// @brief it should refuse to verify a bus that it cannot open, with the error of the
+/// open.
+TYPED_TEST_P(Contract, VerifyGivesErrorOfOpen) {
+    ASSERT_OCCURRED_AS(this->rig.backend().verify(this->rig.missing()), MISSING_ERROR);
+    const auto bus = this->rig.foreign();
+    const auto err = this->rig.backend().verify(bus);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), this->rig.backend().open(bus, {}).second.data());
 }
 
 /// @brief it should read the frames that another node sends, in order, each with the
@@ -303,6 +325,8 @@ REGISTER_TYPED_TEST_SUITE_P(
     ListsInterface,
     OpenReportsMissingAdapter,
     OpenRefusesAdapterOfAnotherBackend,
+    VerifiesBus,
+    VerifyGivesErrorOfOpen,
     ReadsFramesOfAnotherNode,
     ReadsFrameThatItSendsOnce,
     ReadsOnlyFramesOfItsFilters,

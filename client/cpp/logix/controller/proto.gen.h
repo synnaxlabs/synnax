@@ -126,42 +126,6 @@ rack_key_set_from_proto(const ::service::logix_controller::pb::RackKeySet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::logix_controller::pb::Read, x::errors::Error>
-Read::to_proto() const {
-    ::service::logix_controller::pb::Read pb;
-    pb.set_key(this->key);
-    pb.set_tag(this->tag);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Read, x::errors::Error>
-Read::from_proto(const ::service::logix_controller::pb::Read &pb) {
-    Read cpp;
-    cpp.key = pb.key();
-    cpp.tag = pb.tag();
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::logix_controller::pb::Write, x::errors::Error>
-Write::to_proto() const {
-    ::service::logix_controller::pb::Write pb;
-    pb.set_key(this->key);
-    pb.set_tag(this->tag);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Write, x::errors::Error>
-Write::from_proto(const ::service::logix_controller::pb::Write &pb) {
-    Write cpp;
-    cpp.key = pb.key();
-    cpp.tag = pb.tag();
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::logix_controller::pb::StatusDetails, x::errors::Error>
 StatusDetails::to_proto() const {
     ::service::logix_controller::pb::StatusDetails pb;
@@ -188,6 +152,7 @@ inline std::pair<::service::logix_controller::pb::Controller, x::errors::Error>
 Controller::to_proto() const {
     ::service::logix_controller::pb::Controller pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_rack(this->rack);
     pb.set_name(this->name);
     {
@@ -196,16 +161,6 @@ Controller::to_proto() const {
         *pb.mutable_address() = v;
     }
     pb.set_path(this->path);
-    for (const auto &item: this->reads) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_reads() = v;
-    }
-    for (const auto &item: this->writes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_writes() = v;
-    }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
@@ -222,6 +177,7 @@ Controller::from_proto(const ::service::logix_controller::pb::Controller &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.rack = pb.rack();
     cpp.name = pb.name();
     {
@@ -230,10 +186,6 @@ Controller::from_proto(const ::service::logix_controller::pb::Controller &pb) {
         cpp.address = v;
     }
     cpp.path = pb.path();
-    if (auto err = x::pb::from_proto_repeated<Read>(cpp.reads, pb.reads()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Write>(cpp.writes, pb.writes()))
-        return {{}, err};
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
@@ -271,6 +223,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -306,6 +263,11 @@ Where::from_proto(const ::service::logix_controller::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());

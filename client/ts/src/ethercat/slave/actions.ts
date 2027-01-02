@@ -23,17 +23,16 @@ import {
   opModeChoiceZ,
   opModeZ,
   pdOsZ,
-  readBindingZ,
   settingsZ,
   type Slave,
   startupParameterZ,
-  writeBindingZ,
 } from "@/ethercat/slave/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   serial: z.number(),
   vendorId: z.number(),
   productCode: z.number(),
@@ -47,8 +46,6 @@ const documentZ = z.object({
   disabled: z.boolean(),
   opMode: zod.nullToUndefined(opModeChoiceZ),
   startupParameters: startupParameterZ.array(),
-  readBindings: readBindingZ.array(),
-  writeBindings: writeBindingZ.array(),
   project: zod.nullToUndefined(z.string()),
 });
 

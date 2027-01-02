@@ -28,6 +28,21 @@ export const stateZ = staleness.stateZ.extend({
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
 });
 
+/**
+ * @returns the option that a sample names. A float32 channel cannot hold a number such
+ * as 4.2, so a sample also names the option that it is the nearest float32 of.
+ */
+export const optionOf = <O extends { value: number }>(
+  options: O[],
+  sample: number | null,
+): O | undefined => {
+  const exact = options.find((o) => o.value === sample);
+  // Two large integers can share the nearest float32, so an integer matches only
+  // itself.
+  if (exact != null || Number.isInteger(sample)) return exact;
+  return options.find((o) => Math.fround(o.value) === sample);
+};
+
 interface InternalState {
   source: telem.NumberSource;
   stopListening: destructor.Destructor;
@@ -54,7 +69,7 @@ export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
 
   private updateMatchedOption(): void {
     const nextValue = this.internal.source.value().data;
-    const matched = this.state.options.find((o) => o.value === nextValue);
+    const matched = optionOf(this.state.options, nextValue);
     const key = matched?.key ?? null;
     const unmatched = this.state.options.length > 0 && key == null && !isNaN(nextValue);
     if (key === this.state.key && unmatched === this.state.unmatched) return;

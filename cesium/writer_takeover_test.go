@@ -15,7 +15,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -191,10 +190,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		session(ctx, 30*telem.SecondTS, 32)
 		expectSegments(2)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, fixed))
-		values := make([]int64, 0, fr.Get(fixed).Len())
-		for _, s := range fr.Get(fixed).Series {
-			values = append(values, s.Unmarshal[int64]()...)
-		}
+		values := int64s(fr, fixed)
 		want := make([]int64, 0, 9)
 		for _, start := range []telem.TimeStamp{10, 20, 30} {
 			for i := range telem.TimeStamp(3) {
@@ -459,15 +455,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	It("Should open a writer at once during the orphan pass, and hold its first write "+
 		"to a taken-over segment until the pass cuts the file", func(ctx SpecContext) {
 		session(ctx, 10*telem.SecondTS, 32)
-		gate := rootListGateFS{
-			FS:      fs,
-			armed:   &atomic.Bool{},
-			held:    make(chan struct{}),
-			once:    &sync.Once{},
-			release: make(chan struct{}),
-		}
-		release := sync.OnceFunc(func() { close(gate.release) })
-		DeferCleanup(release)
+		gate, release := newRootListGate(fs)
 		closeDB(ctx)
 		fs = gate
 		openOnly(ctx)
@@ -508,15 +496,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	It("Should break the writer when the context ends while its first write waits for "+
 		"the orphan pass", func(ctx SpecContext) {
 		session(ctx, 10*telem.SecondTS, 32)
-		gate := rootListGateFS{
-			FS:      fs,
-			armed:   &atomic.Bool{},
-			held:    make(chan struct{}),
-			once:    &sync.Once{},
-			release: make(chan struct{}),
-		}
-		release := sync.OnceFunc(func() { close(gate.release) })
-		DeferCleanup(release)
+		gate, release := newRootListGate(fs)
 		closeDB(ctx)
 		fs = gate
 		openOnly(ctx)

@@ -23,7 +23,7 @@
     font-family: var(--pluto-code-font-family);
     font-size: var(--pluto-small-size);
     line-height: 1;
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
     user-select: none;
 }
 
@@ -80,7 +80,7 @@
 }
 
 .lost-signal--paused .lost-signal__live {
-    color: var(--pluto-gray-l7);
+    color: var(--pluto-gray-l9);
 }
 
 .lost-signal--paused .lost-signal__live-dot {

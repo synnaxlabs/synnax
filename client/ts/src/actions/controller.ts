@@ -10,13 +10,16 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
+  caseconv,
   deep,
   destructor,
   errors,
   id,
   map,
   narrow,
+  observe,
   type record,
+  scheduler,
   TimeSpan,
   TimeStamp,
   zod,
@@ -26,12 +29,16 @@ import type { z } from "zod";
 import { type DispatchPayload, isPathAction } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
+  asTooLarge,
   AuthError,
   InternalError,
   isConnectionError,
   isRefusal,
   NotCachedError,
   NotFoundError,
+  ReversalTooLargeError,
+  sizeChecked,
+  TooLargeError,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -39,6 +46,9 @@ const DEFAULT_COALESCE_WINDOW = TimeSpan.milliseconds(500);
 const DEFAULT_STACK_CAP = 200;
 const STALE_AUTO_ADVANCE_CAP = 10;
 const ECHO_DEADLINE = TimeSpan.seconds(10);
+// A frame with more actions than this applies in slices, which start at this size.
+const SLICE_ACTIONS = 16;
+const SLICE_MS = 10;
 
 export interface StackEntry<Action> {
   /** Stays the same when the entry coalesces or is made again after a failed send. */
@@ -64,6 +74,10 @@ interface UndoState<Action> {
   /** The ticks of the remote touches of each target, in order. */
   remoteTouched: Record<string, number[]>;
 }
+
+// isStale reports whether another writer touched a target after the entry was made.
+const isStale = <A>(state: UndoState<A>, { targets, madeAt }: Entry<A>): boolean =>
+  targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt);
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
@@ -235,32 +249,56 @@ export interface Transaction<Action> {
  * after the sent actions. Reports only errors decoded from this dispatch's response
  * to onResponseError. A send without that evidence never retries a batch.
  */
-export type SendDispatch<Key, Action> = (
-  key: Key,
-  actions: Action[],
-  dispatchKey: string,
-  onResponseError?: (error: Error) => void,
-) => Promise<Action[]>;
+export interface SendDispatch<Key, Action> {
+  (
+    key: Key,
+    actions: Action[],
+    dispatchKey: string,
+    onResponseError?: (error: Error) => void,
+  ): Promise<Action[]>;
+  /**
+   * Checks an edit before the cached doc takes it.
+   * @throws {TooLargeError} if the edit is too large to send.
+   */
+  check?: (key: Key, actions: Action[]) => void;
+}
 
 /** Builds the send for a domain's dispatch endpoint, which posts to the target. */
-export const sender =
-  <Key, Action>(
-    unary: UnaryClient,
-    target: string,
-    reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
-    resZ: z.ZodType<{ actions: Action[] }>,
-  ): SendDispatch<Key, Action> =>
-  async (key, actions, dispatchKey, onResponseError) =>
+export const sender = <Key, Action>(
+  unary: UnaryClient,
+  target: string,
+  reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
+  resZ: z.ZodType<{ actions: Action[] }>,
+): SendDispatch<Key, Action> => {
+  const send: SendDispatch<Key, Action> = async (
+    key,
+    actions,
+    dispatchKey,
+    onResponseError,
+  ) =>
     (
-      await unary.send(
-        target,
-        { key, dispatchKey, actions },
-        reqZ,
-        resZ,
-        undefined,
-        onResponseError,
+      await sizeChecked(
+        async () =>
+          await unary.send(
+            target,
+            { key, dispatchKey, actions },
+            reqZ,
+            resZ,
+            undefined,
+            onResponseError,
+          ),
+        "change",
       )
     ).actions;
+  send.check = (key, actions) => {
+    try {
+      unary.checkSize?.(target, { key, dispatchKey: id.create(), actions }, reqZ);
+    } catch (e) {
+      throw asTooLarge(e, "change");
+    }
+  };
+  return send;
+};
 
 /** Rewrites an action batch against the current document before replay. */
 export type Preprocess<State, Action> = (state: State, actions: Action[]) => Action[];
@@ -312,6 +350,32 @@ export interface Frame<Key, Action> {
   actions: Action[];
 }
 
+type AppliedActions<State extends query.Data, Action> = ReturnType<
+  Reducer<State, Action>
+>;
+
+/** Parse a sample into a frame at once, or with pauses between its actions. */
+interface Parsers<Key, Action> {
+  parse: (sample: unknown) => Frame<Key, Action>;
+  parseSliced: (
+    sample: unknown,
+    slicer: scheduler.Slicer,
+  ) => Promise<Frame<Key, Action>>;
+}
+
+/** The result of actions on a base, made in slices before the frame applies. */
+interface Slices<State extends query.Data, Action> {
+  base: State;
+  actions: Action[];
+  /** Applies the actions, or throws what they threw. */
+  result: () => AppliedActions<State, Action>;
+}
+
+/** A frame without its actions, and the sample that holds them. */
+interface SkimmedFrame<Key, Action> extends Frame<Key, Action> {
+  sample: unknown;
+}
+
 export interface ControllerParams<
   Key extends record.Key,
   State extends query.Data,
@@ -341,16 +405,22 @@ export interface ControllerParams<
    * received so far, to every document.
    */
   applied: () => Promise<void>;
+  /**
+   * Replaces each named reference to a deleted record in the actions of an undo or a
+   * redo. The Core refuses a reference to a record that it does not hold. Defaults to
+   * no change.
+   */
+  inlineDeleted?: <T>(actions: T) => T;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
    *  of network concerns. Omit it for documents that take no dispatches. */
   send?: SendDispatch<Key, Action>;
   /**
-   * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores, against the cached doc. For a path action, the doc holds what the
-   * actions before it do. Undo and redo send actions that are already in that form.
+   * Converts the actions that a caller dispatches or adds to a transaction into the
+   * form the Core stores, against the cached doc. Undo and redo send actions that are
+   * already in that form. Defaults to no change.
    */
-  encode?: (state: State, action: Action) => Action;
+  encode?: (state: State, actions: Action[]) => Action[];
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
   /**
@@ -359,14 +429,15 @@ export interface ControllerParams<
    */
   compact?: (actions: Action[]) => Action[];
   /**
-   * Returns the document carried by a create action, undefined otherwise.
+   * Returns the document carried by an action of type "create", undefined otherwise.
    * Lets remote frames for never-cached documents ingest instead of drop.
    */
   createOf?: (action: Action) => State | undefined;
   /**
    * Returns whether an action changes a field that a list reads. A remote frame with
    * such an action fetches a document the store does not hold, since a list may now
-   * admit it.
+   * admit it. It also gets actions in the form that the Core sent, so it can read only
+   * the type and the path.
    */
   listed?: (action: Action) => boolean;
   coalesceWindow?: TimeSpan;
@@ -377,7 +448,7 @@ export interface ControllerParams<
 
 type CacheHooks = Pick<
   ControllerParams<record.Key, query.Data, unknown>,
-  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied"
+  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied" | "inlineDeleted"
 >;
 
 /** The hooks of a controller whose store the cache owns. */
@@ -387,6 +458,7 @@ export const cacheHooks = (cache: query.Cache): CacheHooks => ({
   onStreamDown: (callback) => cache.onStreamDown(callback),
   onMissed: (callback) => cache.onMissed(callback),
   applied: async () => await cache.applied(),
+  inlineDeleted: (actions) => cache.inlineDeleted(actions),
 });
 
 /** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
@@ -448,6 +520,11 @@ interface Queued<State, Action> {
   rollback: destructor.Destructor;
   /** Makes the edit again on the current document. Null when nothing is left to do. */
   remake: () => Made<State, Action> | null;
+  /**
+   * Runs when the edit is refused as too large on its own, after its rollback. Returns
+   * the error for the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
 }
 
 /** An edit to queue, and the cached doc before and after it. */
@@ -491,6 +568,22 @@ const revert = (batch: Batch<unknown, unknown>): void =>
 interface Prepared<Action> {
   actions: Action[];
   commit: (applied: Applied<Action>) => destructor.Destructor;
+  /**
+   * Runs when the actions are refused as too large on their own. Returns the error for
+   * the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
+}
+
+/** The channel listener of a controller. */
+export interface Listener<Key extends record.Key, Action> extends query.Listener<
+  z.ZodType<Frame<Key, Action>>
+> {
+  /**
+   * Applies frames. A caller must await the promise that a large frame gives before it
+   * passes the next frames.
+   */
+  onChange: (this: void, frames: Frame<Key, Action>[]) => void | Promise<void>;
 }
 
 /**
@@ -506,13 +599,16 @@ interface Prepared<Action> {
 export class Controller<Key extends record.Key, State extends query.Data, Action> {
   private readonly docs: query.Table<Key, State>;
   private readonly undos: query.Table<Key, UndoState<Action>>;
+  private readonly edits = new observe.Observer<{ key: Key; actions: Action[] }>();
+  /** What the frames that apply next reduce to. */
+  private slices: Array<Slices<State, Action>> = [];
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "encode" | "send"
+      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "send"
     >
   > &
-    Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
+    Pick<ControllerParams<Key, State, Action>, "send">;
   /** By doc, the reads that wrote it, oldest first, each at a higher seq. */
   private readonly reads = new Map<Key, Read[]>();
   /**
@@ -560,9 +656,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.params = {
       onError: opts.onError,
       applied: opts.applied,
+      inlineDeleted: opts.inlineDeleted ?? ((actions) => actions),
       reduce: opts.reduce,
       send: opts.send,
-      encode: opts.encode,
+      encode: opts.encode ?? ((_, actions) => actions),
       isUndoable: opts.isUndoable ?? (() => true),
       kindOf: opts.kindOf ?? (() => "default"),
       compact: opts.compact ?? ((actions) => actions),
@@ -678,10 +775,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * own. A transaction keeps its edits together. When the send resolves, the cached doc
    * also holds the actions that the Core added. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    * @throws {Error} if the send fails, after the actions roll back.
    */
   async send(key: Key, actions: Action[]): Promise<void> {
     if (actions.length === 0) return;
+    this.params.send?.check?.(key, actions);
     const made = (): Made<State, Action> => {
       const current = this.docs.get(key);
       return {
@@ -774,12 +874,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       } catch (e) {
         const error = errors.fromUnknown(e);
         // Middleware can fail a different request after this dispatch committed.
-        const splittable =
+        const canSplit =
           sent == null &&
           !batch.confirmed &&
           error === responseError &&
           isRefusal(error);
-        this.fail(key, batch, queue, error, splittable);
+        this.fail(key, batch, queue, error, canSplit);
       }
     }
     this.queues.delete(key);
@@ -792,7 +892,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     failed: Batch<State, Action>,
     queue: Queue<State, Action>,
     error: Error,
-    splittable: boolean,
+    canSplit: boolean,
   ): void {
     const batches = [failed, ...queue.waiting];
     queue.sending = undefined;
@@ -800,9 +900,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     batches.toReversed().forEach(revert);
     const keys = batches.map(({ entry }) => entry.dispatchKey);
     this.discard(key, keys, () => {
+      let refusal = error;
+      // A batch of more edits can be too large when none of them is.
+      if (failed.members.length === 1 && TooLargeError.matches(error))
+        refusal = failed.members[0].edit.tooLarge?.(error) ?? error;
       for (const batch of batches)
         for (const member of batch.members) {
-          if (batch === failed && !splittable) member.result.reject(error);
+          if (batch === failed && !canSplit) member.result.reject(refusal);
           else
             this.remake(key, queue, member, batch === failed ? error : batch.refusal);
           member.after?.forEach((apply) => this.atBoundary(key, apply));
@@ -942,7 +1046,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
     let applied: ReturnType<Reducer<State, Action>> | null = null;
     try {
-      applied = this.params.reduce(r.base, actions);
+      applied = this.reduceFrame(r.base, actions);
     } catch (exc) {
       this.params.onError(
         new InternalError("documentChange", { cause: exc, records: this.docs.name }),
@@ -1151,10 +1255,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (entryKey != null) idx = stack.findLastIndex((e) => e.key === entryKey);
     else {
       const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
-      for (; idx >= limit; idx--) {
-        const { targets, madeAt } = stack[idx];
-        if (!targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt)) break;
-      }
+      while (idx >= limit && isStale(state, stack[idx])) idx--;
       if (idx < limit && stack.length > 0) {
         this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
         return null;
@@ -1165,9 +1266,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const other = side === "undo" ? "redo" : "undo";
     return {
       entryKey: entry.key,
-      actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      actions: this.params.inlineDeleted(
+        this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      ),
       commit: (applied?: Applied<Action>) => {
         let moved = entry;
+        // The undo can remove what another writer put inside the value, such as the
+        // channel that a deploy gave an entry, so the redo of path actions brings back
+        // what the undo removed.
+        if (side === "undo" && applied != null && entry.forward.every(isPathAction))
+          moved = { ...entry, forward: applied.inverse };
         if (side === "redo" && applied != null) {
           // The doc can have changed since the edit, so an undo reverses the redo, and
           // only a change after the redo makes it stale.
@@ -1210,10 +1318,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
+    try {
+      this.params.send?.check?.(key, actions);
+    } catch (e) {
+      const error = errors.fromUnknown(e);
+      throw TooLargeError.matches(e) ? (prepared.tooLarge?.(error) ?? error) : error;
+    }
     const { next, ...applied } = this.params.reduce(current, actions);
     const rollback = prepared.commit({ processed: actions, ...applied });
     return {
-      edit: { actions, rollback, remake: () => this.make(key, prepare) },
+      edit: {
+        actions,
+        rollback,
+        remake: () => this.make(key, prepare),
+        tooLarge: prepared.tooLarge,
+      },
       doc: { current, next },
     };
   }
@@ -1223,9 +1342,35 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     let entryKey: string | undefined;
     return this.applySend(key, () => {
       const prepared = this.prepareReversal(key, side, entryKey);
-      if (prepared != null) entryKey = prepared.entryKey;
-      return prepared;
+      if (prepared == null) return null;
+      const dropped = (entryKey = prepared.entryKey);
+      return {
+        ...prepared,
+        tooLarge: (refusal) => this.dropEntry(key, side, dropped, refusal),
+      };
     });
+  }
+
+  // Drops an entry that can never be sent, so that it does not block the others. The
+  // entries below it that share a target need it reversed first, so they go too.
+  private dropEntry(
+    key: Key,
+    side: "undo" | "redo",
+    entryKey: string,
+    refusal: Error,
+  ): Error {
+    const state = this.undos.get(key);
+    const stack = state?.[side] ?? [];
+    const idx = stack.findLastIndex((e) => e.key === entryKey);
+    if (state == null || idx === -1) return refusal;
+    const targets = new Set(stack[idx].targets);
+    const below = stack.slice(0, idx);
+    const kept = below.filter((e) => !e.targets.some((t) => targets.has(t)));
+    this.updateUndo(key, (s) => ({ ...s, [side]: kept }));
+    // An undo or redo skips a stale entry, so it counts neither as lost nor as left.
+    const live = (entries: typeof stack) =>
+      entries.filter((e) => !isStale(state, e)).length;
+    return new ReversalTooLargeError(refusal, live(below) > live(kept), live(kept) > 0);
   }
 
   /**
@@ -1234,6 +1379,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * rethrows on send failure.
    * @returns true.
    * @throws {NotCachedError} if the doc isn't cached, before any change.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    */
   async dispatch(
     key: Key,
@@ -1246,13 +1393,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const commit: Prepared<Action>["commit"] = unrecorded
       ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
-    return await this.applySend(key, (current) => ({
-      actions: this.encodeOn(
+    let made: Action[] = [];
+    const sent = this.applySend(key, (current) => ({
+      actions: this.params.encode(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
-      commit,
+      commit: (applied) => {
+        made = applied.processed;
+        return commit(applied);
+      },
     }));
+    if (!unrecorded && made.length > 0) this.edits.notify({ key, actions: made });
+    return await sent;
   }
 
   private cached(key: Key): State {
@@ -1271,30 +1424,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * @throws {NotCachedError} if the doc isn't cached.
    */
   encode(key: Key, actions: Action[]): Action[] {
-    return this.encodeOn(this.cached(key), actions);
-  }
-
-  /** Encodes each action against the doc. Only a path action needs the doc to hold the
-   * actions before it, so they reduce together there, not one at a time. */
-  private encodeOn(state: State, actions: Action[]): Action[] {
-    const { encode, reduce } = this.params;
-    if (encode == null) return actions;
-    let doc = state;
-    let waiting: Action[] = [];
-    return actions.map((action) => {
-      if (waiting.length > 0 && isPathAction(action)) {
-        doc = reduce(doc, waiting).next;
-        waiting = [];
-      }
-      const encoded = encode(doc, action);
-      waiting.push(encoded);
-      return encoded;
-    });
+    return this.params.encode(this.cached(key), actions);
   }
 
   /**
    * Apply and send the top live undo entry, moving it to the redo stack. Returns false
    * when nothing is undoable. Rolls back and rethrows on send failure.
+   * @throws {ReversalTooLargeError} if the entry is too large to send. The doc keeps
+   * the change, and the next undo skips the entry and those that touch the same parts.
+   * @throws {TooLargeError} if the entry is too large only with the edits it joined. It
+   * stays on the stack.
    */
   async undo(key: Key): Promise<boolean> {
     return await this.reverse(key, "undo");
@@ -1346,6 +1485,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * pending, so its echo does not revert edits made before the echo arrives. Dispatches
    * to the keys during the send wait for it, then go out in order.
    * @returns what the send returns.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the create
+   * because of its size.
    * @throws {Error} if the send fails. The waiting dispatches still go out after it.
    */
   async create<T>(keys: Key[], send: (dispatchKey: string) => Promise<T>): Promise<T> {
@@ -1356,10 +1497,36 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       res = await send(dispatchKey);
     } catch (e) {
       finish(false);
-      throw errors.fromUnknown(e);
+      throw asTooLarge(e, "change");
     }
     finish(true);
     return res;
+  }
+
+  /**
+   * Creates the docs, as {@link create} sends a create. The store holds the docs before
+   * the send and drops them when it fails, then holds the docs that the Core returns.
+   * @param send - Sends the create with the dispatch key, and returns the created docs.
+   * @param rollbacks - Undo other changes made for the create when the send fails.
+   * @returns the docs that the Core returns.
+   */
+  async createDocs(
+    docs: Array<query.Keyed<Key, State>>,
+    { onOptimistic }: query.WriteOptions<State[]>,
+    send: (dispatchKey: string) => Promise<Array<query.Keyed<Key, State>>>,
+    rollbacks: destructor.Destructor[] = [],
+  ): Promise<Array<query.Keyed<Key, State>>> {
+    const created = await query.optimistic({
+      rollbacks: [...rollbacks, this.docs.set(docs)],
+      onOptimistic: () => onOptimistic?.(docs),
+      commit: async () =>
+        await this.create(
+          docs.map(({ key }) => key),
+          send,
+        ),
+    });
+    this.docs.set(created);
+    return created;
   }
 
   /**
@@ -1469,11 +1636,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           abort();
           throw this.notCached(key);
         }
-        const arr = this.encodeOn(current, array.toArray(actions));
+        const arr = this.params.encode(current, array.toArray(actions));
         if (arr.length === 0) return;
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
+        this.edits.notify({ key, actions: arr });
       },
       commit: async ({ gathers = false } = {}) => {
         if (finalized) return false;
@@ -1672,8 +1840,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * fails to apply reports the error and fetches the doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
-    const sending = this.queues.get(key)?.sending;
-    if (sending?.entry.dispatchKey === dispatchKey) sending.confirmed = true;
+    this.confirm(key, dispatchKey);
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
@@ -1686,11 +1853,180 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       // A frame from a Core that predates seqs has seq 0.
       this.applyFrame(key, seq === 0 ? undefined : seq, dispatchKey, actions);
     } catch (exc) {
-      this.params.onError(
-        new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
-      );
-      this.refetch(key);
+      this.failRemote(key, exc);
     }
+  }
+
+  private confirm(key: Key, dispatchKey: string): void {
+    const sending = this.queues.get(key)?.sending;
+    if (sending?.entry.dispatchKey === dispatchKey) sending.confirmed = true;
+  }
+
+  private findSlices(
+    base: State,
+    actions: Action[],
+  ): Slices<State, Action> | undefined {
+    return this.slices.find((s) => s.base === base && s.actions === actions);
+  }
+
+  private reduceFrame(
+    base: State,
+    actions: Action[],
+  ): ReturnType<Reducer<State, Action>> {
+    return (
+      this.findSlices(base, actions)?.result() ?? this.params.reduce(base, actions)
+    );
+  }
+
+  // Reduces the actions a few at a time. The doc shows none of them until the frame
+  // applies.
+  private async reduceSliced(
+    base: State,
+    actions: Action[],
+    slicer: scheduler.Slicer,
+  ): Promise<Slices<State, Action>> {
+    let next = base;
+    const inverse: Action[][] = [];
+    const targets = new Set<string>();
+    const touches = new Set<string>();
+    let size = SLICE_ACTIONS;
+    try {
+      for (let start = 0; start < actions.length;) {
+        const begun = performance.now();
+        const applied = this.params.reduce(next, actions.slice(start, start + size));
+        next = applied.next;
+        inverse.push(applied.inverse);
+        applied.targets.forEach((t) => targets.add(t));
+        applied.touches?.forEach((t) => touches.add(t));
+        start += size;
+        // Each call copies the changed parts of the doc, so few large slices cost less.
+        const took = performance.now() - begun;
+        if (took < SLICE_MS / 2) size *= 2;
+        else if (took > SLICE_MS) size = Math.max(1, Math.floor(size / 2));
+        await slicer.pause();
+      }
+    } catch (exc) {
+      const error = errors.fromUnknown(exc);
+      const result = (): never => {
+        throw error;
+      };
+      return { base, actions, result };
+    }
+    const applied = {
+      next,
+      inverse: inverse.reverse().flat(),
+      targets: [...targets],
+      touches: [...touches],
+    };
+    return { base, actions, result: () => applied };
+  }
+
+  /**
+   * Applies frames as {@link applyFrames} does, after slices that reduce the actions of
+   * each one. A local edit during the slices keeps the base of the doc. A fetch or a
+   * write with no seq replaces it, and then the frames reduce again. The change of the
+   * store redraws what shows the doc, so it gets a task of its own.
+   */
+  private async applySliced(
+    received: Array<Frame<Key, Action>>,
+    { parse, parseSliced }: Parsers<Key, Action>,
+  ): Promise<void> {
+    const { epoch } = this;
+    const slicer = new scheduler.Slicer();
+    const frames = [...received];
+    let paused = false;
+    try {
+      for (let done = false; !done;) {
+        done = true;
+        const bases = new Map<Key, State>();
+        for (const [i, frame] of frames.entries()) {
+          const { key, seq } = frame;
+          if (!this.docs.has(key)) continue;
+          if ("sample" in frame) {
+            done = false;
+            try {
+              frames[i] = await parseSliced(frame.sample, slicer);
+            } catch (exc) {
+              this.failRemote(key, exc);
+              frames.splice(i, 1);
+            }
+            break;
+          }
+          if (seq !== 0 && seq <= this.docs.seqOf(key)) continue;
+          const base =
+            bases.get(key) ?? this.rebases.get(key)?.base ?? this.docs.get(key);
+          if (base == null) continue;
+          let slices = this.findSlices(base, frame.actions);
+          if (slices == null) {
+            done = false;
+            slices = await this.reduceSliced(base, frame.actions, slicer);
+            this.slices.push(slices);
+          }
+          try {
+            bases.set(key, slices.result().next);
+          } catch {
+            // The frame reports the error when it applies.
+          }
+        }
+        // Once only, so changes of the base cannot hold the frames back.
+        if (done && !paused) {
+          paused = true;
+          done = false;
+          await new scheduler.Slicer(0).pause();
+        }
+      }
+      // A new epoch fetches every cached doc, and can number its frames from the start.
+      if (this.epoch === epoch) this.applyFrames(frames, parse);
+      else
+        frames.forEach(({ key, dispatchKey }) => {
+          this.confirm(key, dispatchKey);
+          this.markFetch(key);
+          if (this.docs.has(key)) this.refetch(key);
+        });
+    } finally {
+      this.slices = [];
+    }
+  }
+
+  private applyFrames(
+    frames: Array<Frame<Key, Action>>,
+    parse: Parsers<Key, Action>["parse"],
+  ): void {
+    this.docs.batch(() =>
+      frames.forEach((frame) => {
+        const { key, seq, dispatchKey } = frame;
+        let { actions } = frame;
+        // An earlier frame can create the doc after the skim.
+        if ("sample" in frame && this.docs.has(key))
+          try {
+            ({ actions } = parse(frame.sample));
+          } catch (exc) {
+            this.failRemote(key, exc);
+            return;
+          }
+        this.applyRemote(key, seq, dispatchKey, actions);
+      }),
+    );
+  }
+
+  private failRemote(key: Key, exc: unknown): void {
+    this.params.onError(
+      new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
+    );
+    this.refetch(key);
+  }
+
+  // Returns whether a sample, as the Core sent it, edits a doc that the store does not
+  // hold and that no list needs.
+  private canSkim(sample: unknown): sample is record.Unknown {
+    if (!narrow.isObject(sample)) return false;
+    const { key, actions } = sample as Partial<Frame<Key, Action>>;
+    if (key == null || this.docs.has(key) || !Array.isArray(actions)) return false;
+    return !actions.some(
+      (action, i) =>
+        (i === 0 && (action as { type?: string }).type === "create") ||
+        this.params.listed(action),
+    );
   }
 
   private skipFrame(
@@ -1779,7 +2115,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     }
     const r = this.rebases.get(key);
     if (r == null) {
-      const applied = this.params.reduce(doc, actions);
+      const applied = this.reduceFrame(doc, actions);
       this.docs.mirrorSet(key, applied.next, seq);
       this.markRemoteTouched(key, touchedBy(applied));
       return;
@@ -1850,24 +2186,60 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.undos.subscribe(() => callback(), key);
   }
 
+  /** See {@link Retriever.onEdit}. */
+  onEdit(callback: (actions: Action[]) => void, key: Key): destructor.Destructor {
+    return this.edits.onChange((edit) => {
+      if (edit.key === key) callback(edit.actions);
+    });
+  }
+
   /**
    * Builds a channel listener that applies broadcast action frames from the
-   * given channel to this controller. Registered via {@link query.Cache.listen}.
+   * given channel to this controller. Registered via {@link query.Cache.listen}. For a
+   * doc that the store does not hold, onChange gets a frame with no actions, unless
+   * they create the doc or change a listed field.
    */
   listener(
     channel: string,
     schema: z.ZodType<Frame<Key, Action>>,
-  ): query.Listener<z.ZodType<Frame<Key, Action>>> {
+  ): Listener<Key, Action> {
+    const parse = (sample: unknown): Frame<Key, Action> =>
+      zod.parse(schema, caseconv.snakeToCamel(sample, { schema }));
+    const parseSliced = async (
+      sample: unknown,
+      slicer: scheduler.Slicer,
+    ): Promise<Frame<Key, Action>> => {
+      if (!narrow.isObject(sample) || !("actions" in sample)) return parse(sample);
+      const { actions } = sample;
+      if (!Array.isArray(actions)) return parse(sample);
+      const frame = parse({ ...sample, actions: [] });
+      for (const action of actions) {
+        frame.actions.push(...parse({ ...sample, actions: [action] }).actions);
+        await slicer.pause();
+      }
+      return frame;
+    };
     return {
       channel,
       records: this.docs.name,
       schema,
+      skim: (sample): SkimmedFrame<Key, Action> | undefined => {
+        if (!this.canSkim(sample)) return undefined;
+        const frame = parse({ ...sample, actions: [] });
+        // The schema can give the key another form.
+        if (this.docs.has(frame.key)) return undefined;
+        return { ...frame, sample };
+      },
+      parseSliced,
       onChange: (frames) => {
-        this.docs.batch(() =>
-          frames.forEach(({ key, seq, dispatchKey, actions }) =>
-            this.applyRemote(key, seq, dispatchKey, actions),
-          ),
+        const small = frames.every(
+          (frame) =>
+            frame.actions.length <= SLICE_ACTIONS &&
+            // A fetch can cache the doc after the skim.
+            !("sample" in frame && this.docs.has(frame.key)),
         );
+        if (small) return this.applyFrames(frames, parse);
+        return this.applySliced(frames, { parse, parseSliced });
       },
       onInvalid: (raw) => {
         const keyed = query.keyedZ.safeParse(raw);

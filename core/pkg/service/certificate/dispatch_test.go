@@ -135,10 +135,16 @@ var _ = Describe("Dispatch", func() {
 			}, "a PEM change"),
 			Entry("with an empty PEM", func() certificate.Action {
 				return replace("")
-			}, "holds no certificate"),
+			}, "must be PEM text that starts with -----BEGIN CERTIFICATE-----"),
+			Entry("whose first certificate is cut", func() certificate.Action {
+				return replace(
+					newCertificate(key, "b", time.Hour)[:200] + "\n" +
+						newCertificate(key, "c", time.Hour),
+				)
+			}, "pem: is damaged or incomplete. Copy the whole certificate again."),
 			Entry("with a PEM that holds a private key", func() certificate.Action {
 				return replace(string(encodeKey(newKey())))
-			}, "Send a private key as private_key_pem"),
+			}, "contains a private key. Remove it, and keep only certificates."),
 		)
 
 		It(

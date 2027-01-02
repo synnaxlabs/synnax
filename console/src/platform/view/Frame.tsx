@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,8 +59,8 @@ const ZERO_VARIANTS: {
   [K in view.Type]: Omit<Extract<view.View, { type: K }>, keyof view.Base>;
 } = {
   range: { type: "range", sort: "newest", layout: "tree" },
-  status: { type: "status", sort: "newest" },
-  channel: { type: "channel", grouping: "folder" },
+  status: { type: "status", sort: "severity" },
+  channel: { type: "channel", sort: "name", grouping: "folder" },
 };
 
 /**
@@ -327,6 +327,7 @@ const Strip = ({ onContextMenu, icon, onAnchorChange }: StripProps): ReactElemen
     <Tabs.Selector
       ref={ref}
       aria-label="Views"
+      className={CSS.BE("view", "strip")}
       variant="text"
       size="medium"
       sizing="content"

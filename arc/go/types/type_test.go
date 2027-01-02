@@ -176,6 +176,30 @@ var _ = Describe("Types", func() {
 		})
 	})
 
+	Describe("Struct constructor", func() {
+		fields := types.Params{
+			{Name: "pt", Type: types.Chan(types.F32())},
+			{Name: "limit", Type: types.F32()},
+		}
+
+		It("Should create a struct type with its name and its fields", func() {
+			t := types.Struct("tank", fields)
+			Expect(t.Kind).To(Equal(types.KindStruct))
+			Expect(t.Name).To(Equal("tank"))
+			Expect(t.Inputs).To(Equal(fields))
+			Expect(types.Zero(t)).To(BeNil())
+		})
+
+		It("Should compare two struct types by name", func() {
+			Expect(types.Equal(
+				types.Struct("tank", fields), types.Struct("tank", fields[:1]),
+			)).To(BeTrue())
+			Expect(types.Equal(
+				types.Struct("tank", fields), types.Struct("pump", fields),
+			)).To(BeFalse())
+		})
+	})
+
 	Describe("Telem Conversions", func() {
 		DescribeTable("FromTelem should convert telem types to arc types",
 			func(telemType telem.DataType, expected types.Type) {
@@ -281,5 +305,33 @@ var _ = Describe("Types", func() {
 			Entry("chan", types.Chan(types.I64())),
 			Entry("invalid", types.Type{}),
 		)
+	})
+
+	Describe("WithUnitOf", func() {
+		constraint := types.NumericConstraint()
+		tv := types.Variable("T", &constraint)
+
+		It("Should not change the variable", func() {
+			Expect(types.HasUnitOf(types.WithUnitOf(types.F64(), tv))).To(BeTrue())
+			Expect(types.HasUnitOf(tv)).To(BeFalse())
+		})
+
+		It("Should name the number type and where its unit comes from", func() {
+			Expect(types.WithUnitOf(types.F64(), tv).String()).
+				To(Equal("f64 in the unit of the input"))
+		})
+
+		It("Should compare the number type", func() {
+			t := types.WithUnitOf(types.F64(), tv)
+			Expect(types.Equal(t, types.WithUnitOf(types.F64(), tv))).To(BeTrue())
+			Expect(types.Equal(t, types.WithUnitOf(types.F32(), tv))).To(BeFalse())
+			Expect(types.Equal(t, tv)).To(BeFalse())
+			Expect(types.Equal(tv, t)).To(BeFalse())
+		})
+
+		It("Should give the number type as the concrete type", func() {
+			Expect(types.Concrete(types.WithUnitOf(types.F32(), tv))).
+				To(Equal(types.F32()))
+		})
 	})
 })

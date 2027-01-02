@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
@@ -309,7 +310,7 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(changes(ctx, all)).To(BeEmpty())
 		})
 
-		It("Should not list a file that an unpushed commit removed", func(
+		It("Should not list a file that a commit before the push removed", func(
 			ctx SpecContext,
 		) {
 			createLog(ctx, "Alarms", nil)
@@ -714,6 +715,127 @@ var _ = Describe("The changes of the Core", func() {
 				HaveField("Change", impact.UnitChangeCreate),
 			)))
 			Expect(plan(ctx, commit(ctx)).Lines).To(BeEmpty())
+		})
+
+		Describe("The retention rule of a folder", func() {
+			const (
+				channels = folder + "/channels/sensors/channels.json"
+				ofFolder = folder + "/channels/sensors/folder.json"
+			)
+			var (
+				sensors group.Group
+				feed    channel.Channel
+			)
+			createRule := func(ctx SpecContext) retention.Rule {
+				GinkgoHelper()
+				r := retention.Rule{
+					Target: new(sensors.ResourceID()), Keep: new(30 * telem.Day),
+				}
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Retention.NewWriter(tx).Create(ctx, &r)
+				})
+				return r
+			}
+			deleteRule := func(ctx SpecContext, r retention.Rule) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Retention.NewWriter(tx).Delete(ctx, r.Key)
+				})
+			}
+			deleteFeed := func(ctx SpecContext) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Channel.NewWriter(tx).Delete(ctx, feed.Key(), false)
+				})
+			}
+			BeforeEach(func(ctx SpecContext) {
+				commit(ctx)
+				sensors = group.Group{
+					Name: "Sensors", Parent: new(rig.ResourceID()),
+					Scope: resource.TypeChannel,
+				}
+				feed = virtual("feed_pt")
+				e.write(ctx, func(tx gorp.Tx) error {
+					w := e.Channel.NewWriter(tx)
+					return errors.Join(
+						e.Group.NewWriter(tx).Create(ctx, &sensors),
+						w.Create(ctx, &feed),
+						w.SetGroup(ctx, &sensors.Key, feed.Key()),
+					)
+				})
+			})
+
+			It("Should go with the new name of the folder", func(ctx SpecContext) {
+				commit(ctx)
+				createRule(ctx)
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Group.NewWriter(tx).Rename(ctx, sensors.Key, "SENSORS")
+				})
+				hash := commit(ctx)
+				Expect(inGit(ctx, hash)).To(HaveKeyWithValue(ofFolder, SatisfyAll(
+					ContainSubstring(`"SENSORS"`), ContainSubstring(`"30d"`),
+				)))
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
+			})
+
+			It("Should need a channel of the folder in Git", func(ctx SpecContext) {
+				createRule(ctx)
+				Expect(tryCommit(ctx, ofRig(ofFolder), all)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						ofFolder+" needs a file of a channel in its folder too",
+					)),
+				))
+				hash := commit(ctx, ofFolder, channels)
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
+			})
+
+			It("Should go with the last channel of the folder", func(ctx SpecContext) {
+				createRule(ctx)
+				commit(ctx)
+				deleteFeed(ctx)
+				Expect(inGit(ctx, commit(ctx, channels))).
+					ToNot(HaveKey(HavePrefix(folder + "/channels/")))
+			})
+
+			It("Should go with the last channel beside a README", func(
+				ctx SpecContext,
+			) {
+				readme := folder + "/channels/sensors/README.md"
+				createRule(ctx)
+				commit(ctx)
+				push(ctx)
+				theirs(ctx, func(on files) { on[readme] = "# Sensors" })
+				deleteFeed(ctx)
+				Expect(inGit(ctx, commit(ctx, channels))).
+					To(SatisfyAll(HaveKey(readme), Not(HaveKey(ofFolder))))
+			})
+
+			It("Should leave the name of the folder", func(ctx SpecContext) {
+				rule := createRule(ctx)
+				commit(ctx)
+				deleteRule(ctx, rule)
+				Expect(changes(ctx, all)).To(HaveExactElements(
+					changeOf(ofFolder, unit.ChangeKindChanged),
+				))
+				Expect(
+					inGit(ctx, commit(ctx)),
+				).To(HaveKeyWithValue(ofFolder, SatisfyAll(
+					ContainSubstring(`"Sensors"`), Not(ContainSubstring("retention")),
+				)))
+			})
+
+			It("Should go with a name that the directory has", func(ctx SpecContext) {
+				rule := createRule(ctx)
+				commit(ctx)
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Group.NewWriter(tx).Rename(ctx, sensors.Key, "sensors")
+				})
+				deleteRule(ctx, rule)
+				hash := commit(ctx, channels, ofFolder)
+				Expect(inGit(ctx, hash)).ToNot(HaveKey(ofFolder))
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
+			})
 		})
 
 		It("Should keep the folder of a renamed project", func(ctx SpecContext) {

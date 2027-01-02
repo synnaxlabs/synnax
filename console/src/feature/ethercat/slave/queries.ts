@@ -16,6 +16,7 @@ import {
   findClash,
   retrieveHolders,
 } from "@/feature/ethercat/device/identifier";
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "EtherCAT slave";
 
@@ -151,6 +152,20 @@ export const { useUpdate: useChangeIdentifier } =
       return data;
     },
   });
+
+export const useReplace = Device.createUseReplace({
+  name: RESOURCE_NAME,
+  replace: async (client, { key, replacement }) =>
+    await client.ethercat.slaves.replace(key, replacement),
+  // The Core stops every task on the bus.
+  affected: async (client, key) => {
+    const { master } = await client.ethercat.slaves.retrieve({ key });
+    const slaves = await client.ethercat.slaves.retrieve({
+      where: { master: { eq: master } },
+    });
+    return slaves.map((s) => ethercat.slave.resourceID(s.key));
+  },
+});
 
 export type DeleteParams = ethercat.slave.Key | ethercat.slave.Key[];
 

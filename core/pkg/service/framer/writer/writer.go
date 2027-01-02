@@ -68,8 +68,9 @@ const (
 	// AlwaysIndexPersistOnAutoCommit syncs every auto commit. Re-exported from
 	// [writer.AlwaysIndexPersistOnAutoCommit].
 	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
-	// CommandEndDomain represents a call to Writer.EndDomain. Re-exported from
-	// [writer.CommandEndDomain].
+	// CommandEndDomain represents a call to Writer.EndDomain. A writer of this service
+	// refuses a key that is no clock of the writer, and no keys at all, with a
+	// validation error. Re-exported from [writer.CommandEndDomain].
 	CommandEndDomain = writer.CommandEndDomain
 )
 

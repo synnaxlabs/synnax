@@ -291,12 +291,13 @@ x::errors::Error Scanner::check_health(
         warn(failure_message(err, cfg, "Failed to read certificate"), err.data());
         return err;
     }
-    std::string parked;
+    std::string unconfirmed;
+    if (cfg.server_certificate_unconfirmed && cfg.server_certificate.has_value())
+        unconfirmed = cfg.server_certificate->thumbprint();
     const auto previous = this->checked[key];
     const bool pin = cfg.secured() && !cfg.certificate_validation_disabled &&
                      !cfg.server_certificate.has_value();
-    if (pin || !server.unresolved.empty() ||
-        this->conn_pool->last_reply(cfg) <= previous) {
+    if (pin || this->conn_pool->last_reply(cfg) <= previous) {
         auto [conn, conn_err] = pin ? this->conn_pool->acquire_for_pin(
                                           cfg,
                                           SCAN_LOG_PREFIX
@@ -322,24 +323,23 @@ x::errors::Error Scanner::check_health(
                     cert->pem()
                 );
                 if (!err)
-                    err = this->ctx->client->opcua.servers
-                              .dispatch(
-                                  server.key,
-                                  {srv::pin({
-                                      .endpoint = cfg.endpoint,
-                                      .policy = cfg.security_policy,
-                                      .certificate = certificate,
-                                  })}
-                              )
-                              .second;
+                    err = this->ctx->client->opcua.servers.dispatch(
+                        server.key,
+                        {srv::pin({
+                            .endpoint = cfg.endpoint,
+                            .policy = cfg.security_policy,
+                            .certificate = certificate,
+                            .unconfirmed = true,
+                        })}
+                    );
                 if (err) {
                     status.variant = synnax::status::VARIANT_WARNING;
                     status.message = "Failed to save server certificate";
                     status.description = err.data();
                     return err;
                 }
+                unconfirmed = cert->thumbprint();
             }
-        parked = this->resolve(server, conn);
     } else
         this->checked[key] = x::telem::Timestamp::now();
 
@@ -360,65 +360,14 @@ x::errors::Error Scanner::check_health(
                              this->renewal.thumbprint + " on the server before " +
                              current.certificate.not_after().iso8601() +
                              ", when the current certificate expires.";
-    } else if (!parked.empty()) {
+    } else if (!unconfirmed.empty()) {
         status.variant = synnax::status::VARIANT_WARNING;
-        status.message = "Failed to resolve node IDs";
-        status.description = parked;
+        status.message = "Server certificate trusted automatically";
+        status.description = "No person has checked the certificate " + unconfirmed +
+                             ". Edit the connection of the device and compare the "
+                             "thumbprint with the one that the server shows.";
     }
     return x::errors::NIL;
-}
-
-std::string
-Scanner::resolve(const srv::Server &server, connection::Pool::Connection &conn) const {
-    if (server.unresolved.empty()) return "";
-    const auto timeout = std::chrono::milliseconds(
-        connection::from_server(server.connection).client_timeout_ms
-    );
-    if (const auto err = read_namespaces(
-            conn,
-            std::chrono::steady_clock::now() + timeout
-        ))
-        return "Failed to read the namespaces of the server: " + err.data();
-    const auto &namespaces = conn.server().namespaces;
-    std::string parked;
-    const auto park = [&parked](const std::string &from, const std::string &why) {
-        if (!parked.empty()) parked += ' ';
-        parked += "Node " + from + " stays unresolved: " + why + ".";
-    };
-    for (const auto &entry: server.unresolved) {
-        const auto [key, from] = std::visit(
-            [](const auto &binding) { return std::pair{binding.key, binding.node}; },
-            entry
-        );
-        auto [node, parse_err] = types::NodeId::parse(from);
-        const auto id = parse_err ? std::nullopt : node.resolve(namespaces);
-        if (!id.has_value()) {
-            park(from, "it is not a valid node ID");
-            continue;
-        }
-        const auto to = types::NodeId::to_string(*id, namespaces);
-        if (to.starts_with("ns=")) {
-            const auto ns = id->namespaceIndex;
-            const bool listed = ns < namespaces.size() && !namespaces[ns].empty();
-            park(
-                from,
-                listed ? "the URI of its namespace is not valid UTF-8"
-                       : "the server lists no namespace with its index"
-            );
-            continue;
-        }
-        const auto action = srv::resolve({
-            .key = key,
-            .from = from,
-            .node = to,
-            .endpoint = server.connection.endpoint,
-        });
-        if (const auto err = this->ctx->client->opcua.servers
-                                 .dispatch(server.key, {action})
-                                 .second)
-            park(from, err.data());
-    }
-    return parked;
 }
 
 x::errors::Error Scanner::renew_certificate(const std::vector<srv::Server> &servers) {
