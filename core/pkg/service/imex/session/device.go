@@ -123,10 +123,13 @@ func (w *unitApply) freeDevices(
 		export: w.stored.export, recs: w.stored.recs.in(resource.ID{}),
 	}
 	devices, err := global.devices(types...)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range devices {
 		free[r.id] = r
 	}
-	return free, err
+	return free, nil
 }
 
 // devices returns the devices of types in the unit of t that the subject can read,

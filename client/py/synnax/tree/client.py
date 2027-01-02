@@ -106,7 +106,8 @@ class CopyPlan:
     Attributes:
         lines: Are the devices of the archive, and each other record with a link that
             the Core has no match for, sorted by path. The copy leaves out a device
-            whose choice is ``"keep"``. A line with no choice needs a pick of its rack.
+            whose choice is ``"keep"``. A confirmed device whose line has no choice
+            needs its rack in the pick too.
     """
 
     lines: list[UnitLine]

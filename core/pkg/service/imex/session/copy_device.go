@@ -39,7 +39,8 @@ func withPicked(files map[string]string, picks []impact.CopyPick) map[string]str
 }
 
 // pickDevices keeps picks by their files. It returns a validation error for each second
-// pick for one file, and for each pick for a file that is not that of a device.
+// pick for one file, for each pick for a file that is not that of a device, and for
+// each pick that changes a device and leaves it out.
 func (f *ProjectFiles) pickDevices(picks []impact.CopyPick) error {
 	devices := make(set.Set[string])
 	for _, rec := range slices.Concat(f.carried, f.records) {
@@ -61,6 +62,17 @@ func (f *ProjectFiles) pickDevices(picks []impact.CopyPick) error {
 				validate.ErrValidation,
 				"no file of a device is at %q, so a pick has no effect",
 				p.Path,
+			))
+		}
+		applies := p.Device != nil ||
+			(p.Choice != nil && *p.Choice == impact.UnitChoiceApply)
+		if !applies && (p.File != nil || p.Rack != nil) {
+			wrong = append(wrong, errors.Wrapf(
+				validate.ErrValidation,
+				"the pick for %q changes the device and leaves it out, so it needs the "+
+					"choice %q",
+				p.Path,
+				impact.UnitChoiceApply,
 			))
 		}
 	}
@@ -229,7 +241,7 @@ func (w *copyWriter) deviceLine(rec fileRecord) (impact.UnitLine, error) {
 	if err != nil {
 		return impact.UnitLine{}, err
 	}
-	_, err = rec.env.MapLinks(recordLinks(format), func(
+	if _, err = rec.env.MapLinks(recordLinks(format), func(
 		link imex.Link,
 		at []string,
 		name imex.Name,
@@ -241,8 +253,10 @@ func (w *copyWriter) deviceLine(rec fileRecord) (impact.UnitLine, error) {
 			})
 		}
 		return name, true, err
-	})
-	return l, err
+	}); err != nil {
+		return impact.UnitLine{}, err
+	}
+	return l, nil
 }
 
 // listUnmatched lists the link of rec at at in the line of rec, which it adds when rec
@@ -275,16 +289,20 @@ func (w *copyWriter) listUnmatched(
 }
 
 // newCopyLine returns the line of rec, which makes its record.
-func newCopyLine(rec fileRecord) (l impact.UnitLine, err error) {
-	l = impact.UnitLine{
-		Path:   rec.linePath(),
-		Type:   rec.typ,
-		Change: impact.UnitChangeCreate,
-		Side:   impact.UnitSideFiles,
-		Choice: new(impact.UnitChoiceApply),
+func newCopyLine(rec fileRecord) (impact.UnitLine, error) {
+	after, afterText, err := contents(rec)
+	if err != nil {
+		return impact.UnitLine{}, err
 	}
-	l.After, l.AfterText, err = contents(rec)
-	return l, err
+	return impact.UnitLine{
+		Path:      rec.linePath(),
+		Type:      rec.typ,
+		Change:    impact.UnitChangeCreate,
+		Side:      impact.UnitSideFiles,
+		Choice:    new(impact.UnitChoiceApply),
+		After:     after,
+		AfterText: afterText,
+	}, nil
 }
 
 // sortLines sorts the lines of the copy by path.

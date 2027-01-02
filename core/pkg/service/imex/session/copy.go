@@ -666,7 +666,10 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 			})
 		}
 	}
-	return out, errors.Join(wrong...)
+	if err := errors.Join(wrong...); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // find returns the stored record in the place of rec. ok is false when there is none

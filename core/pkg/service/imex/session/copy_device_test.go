@@ -543,6 +543,17 @@ var _ = Describe("Copier with devices", func() {
 		})
 	})
 
+	It("Should refuse a changed file with no choice", func(ctx SpecContext) {
+		Expect(copierOf(to).ReadProject(ctx, files, []impact.CopyPick{{
+			Path: plcFile, File: new(files[plcFile]),
+		}})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				`the pick for "`+plcFile+`" changes the device and leaves it out`,
+			)),
+		))
+	})
+
 	DescribeTable("Should refuse picks with", func(
 		ctx SpecContext, picks []impact.CopyPick, message string,
 	) {
@@ -557,6 +568,12 @@ var _ = Describe("Copier with devices", func() {
 			Path: root + "devices/new.json",
 			File: new("{}"),
 		}}, `no file of a device is at "`+root+`devices/new.json"`),
+		Entry("a rack and no choice", []impact.CopyPick{{
+			Path: plcFile, Rack: new(embeddedRack),
+		}}, `the pick for "`+plcFile+`" changes the device and leaves it out`),
+		Entry("a rack for a device that it leaves out", []impact.CopyPick{{
+			Path: plcFile, Rack: new(embeddedRack), Choice: new(impact.UnitChoiceKeep),
+		}}, `the pick for "`+plcFile+`" changes the device and leaves it out`),
 		Entry("one path twice", []impact.CopyPick{confirm(plcFile), confirm(plcFile)},
 			`"`+plcFile+`" has more than one pick`),
 	)

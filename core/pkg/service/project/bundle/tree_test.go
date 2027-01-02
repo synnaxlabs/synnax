@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -163,6 +164,24 @@ var _ = Describe("Tree", func() {
 			Entry("the project", resource.TypeProject),
 			Entry("a panel", resource.TypePanel),
 			Entry("an Arc", resource.TypeArc),
+		)
+
+		It(
+			"Should refuse a device that the subject cannot read",
+			func(ctx SpecContext) {
+				skid := rack.Rack{Name: "Skid"}
+				plc := modbustestutil.NewServer(0)
+				Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := l.Rack.NewWriter(tx).Create(ctx, &skid); err != nil {
+						return err
+					}
+					plc.Rack, plc.Project = skid.Key, &stand
+					return l.Modbus.Servers.NewWriter(tx).Create(ctx, &plc)
+				})).To(Succeed())
+				Expect(l.Bundle.Export(ctx, core, stand, func(id resource.ID) bool {
+					return id != plc.ResourceID()
+				})).Error().To(HaveField("Refused", plc.ResourceID()))
+			},
 		)
 
 		It("Should refuse a calculation when the subject cannot read a channel of it",

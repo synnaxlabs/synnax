@@ -320,7 +320,10 @@ describe("Tree", () => {
     /** Returns the export of a project with one device, which the Core then deletes. */
     const createArchive = async () => {
       const suffix = id.create();
-      const rack = await client.racks.create({ name: `tree-copy-${suffix}` });
+      const rack = await client.racks.create({
+        name: `tree-copy-${suffix}`,
+        integrations: ["modbus"],
+      });
       const project = await client.projects.create({ name: `Stand ${suffix}` });
       const name = `PLC ${suffix}`;
       const server = await client.modbus.servers.create({
