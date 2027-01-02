@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,6 +105,11 @@ export const differ = (a: string, b: string): boolean => {
   );
 };
 
+// As shares of a size: how far stray digits can move an answer, and half a step of a
+// float32 sample, within which the sample can stand for the exact value.
+const MAX_STRAY = 1e-15;
+const HALF_STEP_32 = 2 ** -24;
+
 // The most digits that a person types in a setting, and how far a conversion there and
 // back can move it, as a share of its size.
 const TYPED_DIGITS = 10;
@@ -149,6 +154,8 @@ export class Conversion {
   // The zeros of the two units, or 0 when the ratio alone converts.
   private readonly fromZero: number;
   private readonly toZero: number;
+  /** What zero in the old unit is in the new unit. */
+  readonly offset: number;
 
   private constructor(
     private readonly from: Unit,
@@ -162,6 +169,7 @@ export class Conversion {
     const shift = to.zero - (from.zero * this.up) / this.down;
     const shifts = Math.abs(shift) > 1e-12 * Math.abs(to.zero);
     [this.fromZero, this.toZero] = shifts ? [from.zero, to.zero] : [0, 0];
+    this.offset = shifts ? shift : 0;
   }
 
   /**
@@ -175,9 +183,19 @@ export class Conversion {
     return new Conversion(a, b);
   }
 
-  /** @returns value in the new unit. */
-  value(value: number): number {
-    return ((value - this.fromZero) * this.up) / this.down + this.toZero;
+  /**
+   * @param dataType - The data type that stored value, if one did.
+   * @returns value in the new unit. A whole answer has no stray digits: 4.1 bar is 410
+   * kPa, and not 409.99999999999994.
+   */
+  value(value: number, dataType?: DataType): number {
+    const next = ((value - this.fromZero) * this.up) / this.down + this.toZero;
+    const whole = Math.round(next);
+    const halfStep = dataType?.equals(DataType.FLOAT32) ? HALF_STEP_32 : 0;
+    const stray =
+      MAX_STRAY * (Math.abs(whole) + Math.abs(this.offset)) +
+      halfStep * Math.abs(whole - this.offset);
+    return Math.abs(next - whole) <= stray ? whole : next;
   }
 
   /**
@@ -227,11 +245,6 @@ export class Conversion {
   /** What a step of one in the old unit is in the new unit. */
   get slope(): number {
     return this.up / this.down;
-  }
-
-  /** What zero in the old unit is in the new unit. */
-  get offset(): number {
-    return this.value(0);
   }
 
   /** @returns the conversion from the new unit back to the old one. */

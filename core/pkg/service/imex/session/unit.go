@@ -106,7 +106,7 @@ func typesOf(folder string) []resource.Type {
 	if folder == "" {
 		return treeTypes
 	}
-	return copyTypes
+	return projectTypes
 }
 
 // readUnits returns the records of files, the files of a tree, by their units. lift is
@@ -263,7 +263,9 @@ type unitApply struct {
 	// stored writes the files of the unit as the Core holds them before the apply.
 	stored *Tree
 	lines  []*unitLine
-	res    UnitResult
+	// unmatched holds the links that leave left out, by the file that holds them.
+	unmatched map[string][]impact.UnmatchedLink
+	res       UnitResult
 }
 
 // start makes the writer of w. For the files of a new project, it makes the project
@@ -288,8 +290,32 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 		project:     owner,
 		retrievable: w.request.Retrievable,
 		allows:      w.request.Allows,
+		leave:       w.leave,
 	})
 	return nil
+}
+
+// leave leaves out a link of a device to a secret or a certificate that the Core does
+// not have, and lists it. A person makes the two apart from the files, which hold no
+// value, so a device can come first.
+func (w *unitApply) leave(
+	rec fileRecord,
+	t resource.Type,
+	at []string,
+	name imex.Name,
+) (bool, error) {
+	if !resource.IsDevice(rec.typ) ||
+		t != resource.TypeSecret && t != resource.TypeCertificate {
+		return false, nil
+	}
+	found, err := w.recs.named(t, name.Text)
+	if err != nil || len(found) > 0 {
+		return false, err
+	}
+	w.unmatched[rec.file] = append(w.unmatched[rec.file], impact.UnmatchedLink{
+		Field: strings.Join(at, "."), Type: t, Name: name.Text,
+	})
+	return true, nil
 }
 
 // readBase returns the records of the files that the unit applied last, or none when it

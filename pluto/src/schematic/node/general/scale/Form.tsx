@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,8 +32,8 @@ export const ScaleForm = (props: FormProps): ReactElement => (
       inputProps={LENGTH_INPUT_PROPS}
     />
     <Form.NegatedSwitchField
-      path={path.valueHidden}
-      label="Value"
+      path={path.readoutHidden}
+      label="Readout"
       padHelpText={false}
     />
     <Form.NegatedSwitchField

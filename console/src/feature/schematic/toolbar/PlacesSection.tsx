@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,6 +46,7 @@ import {
 import { CSS } from "@/platform/css";
 import { MultiEdit } from "@/platform/multiedit";
 
+type Body = Schematic.Node.Places.Body;
 type Items = Schematic.Node.Places.Placeable[];
 type Side = Schematic.Node.Places.Side;
 type Sides = Schematic.Node.Places.Sides;
@@ -74,10 +75,18 @@ const clampNudge = ({ x, y }: xy.XY): xy.XY => ({
   y: bounds.clamp(NUDGE_BOUNDS, y),
 });
 
-const locatePlaced = (sides: Sides, body: box.Box): Map<string, box.Box> => {
+// The room that the picture gives the scale of a tank, in px.
+const SCALE = { gap: 3, width: 4 };
+
+const scaleOf = (config: Labeled): Body["scale"] => {
+  const side = Schematic.Node.scaleSideOf(config);
+  return side == null ? undefined : { side, ...SCALE };
+};
+
+const locatePlaced = (sides: Sides, body: Body): Map<string, box.Box> => {
   const located = new Map<string, box.Box>();
   for (const side of Object.values(sides)) {
-    const boxes = Schematic.Node.Places.locate(side, { box: body }, SIZES, SPACING);
+    const boxes = Schematic.Node.Places.locate(side, body, SIZES, SPACING);
     for (const {
       item: { itemKey },
       nudge,
@@ -91,20 +100,20 @@ const locatePlaced = (sides: Sides, body: box.Box): Map<string, box.Box> => {
 
 // An item that nobody placed is on no side. It draws beside the readout, or under the
 // body, as the schematic does when nothing is in the way.
-const locateAll = (items: Items, sides: Sides, body: box.Box): Map<string, box.Box> => {
+const locateAll = (items: Items, sides: Sides, body: Body): Map<string, box.Box> => {
   const next = locatePlaced(sides, body);
   for (const { itemKey, floating } of items) {
     const size = SIZES.get(itemKey);
     if (floating !== true || size == null || next.has(itemKey)) continue;
     const readout = next.get("readout");
-    const by = readout ?? body;
+    const by = readout ?? body.box;
     const center = box.center(by);
     let left = center.x - size.width / 2;
     let top = box.bottom(by) + SPACING.offset;
     if (readout != null) {
       top = center.y - size.height / 2;
       left =
-        box.right(readout) <= box.left(body)
+        box.right(readout) <= box.left(body.box)
           ? box.left(readout) - SPACING.gap - size.width
           : box.right(readout) + SPACING.gap;
     }
@@ -124,13 +133,14 @@ const placeBody = (
   items: Items,
   sides: Sides,
   drawing: dimensions.Dimensions,
-): box.Box => {
+  scale: Body["scale"],
+): Body => {
   const fit = fitOf(drawing);
   const size = {
     width: Math.max(MIN_BODY, drawing.width * fit),
     height: Math.max(MIN_BODY, drawing.height * fit),
   };
-  const body = box.construct(xy.ZERO, size);
+  const body = { box: box.construct(xy.ZERO, size), scale };
   const reach = box.construct(
     { x: -ROOM.width, y: -ROOM.height },
     { width: size.width + 2 * ROOM.width, height: size.height + 2 * ROOM.height },
@@ -140,10 +150,18 @@ const placeBody = (
   const right = Math.max(...all.map((b) => box.right(b)));
   const top = Math.min(...all.map((b) => box.top(b)));
   const bottom = Math.max(...all.map((b) => box.bottom(b)));
-  return box.construct(
-    { x: (PICTURE.width - left - right) / 2, y: (PICTURE.height - top - bottom) / 2 },
-    size,
-  );
+  const at = {
+    x: (PICTURE.width - left - right) / 2,
+    y: (PICTURE.height - top - bottom) / 2,
+  };
+  return { box: box.construct(at, size), scale };
+};
+
+const scaleBox = ({ box: body, scale }: Body): box.Box | null => {
+  if (scale == null) return null;
+  const { side, gap, width } = scale;
+  const x = side === "left" ? box.left(body) - gap - width : box.right(body) + gap;
+  return box.construct({ x, y: box.top(body) }, { width, height: box.height(body) });
 };
 
 const styleOf = (
@@ -216,7 +234,8 @@ const Picture = ({
   const [drag, setDrag] = useState<Drag | null>(null);
   const pressed = useRef("");
 
-  const body = placeBody(items, sides, size);
+  const body = placeBody(items, sides, size, scaleOf(config));
+  const scale = scaleBox(body);
   const boxes = locateAll(items, sides, body);
   const landingOf = ({ itemKey, offset }: Drag): { all: Spot[]; target?: Spot } => {
     const from = boxes.get(itemKey);
@@ -225,7 +244,7 @@ const Picture = ({
     const all = Schematic.Node.Places.spots(
       sidesWith(itemKey),
       itemKey,
-      { box: body },
+      body,
       SIZES,
       SPACING,
       holds,
@@ -258,9 +277,20 @@ const Picture = ({
 
   return (
     <div className={CSS.B("schematic-places")} style={PICTURE}>
-      <div className={CSS.BE("schematic-places", "body")} style={styleOf(body)} inert>
+      <div
+        className={CSS.BE("schematic-places", "body")}
+        style={styleOf(body.box)}
+        inert
+      >
         <Drawing config={config} fit={fitOf(size)} onResize={setSize} />
       </div>
+      {scale != null && (
+        <div
+          className={CSS.BE("schematic-places", "scale")}
+          style={styleOf(scale)}
+          aria-hidden
+        />
+      )}
       {landing != null && (
         <svg className={CSS.BE("schematic-places", "hints")} aria-hidden>
           {landing.all.map((spot, i) => {
@@ -398,8 +428,8 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
   const handleDrop = (itemKey: string, to: Side): void =>
     update((symbol) => {
       const { base } = symbol;
-      if (to.side === "center" && !Schematic.Node.insideOf(base).holds) return base;
-      const { drop, frameOf, layoutKey } = Schematic.Node.Places;
+      const { canHold, drop, frameOf, layoutKey } = Schematic.Node.Places;
+      if (!canHold(itemKey, to.side, Schematic.Node.insideOf(base).holds)) return base;
       const places = drop(
         base.places,
         frameOf(base),

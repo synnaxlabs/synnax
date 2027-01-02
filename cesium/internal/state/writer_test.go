@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2702,6 +2702,17 @@ var _ = Describe("Writer", func() {
 				false,
 				BeNil(),
 			))
+		})
+
+		It("Should claim a key that keys name twice once, and release it at the "+
+			"close", func(ctx SpecContext) {
+			first := open(clockWriter(100, false, 5))
+			w := inheriting(100, 5)
+			Expect(first.Close()).To(Succeed())
+			Expect(w.ClaimFree(ctx, []uint32{5, 5})).To(Equal([]uint32{5}))
+			Expect(w.ClaimFree(ctx, []uint32{5})).To(BeEmpty())
+			Expect(w.Close()).To(Succeed())
+			Expect(open(clockWriter(200, false, 5)).Close()).To(Succeed())
 		})
 
 		DescribeTable(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
-	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/set"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -227,7 +226,7 @@ func MigrateSegmentedEdgeConfig(
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
 // node; see SymbolNode. A value, a string display, and a state indicator become a
 // readout; see readoutNode. A control takes the settings it shares with the cells of a
-// table, and a gauge and a scale the settings they share; see telemNode. See
+// table, and a gauge, a scale, and a tank the settings they share; see telemNode. See
 // MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
 	n, ok, err := SymbolNode(ctx, old)
@@ -301,21 +300,7 @@ func migrateLook(
 		n := as[OffPageReferenceNodeConfig](migrated)
 		n.FillColor = fixed(o.FillColor)
 		return n
-	case v13.TankNodeConfig:
-		return migrateTankLook(o, as[TankNodeConfig](migrated))
 	}
-	return migrated
-}
-
-func migrateTankLook(old v13.TankNodeConfig, migrated TankNodeConfig) TankNodeConfig {
-	migrated.StrokeColor = fixed(old.StrokeColor)
-	migrated.FillColor = fixed(old.FillColor)
-	migrated.LevelColor = fixed(old.LevelColor)
-	migrated.AxisColor = fixed(old.AxisColor)
-	migrated.TextColor = fixed(old.TextColor)
-	migrated.TextStyle = text.FromCanvasLevel(old.Level)
-	migrated.Bounds = spatial.Endpoints(old.Bounds)
-	migrated.StalenessTimeout = vis.MigrateStalenessTimeout(old.StalenessTimeout)
 	return migrated
 }
 

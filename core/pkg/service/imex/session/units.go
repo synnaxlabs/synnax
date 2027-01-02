@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,7 +73,7 @@ func (a *Applier) Export(
 		types[resource.ID{}] = treeTypes
 	}
 	for _, key := range units.Projects {
-		types[project.ResourceID(key)] = copyTypes
+		types[project.ResourceID(key)] = projectTypes
 	}
 	for owner := range types {
 		written, err := tree.unit(owner, types[owner], shown)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,8 +12,8 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { readout } from "@/vis/readout/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { value } from "@/vis/value/aether";
 
 const readZ = z.object({
   key: z.string(),
@@ -110,9 +110,9 @@ export class Reads
     if (isEmpty && status.variant === "loading") return null;
     if (typeof data === "string") return data;
     const { names } = this.state;
-    if (names === undefined) return value.textOf(data, precision, notation);
+    if (names === undefined) return readout.textOf(data, precision, notation);
     if (names == null) return null;
     // A value with no name shows as a plain number.
-    return stateIndicator.optionOf(names, data)?.name ?? value.textOf(data);
+    return stateIndicator.optionOf(names, data)?.name ?? readout.textOf(data);
   }
 }

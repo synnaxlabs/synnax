@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,10 +52,8 @@ func (r records) Resolve(
 	return found, nil
 }
 
-// openRelay opens a relay whose channels have no unit.
+// openRelay opens a relay whose channels have no unit, unless cfg has a resolver.
 func openRelay(cfg relay.Config) *relay.Relay {
 	GinkgoHelper()
-	r := MustSucceed(relay.Open(cfg))
-	r.SetChannelResolver(records{})
-	return r
+	return MustSucceed(relay.Open(relay.Config{Resolver: records{}}, cfg))
 }

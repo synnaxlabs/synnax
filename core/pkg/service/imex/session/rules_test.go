@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -840,8 +841,15 @@ var _ = Describe("Retention rules", func() {
 		DescribeTable("Should refuse a subject without it",
 			func(ctx SpecContext, to map[string]any) {
 				setSite(unit.Files, to)
-				Expect(applyWith(ctx, c, unit, refusing)).Error().
-					To(MatchError(access.ErrDenied))
+				Expect(applyWith(ctx, c, unit, refusing)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(standFolder)),
+					// A path error would reach a client as a refusal of a value.
+					WithTransform(func(err error) bool {
+						_, ok := errors.AsType[validate.PathError](err)
+						return ok
+					}, BeFalse()),
+				))
 				Expect(kept(ctx, c)).To(HaveKeyWithValue(site.ResourceID(), "30d"))
 				MustSucceed(plan(ctx, unit))
 			},

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,8 +9,10 @@
 
 import { Status } from "@synnaxlabs/lyra/status";
 import { Channel, Synnax, Table } from "@synnaxlabs/pluto";
+import { primitive } from "@synnaxlabs/x";
 
 import { Category } from "@/feature/table/category";
+import { readsOf } from "@/feature/table/channels";
 import { Session } from "@/session";
 
 type Block = Session.Table.CopiedCell[][];
@@ -155,11 +157,18 @@ export const useClipboard = (): Clipboard => {
     },
     paste: (cellKeys, categories) => {
       const copied = getCopied();
-      const project = getCurrent()?.project;
-      if (client == null || copied == null) return;
+      const current = getCurrent();
+      if (client == null || copied == null || current == null) return;
+      const { cells, inlines } = copied;
+      const channels = [...cells.flat(), ...current.rows.flatMap((row) => row.cells)]
+        .flatMap(({ config }) =>
+          "commandChannel" in config ? config.commandChannel : readsOf(config),
+        )
+        .filter(primitive.isNonZero);
       handleError(async () => {
-        const { cells, inlines } = copied;
-        const block = await client.references.fit(cells, project, inlines);
+        const block = await client.references.fit(cells, current.project, inlines);
+        // The units come from the cache, which can miss a channel of another window.
+        await client.channels.retrieve({ where: { key: { in: channels } } });
         pasteBlock(block, cellKeys, categories);
       }, "Failed to paste properties");
     },
