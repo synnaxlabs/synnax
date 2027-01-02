@@ -34,6 +34,7 @@ import {
   InvalidTokenError,
   isConnectionError,
   KeyExchangeRefused,
+  LicenseEditionError,
   LicenseError,
   LicenseFingerprintError,
   LicenseLimitError,
@@ -179,6 +180,11 @@ describe("error", () => {
         LicenseFingerprintError.TYPE,
         new LicenseFingerprintError("message"),
         LicenseFingerprintError,
+      ],
+      [
+        LicenseEditionError.TYPE,
+        new LicenseEditionError("message"),
+        LicenseEditionError,
       ],
       [LicenseLimitError.TYPE, new LicenseLimitError("message"), LicenseLimitError],
     ];

@@ -55,10 +55,11 @@ for await (const frame of streamer) {
 }
 ```
 
-The loop waits for each frame. `await using` closes the streamer when the block ends,
-also when the code throws an error. It needs Node.js 24, Chrome 134, Firefox 141, Safari
-27.3, or later, unless your build tool compiles it to older JavaScript. Elsewhere, call
-`close` in a `finally` block.
+The loop waits for each frame. A `break` leaves the streamer open, so you can read more
+frames later. `await using` closes the streamer when the block ends, also when the code
+throws an error. It needs Node.js 24, Chrome 134, Firefox 141, Safari 27.3, or later,
+unless your build tool compiles it to older JavaScript. Elsewhere, call `close` in a
+`finally` block.
 
   </Fragment>
 
@@ -402,7 +403,8 @@ declared with `await using` closes when its block ends.
   each run of drops, and once each time the Core finds that the access changed, which
   can cover several access changes. `ranges` maps each channel that lost samples to the
   time range of those samples. A zero range means that the time is unknown, and `ranges`
-  is undefined when the Core sends no ranges. The stream continues.
+  is undefined when the Core sends no ranges. The stream continues. The default logs a
+  warning on the console.
 </Field.Item>
 
 <Field.Item name="unit" id="typescript-unit" type="string | Record<string, string>">

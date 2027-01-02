@@ -390,13 +390,13 @@ export class Client {
 
   async readLatest(
     channel: channel.Lookup | channel.Payload,
-    n: number,
+    n?: number,
     opts?: ReadLatestOptions,
   ): Promise<MultiSeries>;
 
   async readLatest(
     channels: channel.Params,
-    n: number,
+    n?: number,
     opts?: ReadLatestOptions,
   ): Promise<Frame>;
 

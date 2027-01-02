@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NotFoundError, query } from "@/index";
 import { SyntheticCore } from "@/testutil";
@@ -293,6 +293,18 @@ describe("SyntheticCore", () => {
         ]),
       ]);
       expect(frame.get(core.index.key).series[0].at(0)).toEqual(1010n * MS);
+      streamer.close();
+    });
+
+    it("should warn on the console for a missed marker with no onMissed", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+      const core = createCore();
+      const streamer = core.openStreamer({ channels: [core.index.key] });
+      core.advance(TimeSpan.milliseconds(10), false);
+      core.advance(TimeSpan.milliseconds(10));
+      await streamer.read();
+      expect(warn).toHaveBeenCalledTimes(1);
       streamer.close();
     });
   });

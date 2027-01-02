@@ -242,8 +242,9 @@ export class Iterator {
 
   /**
    * Closes the iterator. An iterator MUST be closed after use: declare it with
-   * `await using`, or close it in a `finally` block. If the iterator is not closed, it
-   * may leak resources.
+   * `await using`, or close it in a `finally` block. A `for await` loop over the
+   * iterator closes it when the loop ends, also through a break or an error. If the
+   * iterator is not closed, it may leak resources.
    * @throws the error that stopped the iterator, if a read failed.
    */
   async close(): Promise<void> {
@@ -296,5 +297,11 @@ class IteratorIterator implements AsyncIterator<Frame> {
       await this.iter.close();
       throw errors.fromUnknown(e);
     }
+  }
+
+  // A for await loop calls return when a break, a return, or an error ends it early.
+  async return(): Promise<IteratorResult<Frame, any>> {
+    await this.iter.close();
+    return { done: true, value: undefined };
   }
 }

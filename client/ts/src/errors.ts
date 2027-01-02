@@ -515,6 +515,12 @@ export class InvalidLicenseError extends /* @__PURE__ */ LicenseError.sub("inval
 export class LicenseFingerprintError
   extends /* @__PURE__ */ LicenseError.sub("fingerprint") {}
 
+/**
+ * Raised when a Desktop license is active on a Core that listens on an address other
+ * than loopback.
+ */
+export class LicenseEditionError extends /* @__PURE__ */ LicenseError.sub("edition") {}
+
 /** Raised when a channel would exceed the license's channel cap. */
 export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_many") {}
 
@@ -618,6 +624,8 @@ const decode = (payload: errors.Payload): Error | null => {
       return new InvalidLicenseError(payload.data);
     if (payload.type.startsWith(LicenseFingerprintError.TYPE))
       return new LicenseFingerprintError(payload.data);
+    if (payload.type.startsWith(LicenseEditionError.TYPE))
+      return new LicenseEditionError(payload.data);
     if (payload.type.startsWith(LicenseLimitError.TYPE))
       return new LicenseLimitError(payload.data);
     return new LicenseError(payload.data);

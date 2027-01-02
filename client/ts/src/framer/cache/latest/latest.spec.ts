@@ -83,7 +83,9 @@ const createLatest = ({
     onWait: () => {},
     openStreamer: async (config, hooks) => {
       onMissed = hooks.onMissed;
-      return core.openStreamer(config);
+      // Samples that the Core drops only let time pass here. A spec reports a miss with
+      // miss, since each report starts a read, and the specs count reads.
+      return core.openStreamer({ ...config, onMissed: () => {} });
     },
     removalDelay: TimeSpan.ZERO,
   });

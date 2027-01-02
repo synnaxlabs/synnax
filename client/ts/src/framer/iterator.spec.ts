@@ -56,6 +56,39 @@ describe("Iterator", () => {
     });
   });
 
+  describe("for await", () => {
+    const openStored = async () => {
+      const data = await newStoredChannel(client);
+      await client.write(TimeStamp.seconds(1), {
+        time: secondsLinspace(1, 4),
+        [data.key]: randomSeries(4, data.dataType),
+      });
+      const iter = await client.openIterator(TimeRange.MAX, data, { chunkSize: 1 });
+      return { iter, close: vi.spyOn(iter, "close") };
+    };
+
+    test("should close the iterator when a break ends the loop", async () => {
+      const { iter, close } = await openStored();
+      let frames = 0;
+      for await (const _ of iter) {
+        frames++;
+        break;
+      }
+      expect(frames).toBe(1);
+      expect(close).toHaveBeenCalledTimes(1);
+      await expect(iter.next()).rejects.toThrow();
+    });
+
+    test("should close the iterator and keep the error when the body throws", async () => {
+      const { iter, close } = await openStored();
+      const read = async () => {
+        for await (const _ of iter) throw new Error("body");
+      };
+      await expect(read()).rejects.toThrow("body");
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test("should iterate over a list that mixes objects, names, and keys", async () => {
     const a = await newStoredChannel(client);
     const b = await newStoredChannel(client);

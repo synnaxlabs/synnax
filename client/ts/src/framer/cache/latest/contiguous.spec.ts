@@ -108,7 +108,8 @@ describe("Latest of a calculation that a read numbers anew", () => {
       store,
       joins: new join.Joins(store),
       onWait: () => {},
-      openStreamer: async (config) => core.openStreamer(config),
+      openStreamer: async (config, { onMissed }) =>
+        core.openStreamer({ ...config, onMissed }),
       removalDelay: TimeSpan.ZERO,
     });
     const demand = vi.spyOn(streamer, "demand");
