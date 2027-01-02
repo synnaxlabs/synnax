@@ -2585,9 +2585,7 @@ func (m *importManager) AddImport(category, path, name string) {
 	case "resource":
 		m.addResource(name)
 	case "internal":
-		// For cross-namespace imports, use module imports
-		// Note: the alias is returned but not used here; type references
-		// use addCrossNamespaceImport which handles aliasing properly
+		// A type reference gets its alias from addCrossNamespaceImport.
 		_ = m.addModuleImport(path, name)
 	}
 }
