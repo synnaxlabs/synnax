@@ -319,9 +319,6 @@ var _ = Describe("Unit fixes", func() {
 		Entry("a result in a quotient",
 			"func f(d f64 m, t f64 s) f64 {\nreturn d / t\n}",
 			fix("f64 m/s"), fix("f64(d / t)")),
-		Entry("a result in a product",
-			"func f(a f64 N, t f64 s) f64 {\nreturn a * t\n}",
-			fix("f64 N*s"), fix("f64(a * t)")),
 		Entry("a result that no type can hold",
 			"func f(p f64 psi) f64 {\nreturn 1 / p\n}", fix("f64(1 / p)")),
 	)

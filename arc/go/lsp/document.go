@@ -104,12 +104,9 @@ func (c *tokenCache) of(content string) contentTokens {
 	return c.contentTokens
 }
 
-// inText reports whether pos is where no name can be: in a unit, in a comment, or in
-// the text of a string, outside the placeholders of a format string.
+// inText reports whether pos is in a comment or in the text of a string, outside the
+// placeholders of a format string.
 func (d *document) inText(pos protocol.Position) bool {
-	if tokens, i := d.identifierAt(pos); i >= 0 && text.IsUnit(tokens, i) {
-		return true
-	}
 	lexed := d.tokens.of(d.Content)
 	for _, t := range lexed.tokens {
 		switch t.GetTokenType() {
@@ -295,7 +292,7 @@ func (d *document) resolveSymbolAtPosition(
 ) (*symbol.Symbol, error) {
 	at := d.toRunes(pos)
 	scope := d.findScopeAtPosition(at)
-	if scope == nil || d.inText(at) {
+	if scope == nil || d.inText(at) || d.inUnit(at) {
 		return nil, nil
 	}
 	if param, argument := d.argumentAt(ctx, at); argument {
@@ -385,6 +382,12 @@ func (d *document) argumentAt(
 		return nil, false
 	}
 	return argumentParam(ctx, tokens, i, d.IR.Symbols, d.isBlock())
+}
+
+// inUnit reports whether the identifier that holds pos or ends there is a unit.
+func (d *document) inUnit(pos protocol.Position) bool {
+	tokens, i := d.identifierAt(pos)
+	return i >= 0 && text.IsUnit(tokens, i)
 }
 
 // identifierAt returns the identifier that holds pos or ends there, as its index in the

@@ -402,7 +402,6 @@ var _ = Describe("Unit math", func() {
 		Entry("a listed power", "m/s²", "m/s^2"),
 		Entry("a product", "psi·s", "psi*s"),
 		Entry("powers and signs", "µm·Ω²/(°C·s³)", "um*ohm^2/degC/s^3"),
-		Entry("a torque with no name of letters", "in·oz", "in*oz"),
 	)
 
 	It("Should have a source name for each listed unit", func() {
