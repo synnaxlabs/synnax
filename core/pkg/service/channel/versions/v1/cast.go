@@ -170,7 +170,7 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 }
 
 func (c Casts) rewrite(ctx context.Context, src Source) (Result, error) {
-	src, a, ok, err := c.dropUnits(ctx, src)
+	src, a, ok, err := c.dropUnit(ctx, src)
 	if err != nil || !ok {
 		return Result{Text: src.Text}, err
 	}
