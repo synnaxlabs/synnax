@@ -27,12 +27,14 @@ const { clients = [], platforms = [] } = Astro.props;
 {platforms.length > 0 && (
     <Picker
         query="platform"
+        label="Platform"
         options={PLATFORMS.filter(({ key }) => platforms.includes(key))}
     />
 )}
 {clients.length > 0 && (
     <Picker
         query="client"
+        label="Client"
         options={CLIENTS.filter(({ key }) => clients.includes(key))}
     />
 )}

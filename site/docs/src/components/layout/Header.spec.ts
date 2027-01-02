@@ -89,6 +89,14 @@ describe("Header", () => {
     expect(await trigger(resolve("next", ["0.61", "0.60"], null))).toBe("Next");
   });
 
+  it("should tell a screen reader the version on the trigger", async () => {
+    const [trigger] = classed(
+      await render(resolve("0.60", ["0.61", "0.60"], "0.60.1")),
+      "version-menu__trigger",
+    );
+    expect(trigger.properties.ariaLabel).toBe("Docs version: v0.60.1");
+  });
+
   it("should send the pages no version owns to the root", async () => {
     expect(hrefs(await render(resolve("next", ["0.60"], null)), "Releases")).toEqual([
       `${ROOT}/releases/`,

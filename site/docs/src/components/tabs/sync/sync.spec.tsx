@@ -231,7 +231,7 @@ describe("tabs sync", () => {
       stored = "typescript";
       show(
         <>
-          <Tabs.Picker query="client" options={OPTIONS} />
+          <Tabs.Picker query="client" label="Client" options={OPTIONS} />
           <Tabs.Tabs tabs={TABS} queryParamKey="client" python="a" typescript="b" />
         </>,
       );
@@ -242,7 +242,7 @@ describe("tabs sync", () => {
     it("should select the chosen option in every block", () => {
       show(
         <>
-          <Tabs.Picker query="client" options={OPTIONS} />
+          <Tabs.Picker query="client" label="Client" options={OPTIONS} />
           <Tabs.Tabs tabs={TABS} queryParamKey="client" python="a" typescript="b" />
         </>,
       );
@@ -265,7 +265,7 @@ describe("tabs sync", () => {
       stored = "typescript";
       show(
         <>
-          <Tabs.Picker query="client" options={OPTIONS.slice(0, 1)} />
+          <Tabs.Picker query="client" label="Client" options={OPTIONS.slice(0, 1)} />
           <Tabs.Tabs
             tabs={TABS}
             queryParamKey="client"

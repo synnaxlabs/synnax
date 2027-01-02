@@ -30,7 +30,7 @@ const current = version.release == null ? "Next" : `v${version.release}`;
 ---
 
 <details class="version-menu">
-    <summary class="version-menu__trigger" aria-label="Docs version">
+    <summary class="version-menu__trigger" aria-label={`Docs version: ${current}`}>
         <span>{current}</span>
         <Icon.Caret.Down className="version-menu__caret" />
     </summary>
