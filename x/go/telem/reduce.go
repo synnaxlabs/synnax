@@ -89,6 +89,7 @@ func (s Series) ReduceCut(
 		Alignment:         GroupStart(s.Alignment, groupSize),
 		AlignmentMultiple: multiple,
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}, head, tail
 }
 
@@ -125,6 +126,7 @@ func (s Series) ReduceCutAt(
 		Alignment:         groupStart(at[0].First, groupSize, shift),
 		AlignmentMultiple: multiple,
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}, count, head, tail
 }
 
@@ -331,15 +333,15 @@ func (s summary[T]) appendPoints(
 }
 
 // appendExtremes appends the min/max points of a group whose first sample is first, in
-// the order the samples occur.
+// the order the samples occur. numeric is false when every sample is NaN, and the group
+// then reduces to NaN.
 func appendExtremes[T types.SizedNumeric](
 	out []T,
 	first, low, high T,
 	lowAt, highAt uint32,
 	numeric bool,
 ) []T {
-	// A scan that starts at NaN never moves, so the group reduces to NaN.
-	if !numeric || math.IsNaN(float64(first)) {
+	if !numeric {
 		return append(out, first, first)
 	}
 	if highAt < lowAt {

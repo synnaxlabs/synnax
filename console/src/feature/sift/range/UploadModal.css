@@ -17,8 +17,8 @@
 }
 
 .console-sift-upload__destination {
-    padding: 4rem 4.5rem;
-    overflow-y: auto;
+    padding: 4rem calc(4.5rem - var(--pluto-scrollbar-width)) 4rem 4.5rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
 
     /* The fixed basis of the environment is a width, and these fields stack. */
     .console-device-select {

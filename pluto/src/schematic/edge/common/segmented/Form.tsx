@@ -17,16 +17,19 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { type color, deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import type { Variant } from "@/schematic/edge/registry";
-import { changeVariant, VARIANTS } from "@/schematic/edge/variants";
+import { changeVariant, strokeFallbackOf, VARIANTS } from "@/schematic/edge/variants";
 import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
+import { Text as PText } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -38,6 +41,32 @@ export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
   bounds: { lower: 1, upper: 20 },
   integer: true,
   endContent: "px",
+};
+
+/**
+ * Returns a function that gives the color of the name of a line that sets none for it:
+ * the stored color of the line. A vacuum line never draws in its stored color.
+ */
+export const useLabelFallback = (): ((
+  line: Pick<schematic.EdgeConfig, "variant" | "strokeColor">,
+) => color.Color) => {
+  const { colors } = Theming.use();
+  const resolve = Color.useResolve();
+  return ({ variant, strokeColor }) =>
+    (variant === "vacuum" ? undefined : resolve(strokeColor)) ?? colors.gray.l10;
+};
+
+const LabelTextFields = (): ReactElement => {
+  const fallbackOf = useLabelFallback();
+  const variant = Base.useFieldValue(path.variant);
+  const strokeColor =
+    Base.useFieldValue(path.strokeColor, { optional: true }) ?? undefined;
+  return (
+    <PText.FormFields
+      path={path.label}
+      fallback={fallbackOf({ variant, strokeColor })}
+    />
+  );
 };
 
 export interface SelectVariantProps extends Omit<
@@ -126,7 +155,11 @@ const Style = (): ReactElement => {
         <SelectVariant value={variant} onChange={handleChange} />
       </Input.Item>
       {variant !== "vacuum" && (
-        <NodeForm.ColorField path={path.strokeColor} label="Color" />
+        <NodeForm.ColorField
+          path={path.strokeColor}
+          label="Color"
+          fallback={strokeFallbackOf(variant)}
+        />
       )}
       <Base.NumericField
         path={path.strokeWidth}
@@ -144,6 +177,7 @@ interface NumberSourceProps {
 
 const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
   const [binding, onChange] = NodeForm.useBinding(state.key);
+  const units = NodeForm.useUnits(binding);
   const channel = binding.source?.type === "channel" ? binding.source.key : undefined;
   const { data: dataType } = Channel.useResultDataType(
     channel == null ? null : { key: channel },
@@ -159,6 +193,7 @@ const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
       {rated && (
         <NodeForm.NominalField
           value={binding.bounds?.upper ?? state.bounds.upper}
+          units={units}
           onChange={(bounds) => onChange({ bounds })}
         />
       )}
@@ -219,11 +254,7 @@ export const Form = ({ tab, onTabChange }: Properties.SelectionProps): ReactElem
           <Label.NameField />
           <Label.TextField path={path.label.text} />
           <Label.ShowField path={path.label.hidden} />
-          <Base.Field path={path.label.level} label="Size" padHelpText={false}>
-            {({ value, onChange }) => (
-              <Select.Text.Level value={value} onChange={onChange} />
-            )}
-          </Base.Field>
+          <LabelTextFields />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>

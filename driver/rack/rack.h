@@ -81,6 +81,10 @@ inline const x::errors::Error NEEDS_UPDATE = x::errors::SY.sub("driver").sub(
     "needs_update"
 );
 
+/// @brief the message of the rack status from the login of a Driver process until its
+/// first heartbeat. Only this status of a rack has the loading variant.
+const std::string STARTING_MSG = "Driver is starting";
+
 /// @brief the message of the rack status while the Core runs another minor.
 const std::string NEEDS_UPDATE_MSG = "Driver needs an update";
 
@@ -485,7 +489,7 @@ struct Config {
 
     /// @brief makes the API key win over a username and password, warning when it
     /// drops them if warn is true. Without a key, a missing username defaults to
-    /// "synnax" and a missing password to "seldon".
+    /// "synnax".
     void resolve_credentials(const bool warn) {
         auto &conn = this->connection;
         if (!conn.api_key.empty()) {
@@ -497,11 +501,11 @@ struct Config {
             return;
         }
         if (conn.username.empty()) conn.username = "synnax";
-        if (conn.password.empty()) conn.password = "seldon";
     }
 
     /// @brief builds the configuration as resolve does, then enrolls the Driver when it
-    /// has no API key, and loads its rack from the Core.
+    /// has no API key, and loads its rack from the Core. Returns a validation error
+    /// when there is no API key and no password to enroll with.
     /// @param cancelers ends the Core calls of the load, and of each client that the
     /// configuration then creates.
     static std::pair<Config, x::errors::Error> load(
@@ -515,6 +519,17 @@ struct Config {
         cfg.connection.canceler = cancelers.calls;
         if (breaker.retry_count() == 0) LOG(INFO) << cfg;
         if (cfg.connection.api_key.empty()) {
+            if (cfg.connection.password.empty())
+                return {
+                    cfg,
+                    x::errors::Error(
+                        x::errors::VALIDATION,
+                        "No credentials were given. Run 'synnax-driver login', or give "
+                        "an API key or a username and password. Set the password with "
+                        "--password, SYNNAX_DRIVER_PASSWORD, or connection.password in "
+                        "the config file."
+                    )
+                };
             err = cfg.enroll();
             if (err && cfg.rack.key != 0 &&
                 err.matches(synnax::auth::ERR_ACCESS_DENIED))
@@ -734,8 +749,10 @@ struct Config {
     log_in(x::args::Parser &args, const synnax::Config &conn);
 
     /// @brief logs in with the API key and loads the rack it logs in as. Without a key,
-    /// it logs in with the password and loads the saved rack. Writes the rack with this
-    /// Driver's version and integrations, and records an incompatible Core version.
+    /// it logs in with the password and loads the saved rack. Sets the rack status to
+    /// STARTING_MSG, then writes the rack with this Driver's version and integrations.
+    /// Records an incompatible Core version. Only for the start of a process: the tasks
+    /// of a Driver that reconnects still run.
     [[nodiscard]] x::errors::Error load_remote();
 
     /// @brief checks the Core again with client, after the Driver lost it.
@@ -808,6 +825,21 @@ public:
 /// Core cannot take.
 std::shared_ptr<spool::Spool> open_spool(const Config &cfg);
 
+/// @brief how the rack waits between its tries to reach the Core. Commands that a Core
+/// sends before the rack reaches it again are lost, so the wait stays short however
+/// long the outage lasts.
+inline const x::breaker::Config DEFAULT_RETRY{
+    .name = "driver",
+    .base_interval = x::telem::SECOND,
+    .max_retries = x::breaker::RETRY_INFINITELY,
+    .scale = 1,
+    .max_interval = x::telem::SECOND,
+    .sparse_logs = true,
+};
+
+/// @brief the time between two checks of a Core on another minor.
+inline const x::telem::TimeSpan UPDATE_CHECK_INTERVAL = 5 * x::telem::SECOND;
+
 /// @brief rack is the entry point for driver operation. It is responsible for
 /// communicating its identity to the Synnax cluster and managing the lifecycle
 /// of tasks that are assigned to it.
@@ -841,6 +873,12 @@ class Rack {
     /// once the run lasts the warning delay.
     void reached_core();
 
+    /// @brief tries once to set the status of the rack with key to stopped. After a
+    /// lost Core, the gate of client holds the write, since the Core at that address
+    /// can now be another cluster.
+    void
+    report_stopped(const synnax::status::Client &client, synnax::rack::Key key) const;
+
     /// @brief returns true if the error cannot be recovered from and the rack
     /// should stop operations and shut down. Calls on_shutdown unless a stop caused
     /// the exit. Waits for a transient error within the retry limit of the breaker,
@@ -862,24 +900,20 @@ class Rack {
 public:
     /// @brief creates a rack that backs off from transient Core errors with
     /// breaker_config. Before its first run, it waits within the startup_timeout of its
-    /// config. After that, it waits with no limit. Tasks reach the Core again only
-    /// after the rack does, so the default waits no longer than a task pipeline.
-    explicit Rack(
-        const x::breaker::Config &breaker_config = {
-            .name = "driver",
-            .base_interval = x::telem::SECOND,
-            .max_retries = x::breaker::RETRY_INFINITELY,
-            .scale = 1.1f,
-            .max_interval = 5 * x::telem::SECOND,
-        }
-    );
+    /// config. After that, it waits with no limit.
+    explicit Rack(const x::breaker::Config &breaker_config = DEFAULT_RETRY);
 
     /// @brief creates a rack as above that checks the version of the Core with
-    /// compatible after each loss of the Core.
-    Rack(const x::breaker::Config &breaker_config, Compatible compatible):
+    /// compatible after each loss of the Core, and again each update_check_interval
+    /// while the Core is on another minor.
+    Rack(
+        const x::breaker::Config &breaker_config,
+        Compatible compatible,
+        const x::telem::TimeSpan update_check_interval = UPDATE_CHECK_INTERVAL
+    ):
         breaker(breaker_config),
         compatible(std::move(compatible)),
-        update_check_interval(breaker_config.max_interval) {}
+        update_check_interval(update_check_interval) {}
 
     /// @brief destructor ensures thread is properly joined
     ~Rack();

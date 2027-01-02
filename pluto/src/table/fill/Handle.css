@@ -13,7 +13,7 @@
     --pluto-table-fill-handle-size: 1.25rem;
 
     position: absolute;
-    z-index: 11;
+    z-index: 1;
     box-sizing: content-box;
     width: var(--pluto-table-fill-handle-size);
     height: var(--pluto-table-fill-handle-size);
@@ -21,6 +21,7 @@
     background: var(--pluto-primary-z);
     border: var(--pluto-border-width) solid var(--pluto-gray-l0);
     cursor: crosshair;
+    pointer-events: auto;
 
     /* A press just beside the square takes it too. */
     &::before {

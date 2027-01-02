@@ -23,6 +23,12 @@
     "problem": "A name has a space before its `(`, or a declaration has a new line there. The `(` of a call or of a declaration must touch the name.",
     "example": "func greet (text str) str {\n    return text\n}"
   },
+  "E1005": {
+    "severity": "error",
+    "message": "space before '{'",
+    "problem": "The name of a struct has a space before its `{`. The `{` of a struct value must touch the name of the struct.",
+    "example": "struct tank {\n    pt chan f32,\n}\n\ntank_a := tank {pt = tank_pt}"
+  },
   "E2000": {
     "severity": "error",
     "message": "division by zero",
@@ -95,6 +101,12 @@
     "problem": "A value with a unit goes to a variable, a parameter, or a function result that has no unit.",
     "example": "func f(t i64 s) i64 {\n    return t\n}"
   },
+  "E2012": {
+    "severity": "error",
+    "message": "series length mismatch",
+    "problem": "An operation combines two series, and their literals give them different lengths.",
+    "example": "func f() {\n    x := [1, 2] + [1]\n}"
+  },
   "E3000": {
     "severity": "error",
     "message": "not callable",
@@ -166,6 +178,12 @@
     "message": "circular function call",
     "problem": "A function calls itself through a circular chain of calls.",
     "example": "func a() {\n    b()\n}\n\nfunc b() {\n    a()\n}"
+  },
+  "E3012": {
+    "severity": "error",
+    "message": "invalid struct",
+    "problem": "A struct value does not give each field of its struct one time, or a struct is in a place that does not accept it.",
+    "example": "struct tank {\n    pt    chan f32,\n    limit f32,\n}\n\ntank_a := tank{pt = tank_pt}"
   },
   "E4000": {
     "severity": "error",
@@ -382,6 +400,18 @@
     "message": "unit dropped",
     "problem": "A cast with no unit removes the unit of a value before the value goes to a different unit. `i64(5s)` written to a name in `ms` gives `5`, not `5000`.",
     "example": "func f() {\n    d i64 ms := i64(5s)\n}"
+  },
+  "W2004": {
+    "severity": "warning",
+    "message": "unit converted",
+    "problem": "A value converts to the unit of the value or the name that it goes with. The check of a program after a channel gets a unit reports it.",
+    "example": ""
+  },
+  "W2005": {
+    "severity": "warning",
+    "message": "unit converted twice",
+    "problem": "The code multiplies or divides a value by the factor between two units, and the write converts it again. Remove the factor.",
+    "example": "func f() {\n    pressure f64 psi := 50psi\n    in_bar f64 bar := pressure * 0.0689\n}"
   },
   "W3000": {
     "severity": "warning",

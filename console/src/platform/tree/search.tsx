@@ -95,6 +95,8 @@ export type PlacementResult =
 export interface PlacementQuery {
   matches: Hit[];
   root: resource.ID;
+  /** A record whose folders also show at the top, such as the open project. */
+  top?: resource.ID;
 }
 
 /** Places the matches under the root. A null query places nothing. */
@@ -234,7 +236,7 @@ export const SearchField = ({ search }: SearchFieldProps): ReactElement => {
         <Toolbar.ToggleAction
           value={layout === "groups"}
           onChange={(groups) => setLayout(groups ? "groups" : "flat")}
-          tooltip="Show in groups"
+          tooltip="Show in folders"
         >
           <Icon.TreeView />
         </Toolbar.ToggleAction>

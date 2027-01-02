@@ -143,7 +143,7 @@ var _ = Describe("Preloads", func() {
 	// inside matches the refusal of a claim that starts inside five or six.
 	inside := SatisfyAll(
 		conflict(),
-		MatchError(ContainSubstring("inside its stored data from 10 to 30")),
+		MatchError(ContainSubstring("inside its stored data "+between(10, 30))),
 	)
 
 	It("Should take the records of the segments that parts hold from the preload "+
@@ -282,7 +282,9 @@ var _ = Describe("Preloads", func() {
 			Expect(w.Commit(nil, inner())).Error().To(SatisfyAll(
 				conflict(),
 				MatchError(state.ErrWriteConflict),
-				MatchError(ContainSubstring("overlaps its stored data from 10 to 30")),
+				MatchError(
+					ContainSubstring("overlaps its stored data "+between(10, 30)),
+				),
 			))
 			records[6] = nil
 			parted(6)
@@ -314,7 +316,9 @@ var _ = Describe("Preloads", func() {
 			},
 			Entry("at the sample after its last", uint32(1), uint32(3), SatisfyAll(
 				conflict(),
-				MatchError(ContainSubstring("overlaps its stored data from 31 to 50")),
+				MatchError(
+					ContainSubstring("overlaps its stored data "+between(31, 50)),
+				),
 			)),
 			Entry(
 				"with a sample missing between them",
@@ -384,7 +388,12 @@ var _ = Describe("Preloads", func() {
 			records[5], records[6] = nil, nil
 			Expect(w.Commit(nil, inner())).Error().To(SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring("finds no stored stamps of clock 5")),
+				MatchError(
+					SatisfyAll(
+						HavePrefix("channel <5>: "),
+						ContainSubstring("finds no stored stamps"),
+					),
+				),
 			))
 			records[5] = []state.Segment{five}
 			Expect(w.Commit(nil, inner())).Error().To(Succeed())
@@ -569,7 +578,7 @@ var _ = Describe("Preloads", func() {
 			from, to := moving(ctx), target(ctx, 20, nil, 6)
 			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
 			Expect(from.MoveTo(ctx, to, []uint32{6})).Error().
-				To(MatchError(ContainSubstring("key 6 has a delete intent")))
+				To(MatchError(ContainSubstring("channel <6>: has a delete intent")))
 			Expect(from.Unclaimed(6)).To(Succeed())
 			Expect(to.Unclaimed(6)).To(MatchError(claim.ErrHeld))
 		})

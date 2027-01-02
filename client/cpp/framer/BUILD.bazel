@@ -135,6 +135,7 @@ cc_test(
     name = "iterator_stream_test",
     srcs = ["iterator_stream_test.cpp"],
     deps = [
+        "//client/cpp/connection:versions",
         "//client/cpp/framer",
         "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",

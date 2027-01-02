@@ -5,7 +5,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An Arc automation can compute values from channels and write them to a new channel.
@@ -26,9 +26,16 @@ copy the code, choose a Driver, and click **Start**.
 
 ## Convert units
 
+Give both channels a [unit](/reference/channels/reference), such as psi and kPa. Then
+the write converts:
+
 ```arc channels="tank_pt, tank_pt_kpa"
-tank_pt * 6.89476 -> tank_pt_kpa
+tank_pt -> tank_pt_kpa
 ```
+
+When one of the channels has no unit, multiply by the factor: `tank_pt * 6.89476`. Do
+not do both. A write between two channels with units converts on its own, so a factor
+converts the value twice.
 
 The flow runs for each new `tank_pt` value. Each result has the timestamp of the value
 it came from.
@@ -108,6 +115,9 @@ median3(tank_pt_1, tank_pt_2, tank_pt_3) -> tank_pt_voted
 
 If one sensor reads 0 while the others read 500, the result is 500. The function runs
 when any of the three sensors gets a new value, after each has a first value.
+
+When the sensors have a unit, give it to the function too, such as `a f64 psi` and a
+result of `f64 psi`.
 
 <Divider.Divider x />
 

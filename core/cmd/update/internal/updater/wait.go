@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -30,7 +29,7 @@ func (c *change) wait(to string) error {
 	c.update.Phase = installation.UpdatePhaseWaiting
 	// Nothing would ever install a binary that the state folder does not name.
 	if err := c.record(); err != nil {
-		return errors.Combine(err, xfs.RemoveFile(c.Installation.Waiting()))
+		return errors.Combine(err, installation.RemoveBinary(c.Installation.Waiting()))
 	}
 	c.say(fmt.Sprintf(
 		"Core %s waits until nothing records. To end the wait, run `synnax update "+
@@ -93,7 +92,8 @@ func (u Updater) Resume(ctx context.Context, whenIdle bool) (err error) {
 	}
 	c.update.Phase = installation.UpdatePhaseRunning
 	defer func() {
-		err = c.finish(ctx, errors.Combine(err, xfs.RemoveFile(inst.Waiting())))
+		err = errors.Combine(err, installation.RemoveBinary(inst.Waiting()))
+		err = c.finish(ctx, err)
 	}()
 	if !ok || err != nil {
 		return err
@@ -130,7 +130,7 @@ func (u Updater) HandOver(ctx context.Context, ask func() error) error {
 	for {
 		select {
 		case <-ctx.Done():
-			c.say("The update goes on. The Synnax Core window shows its steps.")
+			c.say("The update goes on. Synnax Core Manager shows its steps.")
 			return c.errors(nil)
 		case <-ticker.C:
 		}

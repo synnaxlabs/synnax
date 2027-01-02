@@ -74,24 +74,17 @@ class ModbusWriteTask(ModbusCase):
         assert_sim_registers(20, [*float32_words(102), *float32_words(103)])
 
     def test_change_data_type(self, page: ModbusWrite) -> None:
-        """A data type change gives the register a new command channel, and a change
-        back gives it the old channel again."""
+        """The register keeps its command channel after a data type change."""
         self.log("Testing: Change a command data type")
         before = self.channel_keys(self.retrieve_task(page.page_name))
-        page.set_data_type(3, "uint16")
-        self.test_deploy(page)
-        self.stop(page)
-        changed = self.channel_keys(self.retrieve_task(page.page_name))
-        assert changed[:3] == before[:3] and changed[3] != before[3], (
-            f"Only the last command channel should change, got {before} -> {changed}"
-        )
-        name = self.client.channels.retrieve(changed[3]).name
-        assert name.endswith("_holding_register_output_22_u16_cmd"), name
-        page.set_data_type(3, "float32")
-        self.test_deploy(page)
-        self.stop(page)
-        after = self.channel_keys(self.retrieve_task(page.page_name))
-        assert after == before, f"Command channels should be {before}, got {after}"
+        for data_type in ("uint16", "float32"):
+            page.set_data_type(3, data_type)
+            self.test_deploy(page)
+            self.stop(page)
+            after = self.channel_keys(self.retrieve_task(page.page_name))
+            assert after == before, (
+                f"Command channels should be {before} with {data_type}, got {after}"
+            )
 
     def test_register_bit(self, page: ModbusWrite) -> None:
         """A register bit takes a Modicon address and changes only its bit."""

@@ -75,6 +75,7 @@ class Hold(TestCase):
             f.write(json.dumps(span) + "\\n")
             f.seek(0)
             attempts = sum(json.loads(line)["name"] == self.name for line in f)
+        self.metrics["attempt"] = attempts
         (self.results_dir / "attempt").write_text(str(attempts))
         failed = attempts == 1 and self.name == self.params["fails_once"]
         self._status = STATUS.FAILED if failed else STATUS.PASSED
@@ -222,7 +223,8 @@ class TestExecutionClient:
         """Should keep the numbers that each test measured in its result."""
         execution, loaded, results = client(cases_dir, sequence("a", "plain", hold=0.1))
         execution.run(loaded)
-        assert [t.metrics for t in results] == [{"hold_s": 0.1}]
+        assert [t.metrics for t in results] == [{"hold_s": 0.1, "attempt": 1}]
+        assert [t.failed_metrics for t in results] == [{}]
 
     def test_metrics_of_timeout(self, cases_dir: Path) -> None:
         """Should keep the numbers that a test measured before it timed out."""
@@ -473,6 +475,18 @@ class TestExecutionClient:
         assert (retry / "attempt").read_text() == "2"
         flaky = next(t for t in results if t.name == "a_1")
         assert flaky.bundle_dir == str(retry)
+
+    def test_retry_metrics(self, cases_dir: Path) -> None:
+        """Should keep the numbers of the failed attempt next to those of the retry."""
+        execution, loaded, results = client(
+            cases_dir, sequence("a", "plain", "plain", hold=0.1, fails_once="a_1")
+        )
+        execution.run(loaded)
+        first, retry = {"hold_s": 0.1, "attempt": 1}, {"hold_s": 0.1, "attempt": 2}
+        assert {t.name: (t.metrics, t.failed_metrics) for t in results} == {
+            "a_0": (first, {}),
+            "a_1": (retry, first),
+        }
 
     def test_retry_stopped_before_peers(self, cases_dir: Path) -> None:
         """Should keep the first result of a peer that a stopped retry does not run

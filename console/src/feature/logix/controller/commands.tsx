@@ -17,6 +17,7 @@ import { Command } from "@/platform/command";
 const ConnectCommand = Command.create({
   key: "logix_connect_controller",
   name: "Connect Allen-Bradley controller",
+  aliases: ["PLC", "Rockwell", "Logix"],
   icon: <Icon.Logo.Rockwell />,
   useOnSelect: useConnectModal,
   useVisible: () => Access.useCreateGranted(logix.controller.TYPE_RESOURCE_ID),

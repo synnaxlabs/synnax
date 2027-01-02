@@ -9,7 +9,6 @@
   "./internal/log": [4.0, 17.0],
   "./internal/lru": [4.0, 17.0],
   "./internal/meta": [4.0, 17.0],
-  "./internal/migrate": [4.0, 17.0],
   "./internal/place": [4.0, 17.0],
   "./internal/resource": [4.0, 17.0],
   "./internal/segment": [4.0, 17.0],

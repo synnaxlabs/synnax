@@ -17,7 +17,11 @@ import { Icon } from "@/icon";
 
 /** Props for {@link CreateListItem}. */
 export interface CreateListItemProps extends Omit<ButtonProps, "size"> {
-  /** The scale of the list the button sits under. A small item is a small button. */
+  /**
+   * The scale of the button. A medium item matches a one-line item of the list above
+   * it, and a large item suits a list of large items. A small item is a small button,
+   * for a list of small items or the foot of a dialog.
+   */
   size?: "small" | "medium" | "large";
 }
 

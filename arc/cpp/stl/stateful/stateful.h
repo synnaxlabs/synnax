@@ -83,6 +83,8 @@ public:
         BIND_SERIES_STATE_OPS(bool, bool)
 
 #undef BIND_SERIES_STATE_OPS
+
+        bind_str_series_ops(linker);
     }
 
 private:
@@ -138,9 +140,9 @@ private:
             .unwrap();
     }
 
-    template<typename T>
-    void bind_series_ops(wasmtime::Linker &linker, const std::string &suffix) {
-        using W = WasmType<T>::type;
+    /// @brief registers the load and the store of a series variable whose element type
+    /// has suffix.
+    void bind_series_storage(wasmtime::Linker &linker, const std::string &suffix) {
         auto v = this->vars;
         auto ss = this->series_state;
         linker
@@ -161,6 +163,42 @@ private:
                 }
             )
             .unwrap();
+    }
+
+    /// @brief registers the host functions of a str series variable. A str sample can
+    /// change its length, so a write replaces the whole series.
+    void bind_str_series_ops(wasmtime::Linker &linker) {
+        this->bind_series_storage(linker, "str");
+        auto v = this->vars;
+        auto ss = this->series_state;
+        auto strs = this->str_state;
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                "set_series_element_str",
+                [v,
+                 ss,
+                 strs](uint32_t var_id, uint32_t handle, uint32_t index, uint32_t value)
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                    if (!strs->exists(value)) return handle;
+                    for (auto *s: {ss->get(handle), v->get_series(var_id)}) {
+                        if (s == nullptr) continue;
+                        if (auto trap = series::check_index(index, s->size()))
+                            return std::move(*trap);
+                        *s = series::replace_string(*s, index, strs->get(value));
+                    }
+                    return handle;
+                }
+            )
+            .unwrap();
+    }
+
+    template<typename T>
+    void bind_series_ops(wasmtime::Linker &linker, const std::string &suffix) {
+        using W = WasmType<T>::type;
+        this->bind_series_storage(linker, suffix);
+        auto v = this->vars;
+        auto ss = this->series_state;
         linker
             .func_wrap(
                 MODULE_NAME,

@@ -42,8 +42,8 @@ class Where;
 
 namespace synnax::status {
 
-struct Cursor;
 struct Where;
+struct Cursor;
 struct Order;
 struct RetrieveResponse;
 struct RetrieveRequest;
@@ -56,6 +56,7 @@ constexpr const char *VARIANT_LOADING = "loading";
 constexpr const char *VARIANT_DISABLED = "disabled";
 
 constexpr const char *ORDER_FIELD_NAME = "name";
+constexpr const char *ORDER_FIELD_VARIANT = "variant";
 constexpr const char *ORDER_FIELD_TIME = "time";
 
 using Key = std::string;
@@ -103,28 +104,6 @@ struct Status {
     to_proto() const;
     static std::pair<Status, x::errors::Error>
     from_proto(const ::service::status::pb::Status &pb);
-};
-
-/// @brief Cursor is a position in an order of statuses: the sort value and the key of a
-/// status.
-struct Cursor {
-    /// @brief key is the key of the status at the position.
-    Key key;
-    /// @brief name is the name of the status at the position, when the order sorts by
-    /// it.
-    std::optional<std::string> name;
-    /// @brief time is the time of the status at the position, when the order sorts by
-    /// it.
-    std::optional<::x::telem::Timestamp> time;
-
-    static Cursor parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::status::pb::Cursor;
-    [[nodiscard]] std::pair<::api::status::pb::Cursor, x::errors::Error>
-    to_proto() const;
-    static std::pair<Cursor, x::errors::Error>
-    from_proto(const ::api::status::pb::Cursor &pb);
 };
 
 /// @brief Where is a filter that selects statuses.
@@ -177,6 +156,31 @@ struct Where {
     to_proto() const;
     static std::pair<Where, x::errors::Error>
     from_proto(const ::service::status::pb::Where &pb);
+};
+
+/// @brief Cursor is a position in an order of statuses: the sort value and the key of a
+/// status.
+struct Cursor {
+    /// @brief key is the key of the status at the position.
+    Key key;
+    /// @brief name is the name of the status at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
+    /// @brief variant is the variant of the status at the position, when the order
+    /// sorts by it.
+    std::optional<std::string> variant;
+    /// @brief time is the time of the status at the position, when the order sorts by
+    /// it.
+    std::optional<::x::telem::Timestamp> time;
+
+    static Cursor parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::status::pb::Cursor;
+    [[nodiscard]] std::pair<::api::status::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::status::pb::Cursor &pb);
 };
 
 /// @brief Order is a sort of statuses.

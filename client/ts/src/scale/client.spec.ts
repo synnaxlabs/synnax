@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { icd } from "@/icd";
@@ -29,7 +30,7 @@ const remote = createTestClient();
 
 const PRESSURE: scale.New["curve"] = {
   type: "map",
-  preScaled: { lower: 0.5, upper: 4.5 },
+  raw: { lower: 0.5, upper: 4.5 },
   scaled: { lower: 0, upper: 500 },
 };
 
@@ -43,16 +44,16 @@ describe("scale.Client", () => {
       const due = calibrated.add(TimeSpan.days(365));
       const created = await client.scales.create({
         name: `PT-104 ${id.create()}`,
-        inputUnit: "V",
-        outputUnit: "psi",
+        rawUnit: "V",
+        scaledUnit: "psi",
         curve: PRESSURE,
         serialNumber: "88213",
         calibrated,
         due,
       });
       expect(created).toMatchObject({
-        inputUnit: "V",
-        outputUnit: "psi",
+        rawUnit: "V",
+        scaledUnit: "psi",
         curve: PRESSURE,
         serialNumber: "88213",
         calibrated,
@@ -78,12 +79,12 @@ describe("scale.Client", () => {
           curve: {
             type: "table",
             breakpoints: [
-              { preScaled: 1, scaled: 0 },
-              { preScaled: 1, scaled: 1 },
+              { raw: 1, scaled: 0 },
+              { raw: 1, scaled: 1 },
             ],
           },
         }),
-      ).rejects.toThrow("preScaled");
+      ).rejects.toThrow("must be greater than the item before it");
     });
 
     it("should create many scales", async () => {
@@ -110,10 +111,12 @@ describe("scale.Client", () => {
 
     it("should retrieve scales by where", async () => {
       const prefix = `where-${id.create()}`;
-      const [kept, dropped] = await client.scales.create([
+      const created = await client.scales.create([
         { name: `${prefix}-kept`, curve: PRESSURE },
         { name: `${prefix}-dropped`, curve: PRESSURE },
       ]);
+      const kept = mustAt(created, 0);
+      const dropped = mustAt(created, 1);
       const retrieved = await createTestClient().scales.retrieve({
         where: { name: { regex: `^${prefix}` }, not: { key: { eq: dropped.key } } },
       });
@@ -207,6 +210,17 @@ describe("scale.Client", () => {
     });
   });
 
+  describe("rename", () => {
+    it("should rename a scale that the client never read", async () => {
+      const { key } = await createScale();
+      const renamed = `Renamed ${id.create()}`;
+      await createTestClient().scales.rename(key, renamed);
+      const stored = await createTestClient().scales.retrieve(key);
+      expect(stored.name).toEqual(renamed);
+      expect(stored.curve).toEqual(PRESSURE);
+    });
+  });
+
   describe("batch", () => {
     it("should create a scale and an ICD in one transaction", async () => {
       const name = `batched-${id.create()}`;
@@ -214,10 +228,10 @@ describe("scale.Client", () => {
         name,
         curve: PRESSURE,
       });
-      const [{ key }] = create.payload.scales;
+      const { key } = mustAt(create.payload.scales, 0);
       const icdName = `Valves ${id.create()}`;
       const icdCreate = client.icds.createRequest({ name: icdName, messages: [] });
-      const [{ key: icdKey }] = icdCreate.payload.icds;
+      const { key: icdKey } = mustAt(icdCreate.payload.icds, 0);
       await client.batch.send([create, icdCreate]);
       for (const c of [client, createTestClient()]) {
         expect((await c.scales.retrieve(key)).name).toEqual(name);
@@ -231,7 +245,7 @@ describe("scale.Client", () => {
         { name, curve: PRESSURE },
         { renameIfTaken: true },
       );
-      const [{ key }] = create.payload.scales;
+      const { key } = mustAt(create.payload.scales, 0);
       await client.batch.send([create]);
       for (const c of [client, createTestClient()])
         expect((await c.scales.retrieve(key)).name).toBe(`${name} (1)`);
@@ -246,7 +260,7 @@ describe("scale.Client", () => {
         name: "Discarded",
         curve: PRESSURE,
       });
-      const [{ key }] = create.payload.scales;
+      const { key } = mustAt(create.payload.scales, 0);
       const err = await client.batch
         .send([
           create,
@@ -260,9 +274,7 @@ describe("scale.Client", () => {
       expect(err).toMatchObject({
         path: ["requests", "1"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(
-          /^requests\.1: \[key\]: the path names no editable field/,
-        ),
+        message: expect.stringMatching(/^\[key\]: the path names no editable field/),
       });
       for (const c of [client, createTestClient()])
         await expect(c.scales.retrieve(key)).rejects.toThrow(
@@ -279,7 +291,7 @@ describe("scale.Client", () => {
           name: id.create(),
           curve: PRESSURE,
         });
-        const [{ key }] = create.payload.scales;
+        const { key } = mustAt(create.payload.scales, 0);
         await client.batch.send([create], {
           onOptimistic: async () =>
             await expect

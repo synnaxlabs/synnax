@@ -73,7 +73,20 @@ TEST(FromServer, SignPinned) {
     ASSERT_EQ(cfg.security_policy, "Basic256Sha256");
     ASSERT_EQ(cfg.client_certificate_item, client);
     ASSERT_EQ(cfg.server_certificate_item, pinned);
+    ASSERT_FALSE(cfg.server_certificate_unconfirmed);
     ASSERT_FALSE(cfg.certificate_validation_disabled);
+}
+
+/// @brief it should say that the Driver pinned the server certificate itself.
+TEST(FromServer, PinnedUnconfirmed) {
+    srv::SignSecurity security;
+    security.policy = srv::SECURITY_POLICY_BASIC_256_SHA_256;
+    security.server_trust = srv::PinnedTrust{
+        .certificate = x::uuid::create(),
+        .unconfirmed = true,
+    };
+    const srv::Connection conn{.endpoint = "opc.tcp://plc:4840", .security = security};
+    ASSERT_TRUE(from_server(conn).server_certificate_unconfirmed);
 }
 
 /// @brief it should encrypt, trust the first certificate, and present the Driver
@@ -119,6 +132,12 @@ TEST(FromServer, ReadNodeTimeout) {
         .read_node_timeout = x::telem::SECOND * 3,
     };
     ASSERT_EQ(from_server(conn).read_node_timeout, x::telem::SECOND * 3);
+}
+
+/// @brief it should read a node for 20 seconds when the server names no timeout.
+TEST(FromServer, DefaultReadNodeTimeout) {
+    const srv::Connection conn{.endpoint = "opc.tcp://plc:4840"};
+    ASSERT_EQ(from_server(conn).read_node_timeout, x::telem::SECOND * 20);
 }
 
 /// @brief it should parse the stored server connection that a command sends.

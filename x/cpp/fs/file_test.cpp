@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -55,6 +56,14 @@ class FileTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
 
+    /// @brief returns how many entries the directory of the test holds.
+    [[nodiscard]] std::ptrdiff_t entries() const {
+        return std::distance(
+            std::filesystem::directory_iterator(this->dir),
+            std::filesystem::directory_iterator()
+        );
+    }
+
     void SetUp() override {
         std::random_device rd;
         this->dir = std::filesystem::temp_directory_path() /
@@ -99,13 +108,7 @@ TEST_F(FileTest, CreatesFile) {
     const auto path = this->dir / "a";
     ASSERT_NIL(create(path, "first", MODE));
     EXPECT_EQ(read_file(path), "first");
-    EXPECT_EQ(
-        std::distance(
-            std::filesystem::directory_iterator(this->dir),
-            std::filesystem::directory_iterator()
-        ),
-        1
-    );
+    EXPECT_EQ(this->entries(), 1);
 }
 
 /// @brief it should replace the data of an existing file.
@@ -176,13 +179,7 @@ TEST_F(FileTest, CreateRemovesTempFileOnFailure) {
     const auto path = this->dir / "a";
     std::filesystem::create_directories(path / "child");
     ASSERT_OCCURRED_AS(create(path, "data", MODE), FS_ERROR);
-    EXPECT_EQ(
-        std::distance(
-            std::filesystem::directory_iterator(this->dir),
-            std::filesystem::directory_iterator()
-        ),
-        1
-    );
+    EXPECT_EQ(this->entries(), 1);
 }
 
 #ifndef _WIN32
@@ -245,13 +242,7 @@ TEST_F(FileTest, CreateKeepsOldFileWhenWriteFails) {
     }();
     ASSERT_OCCURRED_AS(err, FS_ERROR);
     EXPECT_EQ(read_file(path), "first");
-    EXPECT_EQ(
-        std::distance(
-            std::filesystem::directory_iterator(this->dir),
-            std::filesystem::directory_iterator()
-        ),
-        1
-    );
+    EXPECT_EQ(this->entries(), 1);
 }
 
 /// @brief it should fail a write in place past the file size limit of the process.
@@ -341,13 +332,7 @@ TEST_F(FileTest, CreatesOnlyNewFile) {
     ASSERT_NIL(create_new(path, "first", MODE));
     ASSERT_OCCURRED_AS(create_new(path, "second", MODE), EXISTS);
     EXPECT_EQ(read_file(path), "first");
-    EXPECT_EQ(
-        std::distance(
-            std::filesystem::directory_iterator(this->dir),
-            std::filesystem::directory_iterator()
-        ),
-        1
-    );
+    EXPECT_EQ(this->entries(), 1);
 }
 
 /// @brief it should report a file that a replace took the name of.

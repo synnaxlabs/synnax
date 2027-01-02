@@ -70,22 +70,23 @@
     width: 100%;
 }
 
-/* The points take the width that the form gives them, and share it. */
-.pluto-scale-fields__points--stacked {
+/* The units and the points take the width that the form gives them, and share it. */
+.pluto-scale-fields__pairs--stacked {
     contain: inline-size;
     align-self: stretch;
     width: 100%;
 
-    /* The box around a number is the item of the line, not the number itself. The value
-       goes under its reading before either number is cut off. */
-    & :has(> .pluto-scale-fields__number) {
-        flex: 1 1 18rem;
-        min-width: 0;
-    }
-
     & .pluto-scale-fields__number {
         flex: 1 1 0;
         width: 0;
+        min-width: 0;
+    }
+
+    /* The item of a line is a unit field, or the box around a number. The scaled side
+       goes under the raw one before either is cut off. */
+    & > .pluto-scale-fields__number,
+    & :has(> .pluto-scale-fields__number) {
+        flex: 1 1 18rem;
         min-width: 0;
     }
 }

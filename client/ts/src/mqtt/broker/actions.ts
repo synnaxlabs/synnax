@@ -18,29 +18,20 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/mqtt/broker/actions.gen";
-import {
-  authZ,
-  type Broker,
-  edgeCommandZ,
-  readZ,
-  sparkplugZ,
-  writeZ,
-} from "@/mqtt/broker/types.gen";
+import { authZ, type Broker, sparkplugZ } from "@/mqtt/broker/types.gen";
 import { rack } from "@/rack";
 import { tls } from "@/tls";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: tls.transportZ,
   auth: authZ,
   clientId: zod.nullToUndefined(z.string()),
   keepAlive: z.number(),
   sparkplug: sparkplugZ,
-  reads: readZ.array(),
-  writes: writeZ.array(),
-  edgeCommands: edgeCommandZ.array(),
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });

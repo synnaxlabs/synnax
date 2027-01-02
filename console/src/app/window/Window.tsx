@@ -17,7 +17,9 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { OS } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect } from "react";
 
+import { Channel } from "@/app/channel";
 import { Notifications } from "@/app/notifications";
+import { Range } from "@/app/range";
 import { Primary } from "@/app/window/Primary";
 import { Secondary } from "@/app/window/Secondary";
 import { Embedded } from "@/feature/embedded";
@@ -65,7 +67,10 @@ export const Window = (): ReactElement | null => {
     <Modals.Stack>
       <Notifications.Feed />
       <Menu.ContextMenu menu={menu} {...menuProps}>
-        {isMain ? <Primary /> : <Secondary />}
+        {/* A modal is outside both, since their menus open tabs behind a modal. */}
+        <Channel.Context>
+          <Range.Context>{isMain ? <Primary /> : <Secondary />}</Range.Context>
+        </Channel.Context>
       </Menu.ContextMenu>
     </Modals.Stack>
   );

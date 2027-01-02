@@ -24,8 +24,13 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v5.Version
 
+// Definition names the generated JSON Schema of Arc.
+const Definition = "arc.Arc"
+
 // Links are the fields of an exported Arc that name other records.
-var Links = []imex.Link{}
+var Links = []imex.Link{
+	{Path: "units.*.channel", Type: "channel"},
+}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Arc
 // shape and lifts it through the per-version migration chain to the current shape. A

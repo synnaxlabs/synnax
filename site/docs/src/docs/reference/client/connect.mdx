@@ -10,8 +10,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Field } from "@/components/field";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Create a client to connect your code to a Synnax Core. The client logs in with an API
@@ -62,16 +62,15 @@ The TypeScript client does not read the Core that
 [`sy login`](#log-in-once-with-sy-login) saves. With no host from the arguments or the
 variables, it looks for Synnax Desktop.
 
-This works in Node.js, Bun, and Deno. In Deno, give these flags:
+This works in Node.js, Bun, and Deno. In Deno on macOS, give these flags:
 
 ```bash
 deno run --allow-net --allow-sys=homedir \
-  --allow-read="${XDG_CONFIG_HOME:-$HOME/.config}/synnax,$HOME/.synnax" \
+  --allow-read="$HOME/Library/Application Support/Synnax,$HOME/.synnax" \
   --allow-run --allow-env my_script.ts
 ```
 
-On macOS, replace `${XDG_CONFIG_HOME:-$HOME/.config}/synnax` with
-`$HOME/Library/Application Support/Synnax`. On Windows, in PowerShell:
+On Windows, in PowerShell:
 
 ```powershell
 deno run --allow-net --allow-sys=homedir --allow-read="$env:LOCALAPPDATA\Synnax,$HOME\.synnax" `
@@ -693,7 +692,6 @@ X25519MLKEM768:
 | TypeScript | Deno                      | 2.4.2                                                   |
 | Console    | macOS                     | macOS Tahoe 26                                          |
 | Console    | Windows                   | WebView2 Runtime 131, which updates automatically       |
-| Console    | Linux                     | The GnuTLS settings of the distribution. See below.     |
 
 To see the OpenSSL version of your runtime, run one of these commands:
 
@@ -704,9 +702,6 @@ node -p process.versions.openssl
 
 A Python or Node.js package from a Linux distribution can use the OpenSSL of the
 distribution. It needs OpenSSL 3.5 or later.
-
-On Linux, the Console uses WebKitGTK, which uses GnuTLS. Fedora 45 offers
-X25519MLKEM768. Debian 13, Ubuntu 24.04, and Ubuntu 26.04 do not.
 
 An administrator can set the Core to refuse clients without post-quantum key exchange.
 With `--key-exchange=hybrid`, a client must offer X25519MLKEM768 or another ML-KEM
@@ -824,6 +819,9 @@ also forwards the routes of the Core, set `sessionCookie` to `true`. The Core th
 the session token in a cookie that page scripts cannot read. The cookie works only for
 pages on the origin of the Core. The proxy must forward the `Host` header that the
 browser sent, for example with `proxy_set_header Host $http_host;` in nginx.
+
+A proxy in front of the Core must also allow request bodies of 32 MiB, the largest that
+the Core takes. The default of nginx is 1 MiB. Set `client_max_body_size 32m;`.
 
 The client uses Zod, which tests `new Function("")` when the client loads. Under a
 Content Security Policy whose `script-src` does not have `'unsafe-eval'`, the browser
@@ -1098,7 +1096,8 @@ A Node.js script does not exit until you close the client.
   default="5 s"
 >
   How long to wait for a response. A number is seconds. An export, a plan, and an apply
-  of a tree have no limit, and neither has a request that can wait for the Git host.
+  of a tree have no limit. Neither do an export and an import of a project, nor a
+  request that can wait for the Git host.
 </Field.Item>
 
 <Field.Item

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,12 +18,10 @@ import { filter, type Manifest } from "@/manifest";
 export const ROOT = path.resolve(import.meta.dirname, "../..");
 export const OUT_ROOT = path.join(ROOT, "out");
 export const THEMES = ["light", "dark"] as const;
+export type Theme = (typeof THEMES)[number];
 
 /** VIDEOS is the docs site's file of the version and size of each uploaded video. */
-export const VIDEOS = path.resolve(
-  ROOT,
-  "../site/docs/src/components/media/videos.json",
-);
+export const VIDEOS = path.resolve(ROOT, "../site/common/src/media/videos.json");
 export const videosZ = z.record(
   z.string(),
   z.object({ version: z.string(), width: z.number(), height: z.number() }),
@@ -83,6 +81,13 @@ export const select = async (pattern?: string, exact = false): Promise<Manifest>
     process.exit(1);
   }
   return entries;
+};
+
+/** parsePositive reads the value of a numeric flag, throwing unless it is positive. */
+export const parsePositive = (flag: string, value: string): number => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`invalid ${flag}: ${value}`);
+  return n;
 };
 
 /** run executes a CLI entry point, reporting a failure on stderr. */

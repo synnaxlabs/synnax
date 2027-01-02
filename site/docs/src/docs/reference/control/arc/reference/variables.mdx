@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A variable gives a name to a value or to a channel. This page tells you how to declare
@@ -117,6 +117,7 @@ can use the name of a standard library function, such as `min`.
   `invalid assignment: cannot assign to loop variable 'i'`.
 - In a stage or sequence, a flow can also write a variable: `tank_pt -> peak`. Compound
   and indexed assignment work only in a function.
+- When two flows write a variable at the same time, it keeps only the last value.
 - `=` on a channel name variable points it at a different channel of the same type. `=`
   on a read-only variable gives it a new expression.
 

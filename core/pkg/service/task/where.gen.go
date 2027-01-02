@@ -55,6 +55,37 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchKeys(l.In...))
 		}
 	}
+	if l := w.Handle; l != nil {
+		if l.Eq == nil && l.In == nil && l.Contains == nil && l.StartsWith == nil &&
+			l.Regex == nil {
+			return nil, validate.PathedError(filter.ErrNoOperator, "handle")
+		}
+		text := *l
+		if !l.CaseInsensitive {
+			if l.Eq != nil {
+				fs = append(fs, MatchHandles(*l.Eq))
+			}
+			if l.In != nil {
+				fs = append(fs, MatchHandles(l.In...))
+			}
+			text.In = nil
+			text.Eq = nil
+		}
+		if text.CaseInsensitive || text.In != nil || text.Contains != nil ||
+			text.StartsWith != nil || text.Regex != nil {
+			match, err := filter.CompileString(text)
+			if err != nil {
+				return nil, validate.PathedError(err, "handle")
+			}
+			fs = append(fs, Match(func(
+				_ gorp.Context,
+				_ Retrieve,
+				e *Task,
+			) (bool, error) {
+				return match(e.Handle), nil
+			}))
+		}
+	}
 	if l := w.Name; l != nil {
 		if l.Eq == nil && l.In == nil && l.Contains == nil && l.StartsWith == nil &&
 			l.Regex == nil {
@@ -144,6 +175,9 @@ func MatchWhere(w Where) (Filter, error) {
 	}
 	if l := w.ICDs; l != nil {
 		fs = append(fs, MatchICDs(l...))
+	}
+	if l := w.Devices; l != nil {
+		fs = append(fs, MatchDevices(l...))
 	}
 	if l := w.Projects; l != nil {
 		fs = append(fs, MatchProjects(l...))

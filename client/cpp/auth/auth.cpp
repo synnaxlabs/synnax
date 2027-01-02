@@ -74,12 +74,32 @@ Middleware::Middleware(
     if (this->rotate_client) this->rotate_client->use(header);
 }
 
+Middleware::Middleware(const x::errors::Error &err): no_proof_err(err) {}
+
 Middleware::~Middleware() = default;
+
+bool Middleware::keyed() {
+    std::lock_guard lock(this->mu);
+    return this->proof != nullptr && this->proof->method() == METHOD_API_KEY;
+}
+
+void Middleware::end_session(const std::string &token, const x::errors::Error &err) {
+    const auto keyed = this->keyed();
+    // An ended stream does not say why, so the next request asks with the same token.
+    if (err.matches(ERR_SESSION_ENDED) && !keyed) return;
+    std::lock_guard lock(this->mu);
+    if (this->token != token) return;
+    this->authenticated = false;
+    this->token.clear();
+    this->session = Session();
+    if (err.matches(REVOKED_ERRORS) && !keyed) this->revocation = err;
+}
 
 x::errors::Error Middleware::create_session(
     const std::optional<std::chrono::system_clock::time_point> deadline,
     const std::shared_ptr<freighter::Canceler> &canceler
 ) {
+    if (this->no_proof_err) return this->no_proof_err;
     grpc::auth::SessionCreateRequest req;
     {
         std::lock_guard lock(this->mu);
@@ -96,6 +116,7 @@ x::errors::Error Middleware::create_session(
     std::lock_guard lock(this->mu);
     this->token = res.token();
     this->session = session;
+    this->revocation = x::errors::NIL;
     this->authenticated = true;
     return x::errors::NIL;
 }
@@ -109,7 +130,7 @@ x::errors::Error Middleware::delete_sessions(const std::vector<SessionKey> &keys
     for (const auto &key: keys)
         req.add_keys(key.to_string());
     auto [_, err] = delete_client->send("/auth/session/delete", req);
-    if (err.matches(ENDED_ERRORS)) this->forget(sent);
+    if (err.matches(ENDED_ERRORS)) this->end_session(sent, err);
     if (err) return err;
     if (std::ranges::find(keys, own) != keys.end()) this->forget(sent);
     return x::errors::NIL;
@@ -127,7 +148,7 @@ std::pair<apikey::New, x::errors::Error> Middleware::rotate_api_key(
         req.set_token(this->proof->key());
     }
     auto [res, err] = this->rotate_client->send("/auth/api-key/rotate", req);
-    if (err.matches(ENDED_ERRORS)) this->forget(sent);
+    if (err.matches(ENDED_ERRORS)) this->end_session(sent, err);
     if (err) return {{}, err};
     auto [rotated, pb_err] = apikey::new_from_pb(res);
     if (pb_err) return {{}, pb_err};

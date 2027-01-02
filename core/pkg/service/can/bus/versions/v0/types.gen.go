@@ -18,18 +18,21 @@ import (
 	"regexp"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 var validatePattern0 = regexp.MustCompile("^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$")
 
-var validatePattern1 = regexp.MustCompile("[^[:space:]]")
+var validatePattern1 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern2 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies a CAN bus.
 type Key = uuid.UUID
@@ -279,19 +282,6 @@ func (f FD) Validate() error {
 	return v.Error()
 }
 
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels struct {
-	// Channels maps the pointer of each JSON field, and the key of each other field, to
-	// the channel that holds it.
-	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
-}
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel struct {
-	// Channel is the command channel of the bound field.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
 // State is the state of a bus, as the Driver that opens it sees it.
 type State string
 
@@ -396,10 +386,13 @@ type Status = status.Status[StatusDetails]
 type Bus struct {
 	// Key uniquely identifies the bus.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the bus in files, links, and scripts. It is unique among the devices
+	// of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver opens the bus.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the bus.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Adapter is the CAN adapter that the Driver opens to reach the bus.
 	Adapter Adapter `json:"adapter" msgpack:"adapter"`
 	// Bitrate is the nominal bitrate of the bus, in bits/s.
@@ -409,14 +402,6 @@ type Bus struct {
 	// ListenOnly is true when the Driver never sends or acknowledges a frame on the
 	// bus. Only read tasks that send no requests can use the bus.
 	ListenOnly bool `json:"listen_only" msgpack:"listen_only"`
-	// Reads holds the channels that deploying read tasks made for each message, keyed
-	// by the key of the read entry and the key of the message joined as
-	// <entry>#<message>. The next deploy reuses them.
-	Reads map[string]ReadChannels `json:"reads" msgpack:"reads"`
-	// Writes holds the command channel that deploying write tasks made for each bound
-	// field, keyed by the key of the write target and the key of the field joined as
-	// <target>#<field>. The next deploy reuses them.
-	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current status of the bus.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Project is the project that holds the bus. Absent when the bus is global.
@@ -451,10 +436,12 @@ func (b *Bus) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (b Bus) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", b.Handle, 63)
+	v.Ternary("handle", !validatePattern1.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", b.Rack)
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {
-		v.Ternary("name", !validatePattern1.MatchString(string(b.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern2.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.GreaterThan("bitrate", b.Bitrate, 0)
 	v.Exec(func() error { return validate.PathedError(b.Adapter.Validate(), "adapter") })

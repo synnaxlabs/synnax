@@ -18,15 +18,19 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace api::task::pb {
@@ -37,14 +41,18 @@ class RetrieveResponse;
 }
 
 namespace service::task::pb {
+class ChannelSlot;
 class Command;
 class StatusDetails;
+class Tare;
 class Task;
 class Where;
 }
 
 namespace synnax::task {
 
+struct Tare;
+struct ChannelSlot;
 struct KeyedConfig;
 struct Where;
 struct Command;
@@ -87,6 +95,68 @@ struct StatusDetails {
     from_proto(const ::service::task::pb::StatusDetails &pb);
 };
 
+/// @brief Tare is an offset that a task subtracts from each value of a channel, so that
+/// the value at one time reads zero.
+struct Tare {
+    /// @brief channel is the channel whose values the offset is subtracted from.
+    ::synnax::channel::Key channel = 0;
+    /// @brief offset is what the task subtracts from each value, in its unit.
+    double offset = 0;
+    /// @brief input is the hash of all that makes the value of the channel before the
+    /// tare: the settings of its input and its scale. A task drops a tare whose input
+    /// changed.
+    std::string input;
+    /// @brief time is when the tare was taken.
+    ::x::telem::Timestamp time = x::telem::Timestamp(0);
+
+    static Tare parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::task::pb::Tare;
+    [[nodiscard]] std::pair<::service::task::pb::Tare, x::errors::Error>
+    to_proto() const;
+    static std::pair<Tare, x::errors::Error>
+    from_proto(const ::service::task::pb::Tare &pb);
+};
+
+/// @brief ChannelSlot is a place in the config of a task that holds the key of a
+/// channel.
+struct ChannelSlot {
+    /// @brief path is the path of the slot in the task, in the form of the path of a
+    /// set action: a segment into a list names the key of the entry, or its position
+    /// when the entry has no key, such as a message of an ICD. The path of a validation
+    /// error always names the position.
+    std::vector<std::string> path;
+    /// @brief name is the path of the channel that a deploy creates for the slot: the
+    /// folders that its entry names, then its name. A slot that the task skips has the
+    /// path that it gets once it is enabled. Empty when the slot holds a channel, or
+    /// when the name is not known yet.
+    std::string name = "";
+    /// @brief data_type is the data type of the channel of the slot after the next
+    /// deploy. Absent when the slot then has no channel.
+    std::optional<::x::telem::DataType> data_type;
+    /// @brief accepts holds the data types that a channel of the slot may have.
+    std::vector<::x::telem::DataType> accepts;
+    /// @brief channel is the channel in the slot. Absent when it holds none.
+    std::optional<::synnax::channel::Key> channel;
+    /// @brief unit is the unit that the task gives the samples of the channel in, or
+    /// takes them in. Empty when the task does not know it.
+    std::string unit = "";
+    /// @brief unit_key is the key of unit on the channel, or of the unit that the
+    /// channel has now when unit is empty. Absent when the channel never had the unit,
+    /// or has none.
+    std::optional<::synnax::channel::UnitKey> unit_key;
+
+    static ChannelSlot parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::task::pb::ChannelSlot;
+    [[nodiscard]] std::pair<::service::task::pb::ChannelSlot, x::errors::Error>
+    to_proto() const;
+    static std::pair<ChannelSlot, x::errors::Error>
+    from_proto(const ::service::task::pb::ChannelSlot &pb);
+};
+
 /// @brief KeyedConfig is the base for every stored task configuration record.
 struct KeyedConfig {
     /// @brief key is the unique identifier for the stored configuration record.
@@ -106,6 +176,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief type selects by type.
@@ -243,6 +315,9 @@ struct Order {
 struct Task {
     /// @brief key is the unique identifier for this task.
     Key key;
+    /// @brief handle names the task in files, links, and scripts. It is unique in its
+    /// project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack this task deploys to. Absent for a draft that
     /// has not been assigned a rack; required to start.
     std::optional<::synnax::rack::Key> rack;
@@ -258,10 +333,17 @@ struct Task {
     /// and ignored on writes from clients. Compare against a status's config_hash to
     /// detect drift.
     std::string config_hash = "";
+    /// @brief tares are the tares of the channels that the task writes, at most one for
+    /// each. Only the tare commands of the task change them: a create stores none, and
+    /// the Core refuses an action that sets them.
+    std::vector<Tare> tares = {};
     /// @brief internal is true if this is an internal system task.
     bool internal = false;
     /// @brief status is the current execution status of the task.
     std::optional<Status> status;
+    /// @brief channel_slots are the places in the config that hold a channel, in deploy
+    /// order. Only a retrieve that asks for them fills them.
+    std::optional<std::vector<ChannelSlot>> channel_slots;
 
     static Task parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -296,6 +378,8 @@ struct RetrieveOptions {
     std::optional<std::uint32_t> limit;
     /// @brief include_status includes the status of each record.
     bool include_status = false;
+    /// @brief include_channel_slots includes the channel_slots of each record.
+    bool include_channel_slots = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve tasks.
@@ -312,6 +396,8 @@ struct RetrieveRequest {
     std::optional<std::uint32_t> limit;
     /// @brief include_status includes the status of each record.
     bool include_status = false;
+    /// @brief include_channel_slots includes the channel_slots of each record.
+    bool include_channel_slots = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -322,6 +408,7 @@ struct RetrieveRequest {
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
+            .include_channel_slots = options.include_channel_slots,
         };
     }
 
@@ -359,11 +446,15 @@ struct ReadConfig : public PersistConfig {
     /// @brief sample_rate is the per-channel hardware sample rate, in Hertz.
     ::x::telem::Rate sample_rate = ::x::telem::Rate(10);
     /// @brief stream_rate is the rate at which samples are streamed to Synnax, in
-    /// Hertz.
+    /// Hertz. It must be at most the sample rate. When only one of the two rates is
+    /// set, the default of the other one moves to fit it.
     ::x::telem::Rate stream_rate = ::x::telem::Rate(5);
 
     static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+    /// @brief adds a field error to parser for each field above the field that
+    /// bounds it. parse does not, since a stored value can break the rule.
+    void validate_save(x::json::Parser &parser) const;
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("task", "");

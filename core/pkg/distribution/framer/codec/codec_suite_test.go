@@ -23,3 +23,5 @@ func TestEncoder(t *testing.T) {
 	msgpack.RegisterUUID()
 	RunSpecs(t, "Distribution Framer Codec Suite", SuiteConfig())
 }
+
+var _ = ShouldNotLeakGoroutinesPerSpec()

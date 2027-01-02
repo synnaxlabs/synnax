@@ -29,6 +29,19 @@ import (
 
 var errMalformedHash = errors.New("malformed password hash")
 
+// A check takes its cost from the stored hash. These bounds hold every hash that a Core
+// stores, and keep a corrupt one from a panic, a lack of memory, or a check that does
+// not end.
+const (
+	minKeyLen           = sha256.Size
+	maxKeyLen           = sha512.Size
+	maxArgon2idMemory   = 64 * 1024 // KiB
+	maxArgon2idTime     = 4
+	maxArgon2idThreads  = 4
+	maxPBKDF2Iterations = 1_000_000
+	maxBcryptCost       = 12
+)
+
 // verifier checks the hashes one algorithm tagged.
 type verifier interface {
 	// verify returns nil when plaintext matches hash, [auth.ErrInvalidCredentials]
@@ -65,6 +78,9 @@ func phc(hash []byte) (params string, salt, key []byte, err error) {
 	}
 	if key, err = b64.DecodeString(parts[5]); err != nil {
 		return "", nil, nil, errors.Combine(errMalformedHash, err)
+	}
+	if len(key) < minKeyLen || len(key) > maxKeyLen {
+		return "", nil, nil, errors.Wrapf(errMalformedHash, "key of %d bytes", len(key))
 	}
 	return parts[3], salt, key, nil
 }
@@ -106,9 +122,19 @@ func argon2idParams(params string) (memory, time uint32, threads uint8, err erro
 		&time,
 		&threads,
 	); err != nil {
-		err = errors.Combine(errMalformedHash, err)
+		return 0, 0, 0, errors.Combine(errMalformedHash, err)
 	}
-	return memory, time, threads, err
+	// Argon2 needs 8 KiB for each thread.
+	if threads < 1 || threads > maxArgon2idThreads ||
+		time < 1 || time > maxArgon2idTime ||
+		memory < 8*uint32(threads) || memory > maxArgon2idMemory {
+		return 0, 0, 0, errors.Wrapf(
+			errMalformedHash,
+			"Argon2id parameters %s are out of bounds",
+			params,
+		)
+	}
+	return memory, time, threads, nil
 }
 
 func (argon2idVerifier) verify(hash []byte, plaintext string) error {
@@ -183,9 +209,16 @@ func (p pbkdf2Hasher) hash(plaintext string) []byte {
 // pbkdf2Iterations reads the iteration count of a PBKDF2 hash.
 func pbkdf2Iterations(params string) (iterations int, err error) {
 	if _, err = fmt.Sscanf(params, "i=%d", &iterations); err != nil {
-		err = errors.Combine(errMalformedHash, err)
+		return 0, errors.Combine(errMalformedHash, err)
 	}
-	return iterations, err
+	if iterations < 1 || iterations > maxPBKDF2Iterations {
+		return 0, errors.Wrapf(
+			errMalformedHash,
+			"PBKDF2 iterations %d are out of bounds",
+			iterations,
+		)
+	}
+	return iterations, nil
 }
 
 func (p pbkdf2Hasher) verify(hash []byte, plaintext string) error {
@@ -223,7 +256,14 @@ func (p pbkdf2Hasher) weaker(hash []byte) bool {
 type bcryptVerifier struct{}
 
 func (bcryptVerifier) verify(hash []byte, plaintext string) error {
-	err := bcrypt.CompareHashAndPassword(hash, []byte(plaintext))
+	cost, err := bcrypt.Cost(hash)
+	if err != nil {
+		return errors.Combine(errMalformedHash, err)
+	}
+	if cost > maxBcryptCost {
+		return errors.Wrapf(errMalformedHash, "bcrypt cost %d is out of bounds", cost)
+	}
+	err = bcrypt.CompareHashAndPassword(hash, []byte(plaintext))
 	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
 		return auth.ErrInvalidCredentials
 	}

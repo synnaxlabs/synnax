@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -17,7 +21,7 @@ import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import { Panel } from "@/feature/panel";
@@ -26,7 +30,7 @@ import { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 import { Search as PlatformSearch } from "@/platform/search";
 import { Tree } from "@/platform/tree";
-import { createConsoleWrapper } from "@/testutil";
+import { createConsoleWrapper, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
 
@@ -293,6 +297,109 @@ describe("Search.List", () => {
       press("Enter");
       expect(onSelect).toHaveBeenCalledTimes(1);
       expect(onSelect.mock.calls[0][0].name).toEqual(ch.name);
+    });
+
+    describe("Enter before the search answers", () => {
+      const enterEarly = async (text: (first: string, second: string) => string) => {
+        const [first, second] = await renderActions(2);
+        press("ArrowDown");
+        const held = holdRequests(client, "/resource/search");
+        fireEvent.change(searchInput(), {
+          target: { value: text(first.name, second.name) },
+        });
+        press("Enter");
+        await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+        await findListed(first.name);
+        expect(onSelect).not.toHaveBeenCalled();
+        return { held, second };
+      };
+
+      it("runs the first result of the text once it arrives", async () => {
+        const { held, second } = await enterEarly((_, name) => name);
+        held.release();
+        await waitFor(() => expect(onSelect).toHaveBeenCalledOnce());
+        expect(onSelect.mock.calls[0][0].name).toEqual(second.name);
+      });
+
+      it("runs nothing when the text changes after Enter", async () => {
+        const { held, second } = await enterEarly((name) => name);
+        fireEvent.change(searchInput(), { target: { value: second.name } });
+        held.release();
+        await screen.findByText(`pane ${second.name}`);
+        expect(onSelect).not.toHaveBeenCalled();
+      });
+
+      it("runs nothing when nothing matches", async () => {
+        const { held } = await enterEarly(() => uniqueToken());
+        held.release();
+        await screen.findByText("No resources found");
+        expect(onSelect).not.toHaveBeenCalled();
+      });
+
+      it("runs nothing when the search fails", async () => {
+        const [, second] = await renderActions(2);
+        failRequests(client, "/resource/search", new Error("no answer"));
+        fireEvent.change(searchInput(), { target: { value: second.name } });
+        press("Enter");
+        await waitFor(() => expect(screen.queryByText("Open beside")).toBeNull());
+        expect(onSelect).not.toHaveBeenCalled();
+      });
+
+      it("runs the result of a text typed right after a failure", async () => {
+        const [first, second] = await renderActions(2);
+        let fails = true;
+        failRequests(
+          client,
+          (target) => fails && target === "/resource/search",
+          new Error("no answer"),
+        );
+        fireEvent.change(searchInput(), { target: { value: first.name } });
+        await waitFor(() => expect(screen.queryByText("Open beside")).toBeNull());
+        fails = false;
+        fireEvent.change(searchInput(), { target: { value: second.name } });
+        press("Enter");
+        await waitFor(() => expect(onSelect).toHaveBeenCalledOnce());
+        expect(onSelect.mock.calls[0][0].name).toEqual(second.name);
+      });
+    });
+
+    it("runs no action on an older result until the search answers", async () => {
+      const [first, second] = await renderActions(2);
+      const openMenu = vi.fn((e: MouseEvent) => e.stopPropagation());
+      document.addEventListener("contextmenu", openMenu, { capture: true });
+      onTestFinished(() =>
+        document.removeEventListener("contextmenu", openMenu, { capture: true }),
+      );
+      const pressAll = (): void => {
+        press("ControlLeft", "Enter");
+        press("AltLeft", "Enter");
+        press("ControlLeft", "KeyE");
+        press("ControlLeft", "KeyK");
+      };
+      const held = holdRequests(client, "/resource/search");
+      const bar = document.querySelector(".console-palette__action-bar");
+      const before = bar?.outerHTML;
+      fireEvent.change(searchInput(), { target: { value: second.name } });
+      pressAll();
+      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+      await findListed(first.name);
+      pressAll();
+      [beside, plot, rename, openMenu, onSelect].forEach((action) =>
+        expect(action).not.toHaveBeenCalled(),
+      );
+      // The keys do not fall through to the workspace, and the bar stays as it was.
+      expect(renameTab).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+      expect(before).toBeDefined();
+      expect(document.querySelector(".console-palette__action-bar")?.outerHTML).toBe(
+        before,
+      );
+      held.release();
+      await screen.findByText(`pane ${second.name}`);
+      await waitFor(() => {
+        press("ControlLeft", "KeyE");
+        expect(rename).toHaveBeenCalled();
+      });
     });
 
     it("renames the result and not the focused tab on Mod+E", async () => {

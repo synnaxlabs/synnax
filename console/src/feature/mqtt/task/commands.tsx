@@ -33,6 +33,7 @@ const CreateWriteCommand = Task.createCommand({
 const CreateEdgeCommand = Task.createCommand({
   key: "mqtt_create_sparkplug_edge_task",
   name: "Create Sparkplug edge node",
+  aliases: ["MQTT"],
   icon: <Icon.Logo.MQTT />,
   useOnSelect: useCreateEdge,
 });

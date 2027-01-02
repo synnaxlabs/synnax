@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,31 +8,35 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, type scale, text, xy } from "@synnaxlabs/x";
+import { box, color, type scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
+import { command } from "@/vis/command/aether";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 
-export const stateZ = live.stateZ.extend({
+export const stateZ = live.stateZ.extend(command.waitStateZ(z.string()).shape).extend({
   // box is the region the text fills. The text centers its capitals on it vertically,
   // and fades out where it would overflow.
   box: box.box,
   // justify places text that fits. Text that overflows starts at the left edge.
-  justify: z.enum(["left", "center"]).default("left"),
+  justify: z.enum(["left", "center", "right"]).default("left"),
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
-  level: text.levelZ.default("p"),
-  // color is the text color. Absent, the text takes the theme's text color.
-  color: color.colorZ.optional(),
+  // look is how the text draws. With no color, it takes the theme's text color.
+  look: text.lookZ.default(text.UNLOADED),
   // fill is the color that the host draws behind the text. Absent, the text draws on
   // the theme's background.
   fill: color.colorZ.optional(),
   // placeholder shows in the quiet color of the fill while the value is empty.
   placeholder: z.string().default(""),
+  // asked draws a check after the value while it equals this text. It is absent while a
+  // person types another.
+  asked: z.string().optional(),
 });
 
 // Lyra fades overflowing text over its last 2.25rem.
@@ -51,11 +55,14 @@ interface Layout extends render.BoxedLayout {
   text: draw2d.TextProps;
   /** Set when the text is wider than its box, which then clips it. */
   clip: box.Box | null;
+  /** Where the check draws. Null while the value is not what was asked for. */
+  check: box.Box | null;
 }
 
 interface InternalState {
   live: live.Live<string>;
   fontString: string;
+  wait: command.LeafWait<string>;
 }
 
 /**
@@ -75,14 +82,20 @@ export class StringValue
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
-    i.fontString = theme.fontString(i.live.theme, {
-      level: this.state.level,
-      variant: "numeric",
+    i.wait ??= new command.LeafWait(this, () => ({
+      value: this.state.received ? i.live.source.value().data : null,
+    }));
+    i.live = new live.Live(ctx, i.live, this, {
+      source: this.state.telem,
+      onChange: () => i.wait.update(),
     });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
+    i.wait.update();
   }
 
   override afterDelete(): void {
+    this.internal.wait.stop();
     this.internal.live.cleanup();
   }
 
@@ -90,29 +103,45 @@ export class StringValue
     return this.state.box;
   }
 
+  /** The last value, an empty string when there is none, or null while it loads. */
+  get text(): string | null {
+    const { data, status } = this.internal.live.source.value();
+    return data === "" && status.variant === "loading" ? null : data;
+  }
+
   private get textColor(): color.Color {
-    return this.state.color ?? this.internal.live.theme.colors.text;
+    return this.state.look.color ?? this.internal.live.theme.colors.text;
   }
 
   private get placeholderColor(): color.Color {
     return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
   }
 
+  start(): void {
+    this.internal.live.start();
+  }
+
   layout({ viewportScale }: LayoutContext): Layout | null {
     const { fontString, live } = this.internal;
     const { renderCtx, source, theme } = live;
     live.fade.step();
-    const { box: b } = this.state;
-    if (box.areaIsZero(b)) return null;
+    const { box: full, asked, stale } = this.state;
+    if (box.areaIsZero(full)) return null;
     const value = source.value().data;
     const empty = value.length === 0;
     const text = empty ? this.state.placeholder : value;
     if (text.length === 0) return null;
-    const width = box.width(b);
+    const { size } = this.state.look;
+    const agrees = command.showsCheck(asked, value, stale);
+    const room = agrees ? command.CHECK_GAP + size : 0;
+    const width = Math.max(0, box.width(full) - room);
+    const b = box.construct(box.topLeft(full), width, box.height(full));
     const textWidth = renderCtx.text.dimensions(text, fontString).width;
     const fits = textWidth <= width;
     let left = box.left(b);
-    if (fits && this.state.justify === "center") left += (width - textWidth) / 2;
+    const { justify } = this.state;
+    if (fits && justify === "center") left += (width - textWidth) / 2;
+    else if (fits && justify === "right") left += width - textWidth;
     const textColor = empty ? this.placeholderColor : this.textColor;
     const props: draw2d.TextProps = {
       text,
@@ -122,22 +151,36 @@ export class StringValue
       align: "center",
       fade: { width, length: FADE_REM * theme.sizes.base },
     };
+    const check = agrees
+      ? command.checkBox(
+          { x: left + Math.min(textWidth, width), y: box.center(b).y },
+          size,
+        )
+      : null;
+    const textBox = fits ? draw2d.textBox(renderCtx.text, props) : b;
     return {
       // WebKit fills faded text up to two device pixels past its measured ink, so a
       // value that overflows claims the whole box that clips it.
-      box: viewportScale.box(fits ? draw2d.textBox(renderCtx.text, props) : b),
+      box: viewportScale.box(check == null ? textBox : box.bound([textBox, check])),
       transform: viewportScale,
       text: props,
       clip: fits ? null : b,
+      check,
     };
   }
 
   draw(layout: Layout | null): void {
     if (layout == null) return;
-    const { renderCtx, fade } = this.internal.live;
+    const { renderCtx, theme, fade: ease } = this.internal.live;
     const canvas = renderCtx.upper2d;
     canvas.setTransform(layout.transform);
-    canvas.globalAlpha = fade.opacity;
+    canvas.globalAlpha = ease.opacity;
+    if (layout.check != null)
+      command.drawCheck(
+        canvas,
+        layout.check,
+        fade.ink(command.checkColor(theme, this.state.fill), this.state.faded),
+      );
     // Color glyphs such as emoji ignore the fade, so the box clips them.
     if (layout.clip != null) canvas.scissor(layout.clip);
     canvas.text(layout.text);

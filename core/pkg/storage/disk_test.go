@@ -100,7 +100,7 @@ var _ = Describe("Free space of the disk", func() {
 		disk  *spaceFS
 	)
 	BeforeEach(func() {
-		start = time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+		start = time.Date(2026, time.January, 2, 3, 0, 0, 0, time.UTC)
 		clock = timetestutil.NewClock(start)
 		disk = &spaceFS{FS: vfs.NewMem(), free: 500 * gb, total: total}
 	})
@@ -235,8 +235,44 @@ var _ = Describe("Free space of the disk", func() {
 		Expect(got).ToNot(MatchError(validate.ErrValidation))
 	})
 
+	DescribeTable("Should tell the space of the disk as of the newest reading",
+		func(ctx SpecContext, cfg storage.LayerConfig, reserve telem.Size) {
+			l := open(ctx, cfg)
+			space := storage.DiskSpace{Size: total, Free: 500 * gb, Reserve: reserve}
+			Expect(MustBeOK(l.DiskSpace())).To(Equal(space))
+			settle()
+			disk.set(300*gb, nil)
+			read(0)
+			space.Free = 300 * gb
+			Expect(MustBeOK(l.DiskSpace())).To(Equal(space))
+			disk.set(200*gb, vfs.ErrUnsupported)
+			read(0)
+			Expect(MustBeOK(l.DiskSpace())).To(Equal(space))
+		},
+		Entry("with the default reserve", storage.LayerConfig{}, gb),
+		Entry("with a reserve of zero",
+			storage.LayerConfig{DiskReserve: new(telem.Size(0))}, telem.Size(0)),
+	)
+
+	DescribeTable("Should tell no space without a disk", func(
+		ctx SpecContext,
+		cfg storage.LayerConfig,
+		err error,
+	) {
+		disk.err = err
+		_, ok := open(ctx, cfg).DiskSpace()
+		Expect(ok).To(BeFalse())
+	},
+		Entry("in memory", storage.LayerConfig{InMemory: new(true)}, nil),
+		Entry("on a file system that has no disk",
+			storage.LayerConfig{}, vfs.ErrUnsupported),
+	)
+
 	It("Should never report a Layer that OpenLayer did not open", func() {
-		Expect((&storage.Layer{}).DiskFull()).To(BeFalse())
+		l := &storage.Layer{}
+		Expect(l.DiskFull()).To(BeFalse())
+		_, ok := l.DiskSpace()
+		Expect(ok).To(BeFalse())
 	})
 
 	It("Should refuse a negative reserve", func(ctx SpecContext) {

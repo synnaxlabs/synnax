@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { CDN } from "@/components/media/cdn";
+import { CDN } from "@synnaxlabs/site-common/media/cdn";
+
 import type { Check } from "@/util/checks/check";
 import { locate } from "@/util/checks/crawl";
 import { attrOf, attrValues } from "@/util/checks/html";

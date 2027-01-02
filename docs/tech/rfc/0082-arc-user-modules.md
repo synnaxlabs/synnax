@@ -42,10 +42,10 @@ Binding a rack to a module is a validation error, and so is importing an automat
 
 - **Root group**: The Arc service creates "Arcs" below the ontology root and parents
   every new Arc under it.
-- **Directories**: A group below "Arcs" is a directory. A module may sit directly under
-  "Arcs" or in a group at any depth (§5.0, §5.1).
+- **Folders**: A group below "Arcs" is a folder. A module may sit directly under "Arcs"
+  or in a group at any depth (§5.0, §5.1).
 - **Names**: Group and module names are validated like channel names. _(Amended by RFC
-  0119 §4.1: channel names are now free text. Directory and module names stay Arc
+  0119 §4.1: channel names are now free text. Folder and module names stay Arc
   identifiers.)_
 - **Resolution**: A path walks `parent_of` down from "Arcs", one segment per level, and
   matches the last segment against a module's name. An import binds the last segment:
@@ -112,10 +112,10 @@ imports cost about 0.06 ms per dependent Arc, 50 ms at I = 807, whatever N is.
 
 ### 3.3 Name conflicts
 
-- **Same name, different directories**: Allowed. An Arc that imports both binds the name
+- **Same name, different folders**: Allowed. An Arc that imports both binds the name
   twice, which the duplicate-import diagnostic rejects: all but one need `as`.
-- **Same name, one directory**: Rejected on create, rename, and move, whatever the
-  types. Existing duplicates stay.
+- **Same name, one folder**: Rejected on create, rename, and move, whatever the types.
+  Existing duplicates stay.
 - **A standard module's name at depth 1**: Rejected on create, rename, and move, since
   `time` directly under "Arcs" has the same path as the standard `time` (§5.7).
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/bypass/pipeline/factory.h"
@@ -492,6 +493,184 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_EQ(stored_values(*client, data, bounds), want);
+}
+
+/// @returns the texts of ch that the Core stores in bounds, in time order.
+std::vector<std::string> stored_texts(
+    synnax::Synnax &client,
+    const synnax::channel::Channel &ch,
+    const x::telem::TimeRange &bounds
+) {
+    std::vector<std::string> texts;
+    auto iter = ASSERT_NIL_P(
+        client.telem.open_iterator({.channels = {ch.key}, .bounds = bounds})
+    );
+    auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
+    while (ok) {
+        ok = ASSERT_NIL_P(iter.next());
+        for (const auto &[key, series]: iter.value)
+            if (key == ch.key)
+                for (const auto &text: series.strings())
+                    texts.push_back(text);
+    }
+    EXPECT_NIL(iter.close());
+    return texts;
+}
+
+/// @brief it should drop and count only the frames whose text is too long for the Core
+/// to receive, and go on with the frames around them, both while the Core is reachable
+/// and in the backlog of an outage.
+TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto text = create_stored_channel(*client, x::telem::STRING_T);
+    const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
+    const auto gate = std::make_shared<GatedCore>(client);
+    gate->allow(1'000'000);
+    const auto opened = std::make_shared<std::atomic<bool>>(false);
+    const auto spool = open_temp_spool();
+    Forwarder forwarder(
+        gate,
+        {.channels = {text.key},
+         .subject = control::testutil::writer_subject(
+             {.key = "too_long", .name = "too_long"}
+         ),
+         .time_groups = {{text.key}}},
+        {.drain_timeout = x::telem::MINUTE,
+         .on_open = [opened] { *opened = true; },
+         .breaker = {.base_interval = 5 * x::telem::MILLISECOND},
+         .spool = spool,
+         .segment_header = fixed_header({
+             .cluster = x::uuid::create(),
+             .channels = {text.key},
+             .data_types = {x::telem::STRING_T},
+             .time_groups = {{text.key}},
+         })}
+    );
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    std::vector<std::string> want;
+    int written = 0;
+    const auto write = [&](const std::string &value) {
+        x::telem::Frame fr;
+        fr.emplace(text.key, x::telem::Series(value));
+        fr.emplace_time(0, x::telem::Series(base + x::telem::MILLISECOND * written++));
+        ASSERT_NIL(forwarder.write(fr));
+    };
+    // A good frame before and after a frame that is too long.
+    // clang-tidy refuses a constructor with this length.
+    std::string too_long;
+    too_long.resize(34'000'000, 'a');
+    const auto write_around = [&] {
+        for (int i = 0; i < 3; i++) {
+            const auto value = std::to_string(written);
+            write(i == 1 ? too_long : value);
+            if (i != 1) want.push_back(value);
+        }
+    };
+    const auto wait_refused = [&](const size_t frames) {
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+            forwarder.dropped().refused,
+            frames,
+            std::chrono::seconds(10),
+            std::chrono::milliseconds(5)
+        );
+    };
+    write_around();
+    wait_refused(1);
+    write_around();
+    wait_refused(2);
+    gate->lose();
+    write_around();
+    ASSERT_EVENTUALLY_GE(gate->failed_opens.load(), 1);
+    write_around();
+    gate->restore();
+    wait_refused(4);
+    write_around();
+    wait_refused(5);
+    // close() returns once the forwarder sent the backlog, and leaves in the spool what
+    // is left at the drain timeout.
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{});
+    ASSERT_EQ(forwarder.dropped().total(), 5);
+    ASSERT_EQ(stored_texts(*client, text, {base, base + x::telem::SECOND}), want);
+}
+
+/// @brief it should store the time groups of a frame that fit in a message, and drop
+/// and count only the group that does not fit alone, when the frame is too large for
+/// the Core to receive.
+TEST(Forwarder, StoresTheGroupsThatFitOfAFrameThatIsTooLongForTheCore) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    std::vector<synnax::channel::Channel> channels;
+    std::vector<synnax::channel::Key> keys;
+    std::vector<std::vector<synnax::channel::Key>> groups;
+    for (int i = 0; i < 4; i++) {
+        channels.push_back(create_stored_channel(*client, x::telem::STRING_T));
+        keys.push_back(channels.back().key);
+        groups.push_back({keys.back()});
+    }
+    const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
+    const auto warnings = std::make_shared<x::sync::List<std::string>>();
+    const auto spool = open_temp_spool();
+    Forwarder forwarder(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client),
+        {.channels = keys,
+         .subject = control::testutil::writer_subject(
+             {.key = "split", .name = "split"}
+         ),
+         .time_groups = groups},
+        {.drain_timeout = x::telem::MINUTE,
+         .warn =
+             [warnings](const std::string &message, const std::string &) {
+                 warnings->push_back(message);
+             },
+         .spool = spool,
+         .segment_header = fixed_header({
+             .cluster = x::uuid::create(),
+             .channels = keys,
+             .data_types = std::vector(4, x::telem::STRING_T),
+             .time_groups = {groups.begin(), groups.end()},
+         }),
+         .read_stored = read_stored(client),
+         .read_times = read_times(client)}
+    );
+    ASSERT_NIL(forwarder.opened());
+    // The second group is over the limit alone. The others are over it together.
+    const std::vector<size_t> sizes{12'000'000, 34'000'000, 12'000'000, 12'000'000};
+    x::telem::Frame fr;
+    for (size_t i = 0; i < sizes.size(); i++) {
+        std::string text;
+        text.resize(sizes[i], static_cast<char>('a' + i));
+        fr.emplace(keys[i], x::telem::Series(text));
+        fr.emplace_time(static_cast<std::uint32_t>(i), x::telem::Series(base));
+    }
+    ASSERT_NIL(forwarder.write(fr));
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        forwarder.dropped().refused,
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(5)
+    );
+    // close() returns once the forwarder sent the backlog, and leaves in the spool what
+    // is left at the drain timeout.
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{});
+    EXPECT_EQ(forwarder.dropped().total(), 1);
+    const auto shown = warnings->snapshot();
+    EXPECT_NE(std::ranges::find(shown, "The Core refused frames"), shown.end());
+    for (size_t i = 0; i < sizes.size(); i++) {
+        SCOPED_TRACE(i);
+        const auto texts = stored_texts(
+            *client,
+            channels[i],
+            {base, base + x::telem::SECOND}
+        );
+        if (i == 1) {
+            EXPECT_TRUE(texts.empty());
+            continue;
+        }
+        ASSERT_EQ(texts.size(), 1);
+        EXPECT_EQ(texts[0].size(), sizes[i]);
+        EXPECT_EQ(texts[0].front(), static_cast<char>('a' + i));
+    }
 }
 
 /// @brief two data channels in one time group, and frames of them that the specs below

@@ -44,6 +44,27 @@ describe("theme", () => {
     });
   });
 
+  describe("symbolColor", () => {
+    it.each([
+      ["light", LIGHT],
+      ["dark", DARK],
+    ])("should return the default gray with no color on the %s theme", (_, t) => {
+      expect(theme.symbolColor(t)).toEqual(t.colors.gray.l10);
+    });
+
+    it("should return the color of the symbol as it reads on the theme", () => {
+      expect(theme.symbolColor(DARK, "#202060")).toEqual(
+        theme.legible("#202060", DARK),
+      );
+    });
+
+    it("should keep a gray that a person picked apart from the default", () => {
+      const picked = LIGHT.colors.gray.l10;
+      expect(theme.symbolColor(LIGHT, picked)).toEqual(theme.legible(picked, LIGHT));
+      expect(theme.symbolColor(LIGHT, picked)).not.toEqual(theme.symbolColor(LIGHT));
+    });
+  });
+
   describe("resolve", () => {
     const pair: theme.Pair = { light: "#DC136C", dark: "#20A4F3" };
 

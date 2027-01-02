@@ -14,19 +14,39 @@
 
 set -euxo pipefail
 
+# A SHA-256 comes from the vendor's release page or checksum file. Change it with its
+# version. The two keys sign the APT repositories of GitHub CLI and NodeSource: when a
+# vendor replaces its key, confirm the new fingerprint, then change the hash.
 GO_VERSION=1.27.5
+GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 NODE_MAJOR=26
+GH_KEY_SHA256=6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b
+NODE_KEY_SHA256=b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d
 RUNNER_VERSION=2.339.1
+RUNNER_SHA256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 BAZELISK_VERSION=1.31.0
+BAZELISK_SHA256=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
 UV_VERSION=0.13.17
+UV_SHA256=aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c
 PNPM_VERSION=12.30.1
 GOLANGCI_LINT_VERSION=2.16.0
+GOLANGCI_LINT_SHA256=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
 ORG=synnaxlabs
 REPO=$ORG/synnax
 HOME_DIR=/home/runner
+# Terraform fills in the next two values.
+# shellcheck disable=SC2154
 IDLE_MINUTES=${idle_minutes}
+# shellcheck disable=SC2154
 POOL=${pool}
 export DEBIAN_FRONTEND=noninteractive
+DOWNLOADS=$(mktemp -d)
+
+# Downloads URL $1 to file $2, and fails unless its SHA-256 is $3.
+fetch() {
+    curl -fsSL -o "$2" "$1"
+    echo "$3  $2" | sha256sum -c -
+}
 
 # Stops the instance once no job has run for the idle period. It goes first, so a
 # failed bootstrap still stops. The first hour of bootstrap counts as busy.
@@ -61,31 +81,45 @@ systemctl enable --now agent-idle-stop.timer
 apt-get update
 apt-get install -y build-essential git curl unzip jq docker.io python3 \
     autoconf automake libtool
-curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-    -o /usr/share/keyrings/githubcli-archive-keyring.gpg
+fetch https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    /usr/share/keyrings/githubcli-archive-keyring.gpg "$GH_KEY_SHA256"
 echo "deb [signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg]" \
     "https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/gh.list
-curl -fsSL "https://deb.nodesource.com/setup_$NODE_MAJOR.x" | bash -
+fetch https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+    /usr/share/keyrings/nodesource.asc "$NODE_KEY_SHA256"
+echo "deb [signed-by=/usr/share/keyrings/nodesource.asc]" \
+    "https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" \
+    > /etc/apt/sources.list.d/nodesource.list
+apt-get update
 apt-get install -y gh nodejs
 
-curl -fsSL "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" | tar -C /usr/local -xz
+fetch "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" "$DOWNLOADS/go.tgz" \
+    "$GO_SHA256"
+tar -C /usr/local -xzf "$DOWNLOADS/go.tgz"
 BAZELISK_URL=https://github.com/bazelbuild/bazelisk/releases/download
-curl -fsSL -o /usr/local/bin/bazel \
-    "$BAZELISK_URL/v$BAZELISK_VERSION/bazelisk-linux-amd64"
-chmod +x /usr/local/bin/bazel
-curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
-    | env UV_INSTALL_DIR=/usr/local/bin sh
+fetch "$BAZELISK_URL/v$BAZELISK_VERSION/bazelisk-linux-amd64" "$DOWNLOADS/bazel" \
+    "$BAZELISK_SHA256"
+install -m 755 "$DOWNLOADS/bazel" /usr/local/bin/bazel
+UV_URL=https://github.com/astral-sh/uv/releases/download/$UV_VERSION
+fetch "$UV_URL/uv-x86_64-unknown-linux-gnu.tar.gz" "$DOWNLOADS/uv.tgz" "$UV_SHA256"
+tar -C /usr/local/bin --strip-components=1 --no-same-owner -xzf "$DOWNLOADS/uv.tgz"
 
 # The pre-commit hook formats Go and C++, so the formatters CI pins are installed.
-curl -fsSL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
-    | sh -s -- -b /usr/local/bin "v$GOLANGCI_LINT_VERSION"
+LINT_URL=https://github.com/golangci/golangci-lint/releases/download
+LINT=golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64
+fetch "$LINT_URL/v$GOLANGCI_LINT_VERSION/$LINT.tar.gz" "$DOWNLOADS/lint.tgz" \
+    "$GOLANGCI_LINT_SHA256"
+tar -C /usr/local/bin --strip-components=1 --no-same-owner -xzf "$DOWNLOADS/lint.tgz" \
+    "$LINT/golangci-lint"
 RAW_URL=https://raw.githubusercontent.com/$REPO/main
 curl -fsSL "$RAW_URL/scripts/install_clang_format.sh" \
     | env UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin bash
-# The global agent CLIs sign the seat in. Each agent job installs the pinned versions
-# in infra/agent-cli with pnpm.
-npm install -g "pnpm@$PNPM_VERSION" @anthropic-ai/claude-code@latest \
-    @openai/codex@latest
+# The global agent CLIs sign the seat in, at the versions that infra/agent-cli pins.
+# Each agent job installs those versions again for itself.
+CLIS=$(curl -fsSL "$RAW_URL/infra/agent-cli/package.json" \
+    | jq -r '.dependencies | to_entries[] | .key + "@" + .value')
+# shellcheck disable=SC2086
+npm install -g "pnpm@$PNPM_VERSION" $CLIS
 
 # The agent builds, installs packages, and runs Docker, so the user is an admin of
 # this single-purpose machine.
@@ -106,8 +140,10 @@ EOF
 RUNNER_DIR=/opt/actions-runner
 mkdir -p "$RUNNER_DIR"
 RUNNER_URL=https://github.com/actions/runner/releases/download/v$RUNNER_VERSION
-curl -fsSL "$RUNNER_URL/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" \
-    | tar -C "$RUNNER_DIR" -xz
+fetch "$RUNNER_URL/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" \
+    "$DOWNLOADS/runner.tgz" "$RUNNER_SHA256"
+tar -C "$RUNNER_DIR" -xzf "$DOWNLOADS/runner.tgz"
+rm -rf "$DOWNLOADS"
 "$RUNNER_DIR/bin/installdependencies.sh"
 echo "PATH=/usr/local/go/bin:$HOME_DIR/go/bin:/usr/local/bin:/usr/bin:/bin" \
     > "$RUNNER_DIR/.env"

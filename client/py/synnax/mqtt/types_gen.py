@@ -114,8 +114,8 @@ class ScanConfig(task.ScanConfig):
 
 
 class NoneWriteCommand(BaseModel):
-    """Has no command channel. The Console creates one with a default name at configure.
-    The Core sends no command for the target.
+    """Has no command channel. A deploy creates one with a default name and stores its
+    key in a channel command.
     """
 
     type: Literal["none"] = "none"
@@ -129,9 +129,8 @@ class ChannelWriteCommand(BaseModel):
 
 
 class CreateWriteCommand(BaseModel):
-    """Names a command channel that does not exist yet. The Console creates it at
-    configure and stores its key in a channel command. The Core refuses to configure a
-    target that still holds this command.
+    """Names a command channel that does not exist yet. A deploy creates it and stores
+    its key in a channel command.
     """
 
     type: Literal["create"] = "create"
@@ -159,9 +158,8 @@ class ChannelEdgeCommand(BaseModel):
 
 
 class CreateEdgeCommand(BaseModel):
-    """Names a command channel that does not exist yet. The Console creates it at
-    configure and stores its key in a channel command. The Core refuses to configure a
-    tag that still holds this command.
+    """Names a command channel that does not exist yet. A deploy creates it and stores
+    its key in a channel command.
     """
 
     type: Literal["create"] = "create"
@@ -196,7 +194,7 @@ class SparkplugReadEntry(BaseReadEntry):
     tag: str = ""
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     name: str = ""
-    data_type: telem.DataType = telem.DataType("float64")
+    data_type: telem.DataType | None = None
     scale: scale_.Key | None = None
     raw: scale_.RawReadings | None = None
 

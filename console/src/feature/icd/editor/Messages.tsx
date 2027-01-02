@@ -182,7 +182,7 @@ export const Messages = ({
       if (keys.length === 1)
         shown = name == null || name.trim() === "" ? "this message" : name;
       const confirmed = await confirm({
-        icd: { key: icdKey, name: get<string>(PICD.formPath.name).value },
+        icd: { key: icdKey, name: savable().name },
         title: `ICD.Remove ${pluralize("message", keys.length)}`,
         message: `Remove ${shown}?`,
         description:
@@ -252,9 +252,7 @@ export const Messages = ({
         </Select.Frame>
       </Menu.ContextMenu>
       {mode !== "preview" && (
-        <Button.CreateListItem size="small" onClick={onAdd}>
-          Add message
-        </Button.CreateListItem>
+        <Button.CreateListItem onClick={onAdd}>Add message</Button.CreateListItem>
       )}
     </Flex.Box>
   );

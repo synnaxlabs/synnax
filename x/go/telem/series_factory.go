@@ -107,7 +107,7 @@ func newVariableSeries[T VariableSample](data []T) Series {
 }
 
 // NewJSONSeries creates a new JSON Series from a slice of JSON values. It returns an
-// error if the data cannot be marshalled into JSON.
+// error if the data cannot be marshaled into JSON.
 func NewJSONSeries[T any](data []T) (Series, error) {
 	byteSlices := make([][]byte, len(data))
 	var err error
@@ -121,7 +121,7 @@ func NewJSONSeries[T any](data []T) (Series, error) {
 
 // NewJSONSeriesV constructs a new JSON Series from an arbitrary set of JSON values,
 // marshaling each one in the process. It returns an error if the data cannot be
-// marshalled into JSON.
+// marshaled into JSON.
 func NewJSONSeriesV[T any](data ...T) (Series, error) { return NewJSONSeries(data) }
 
 // variableLengthPrefixSize is the number of bytes used for the uint32 LE length prefix

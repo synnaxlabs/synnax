@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -77,6 +77,70 @@ describe("Select.Simple", () => {
     fireEvent.click(c.getByText("Test Item"));
     fireEvent.click(c.getByText("Second Item"));
     expect(onChange).toHaveBeenCalledWith("2");
+  });
+
+  describe("accessible names", () => {
+    const names = (c: RenderResult): (string | null)[] =>
+      [c.getByRole("dialog"), c.getByRole("listbox")].map((el) =>
+        el.getAttribute("aria-label"),
+      );
+    const props = { onChange: vi.fn(), resourceName: "mode", initialVisible: true };
+    const options = <Select.Item itemKey="fast">Fast</Select.Item>;
+
+    it("should name the dialog and the list after the trigger", () => {
+      const c = render(
+        <Select.Simple<string> {...props} value="fast">
+          {options}
+        </Select.Simple>,
+      );
+      expect(names(c)).toEqual(["Options for Mode", "Options for Mode"]);
+    });
+
+    it("should name them after the plural when it selects many options", () => {
+      const c = render(
+        <Select.Simple<string> {...props} multiple value={["fast"]}>
+          {options}
+        </Select.Simple>,
+      );
+      expect(names(c)).toEqual(["Options for Modes", "Options for Modes"]);
+    });
+
+    it("should name them after a trigger with its own name", () => {
+      const c = render(
+        <Select.Simple<string>
+          {...props}
+          value="fast"
+          triggerProps={{ "aria-label": "Pump mode" }}
+        >
+          {options}
+        </Select.Simple>,
+      );
+      expect(names(c)).toEqual(["Options for Pump mode", "Options for Pump mode"]);
+    });
+
+    it("should leave the name of the trigger to the trigger alone", () => {
+      const c = render(
+        <Select.Simple<string> {...props} value="fast">
+          {options}
+        </Select.Simple>,
+      );
+      expect(c.getAllByLabelText("Mode")).toEqual([
+        c.getByRole("button", { name: "Mode Fast" }),
+      ]);
+    });
+
+    it("should take a name given to the dialog", () => {
+      const c = render(
+        <Select.Simple<string>
+          {...props}
+          value="fast"
+          dialogProps={{ "aria-label": "Speeds" }}
+        >
+          {options}
+        </Select.Simple>,
+      );
+      expect(names(c)).toEqual(["Speeds", "Speeds"]);
+    });
   });
 
   it("should render a search box", () => {

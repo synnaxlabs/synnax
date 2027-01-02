@@ -87,10 +87,24 @@ const (
 type StatusSort = v4.StatusSort
 
 const (
+	// StatusSortSeverity puts the most severe variant first: error, warning, loading,
+	// info, success, then disabled. Statuses with the same variant are in order of
+	// name.
+	StatusSortSeverity StatusSort = v4.StatusSortSeverity
 	// StatusSortNewest puts the status with the latest time first.
 	StatusSortNewest StatusSort = v4.StatusSortNewest
 	// StatusSortOldest puts the status with the earliest time first.
 	StatusSortOldest StatusSort = v4.StatusSortOldest
 	// StatusSortName puts the statuses in order of name.
 	StatusSortName StatusSort = v4.StatusSortName
+)
+
+// ChannelSort is the order of the channels in a channel view.
+type ChannelSort = v4.ChannelSort
+
+const (
+	// ChannelSortName puts the channels in order of name.
+	ChannelSortName ChannelSort = v4.ChannelSortName
+	// ChannelSortLargest puts the channel with the most saved data first.
+	ChannelSortLargest ChannelSort = v4.ChannelSortLargest
 )

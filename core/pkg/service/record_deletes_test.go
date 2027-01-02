@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -40,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -133,6 +135,12 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 		add(storePair(ctx, db, func(k role.Key, name string) *role.Role {
 			return &role.Role{Key: k, Name: name}
 		}))
+		add(storePair(ctx, db, func(k scale.Key, name string) *scale.Scale {
+			return &scale.Scale{
+				Key: k, Name: name,
+				Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 2}},
+			}
+		}))
 		add(storePair(ctx, db, func(k schematic.Key, name string) *schematic.Schematic {
 			return &schematic.Schematic{Key: k, Name: name, Project: &stand.Key}
 		}))
@@ -191,6 +199,7 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 		Entry(nil, resource.TypePanel),
 		Entry(nil, resource.TypePolicy),
 		Entry(nil, resource.TypeRole),
+		Entry(nil, resource.TypeScale),
 		Entry(nil, resource.TypeSchematic),
 		Entry(nil, resource.TypeSchematicSymbol),
 		Entry(nil, resource.TypeSecret),

@@ -13,18 +13,27 @@
 
 #include <cstdint>
 #include <string>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include <variant>
 #include <vector>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/modbus/server/types.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
 #include "x/cpp/telem/time_span.h"
-#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::modbus::server {
 
@@ -106,81 +115,6 @@ inline x::json::json RequestPolicy::to_json() const {
     return j;
 }
 
-inline Number Number::parse(x::json::Parser parser) {
-    return Number{
-        .data_type = parser.field<std::string>("data_type", "uint16"),
-        .bytes_swapped = parser.field<std::optional<bool>>("bytes_swapped"),
-        .words_swapped = parser.field<std::optional<bool>>("words_swapped"),
-    };
-}
-
-inline x::json::json Number::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["data_type"] = this->data_type;
-    if (this->bytes_swapped.has_value()) j["bytes_swapped"] = *this->bytes_swapped;
-    if (this->words_swapped.has_value()) j["words_swapped"] = *this->words_swapped;
-    return j;
-}
-
-inline RegisterBit RegisterBit::parse(x::json::Parser parser) {
-    RegisterBit result{
-        .bit = parser.field<std::uint8_t>("bit", 0),
-    };
-    if (!parser.field_has_err("bit") && result.bit > 15)
-        parser.field_err("bit", "must be less than or equal to 15");
-    return result;
-}
-
-inline x::json::json RegisterBit::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["bit"] = this->bit;
-    return j;
-}
-
-inline BaseLocation BaseLocation::parse(x::json::Parser parser) {
-    return BaseLocation{
-        .address = parser.field<std::uint16_t>("address", 0),
-    };
-}
-
-inline x::json::json BaseLocation::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["address"] = this->address;
-    return j;
-}
-
-inline Read Read::parse(x::json::Parser parser) {
-    return Read{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .location = parse_location(parser.child("location")),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-}
-
-inline x::json::json Read::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["location"] = ::synnax::modbus::server::to_json(this->location);
-    j["channel"] = this->channel;
-    return j;
-}
-
-inline Write Write::parse(x::json::Parser parser) {
-    return Write{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .location = parse_write_location(parser.child("location")),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-}
-
-inline x::json::json Write::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["location"] = ::synnax::modbus::server::to_json(this->location);
-    j["channel"] = this->channel;
-    return j;
-}
-
 inline Stats Stats::parse(x::json::Parser parser) {
     return Stats{
         .requests = parser.field<std::uint64_t>("requests", 0),
@@ -230,59 +164,36 @@ inline x::json::json StatusDetails::to_json() const {
 inline Server Server::parse(x::json::Parser parser) {
     Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .connection = parse_connection(parser.child("connection")),
         .request_policy = parser
                               .field<RequestPolicy>("request_policy", RequestPolicy{}),
-        .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
-        .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
         .status = parser.field<std::optional<Status>>("status"),
     };
-    if (!parser.field_has_err("reads"))
-        x::json::check_unique(
-            parser,
-            "reads",
-            "channel",
-            result.reads,
-            [](const auto &item) { return item.channel; }
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
         );
-    if (!parser.field_has_err("reads"))
-        x::json::check_unique(
-            parser,
-            "reads",
-            "key",
-            result.reads,
-            [](const auto &item) { return item.key; }
-        );
-    if (!parser.field_has_err("writes"))
-        x::json::check_unique(
-            parser,
-            "writes",
-            "channel",
-            result.writes,
-            [](const auto &item) { return item.channel; }
-        );
-    if (!parser.field_has_err("writes"))
-        x::json::check_unique(
-            parser,
-            "writes",
-            "key",
-            result.writes,
-            [](const auto &item) { return item.key; }
-        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
 inline x::json::json Server::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["connection"] = ::synnax::modbus::server::to_json(this->connection);
     j["request_policy"] = this->request_policy.to_json();
-    j["reads"] = x::json::to_array(this->reads);
-    j["writes"] = x::json::to_array(this->writes);
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -293,6 +204,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
@@ -306,6 +218,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
     return j;
@@ -314,7 +227,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 
@@ -423,181 +336,6 @@ inline x::json::json RtuConnection::to_json() const {
     return j;
 }
 
-inline WholeValue WholeValue::parse(x::json::Parser parser) {
-    WholeValue result;
-    static_cast<Number &>(result) = Number::parse(parser);
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json WholeValue::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Number::to_json(); parent.is_object()) j.update(parent);
-    j["type"] = this->type;
-    return j;
-}
-
-inline BitValue BitValue::parse(x::json::Parser parser) {
-    BitValue result;
-    static_cast<RegisterBit &>(result) = RegisterBit::parse(parser);
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json BitValue::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = RegisterBit::to_json(); parent.is_object())
-        j.update(parent);
-    j["type"] = this->type;
-    return j;
-}
-
-inline StringValue StringValue::parse(x::json::Parser parser) {
-    StringValue result;
-    result.length = parser.field<std::uint16_t>("length");
-    result.bytes_swapped = parser.field<std::optional<bool>>("bytes_swapped");
-    result.type = parser.field<std::string>("type");
-    if (!parser.field_has_err("length") && result.length < 1)
-        parser.field_err("length", "must be greater than or equal to 1");
-    if (!parser.field_has_err("length") && result.length > 250)
-        parser.field_err("length", "must be less than or equal to 250");
-    return result;
-}
-
-inline x::json::json StringValue::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["length"] = this->length;
-    if (this->bytes_swapped.has_value()) j["bytes_swapped"] = *this->bytes_swapped;
-    j["type"] = this->type;
-    return j;
-}
-
-inline CoilLocation CoilLocation::parse(x::json::Parser parser) {
-    CoilLocation result;
-    static_cast<BaseLocation &>(result) = BaseLocation::parse(parser);
-    result.table = parser.field<std::string>("table");
-    return result;
-}
-
-inline x::json::json CoilLocation::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseLocation::to_json(); parent.is_object())
-        j.update(parent);
-    j["table"] = this->table;
-    return j;
-}
-
-inline DiscreteInputLocation DiscreteInputLocation::parse(x::json::Parser parser) {
-    DiscreteInputLocation result;
-    static_cast<BaseLocation &>(result) = BaseLocation::parse(parser);
-    result.table = parser.field<std::string>("table");
-    return result;
-}
-
-inline x::json::json DiscreteInputLocation::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseLocation::to_json(); parent.is_object())
-        j.update(parent);
-    j["table"] = this->table;
-    return j;
-}
-
-inline HoldingRegisterLocation HoldingRegisterLocation::parse(x::json::Parser parser) {
-    HoldingRegisterLocation result;
-    static_cast<BaseLocation &>(result) = BaseLocation::parse(parser);
-    result.value = parse_value(parser.child("value"));
-    result.table = parser.field<std::string>("table");
-    return result;
-}
-
-inline x::json::json HoldingRegisterLocation::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseLocation::to_json(); parent.is_object())
-        j.update(parent);
-    j["value"] = ::synnax::modbus::server::to_json(this->value);
-    j["table"] = this->table;
-    return j;
-}
-
-inline InputRegisterLocation InputRegisterLocation::parse(x::json::Parser parser) {
-    InputRegisterLocation result;
-    static_cast<BaseLocation &>(result) = BaseLocation::parse(parser);
-    result.value = parse_value(parser.child("value"));
-    result.table = parser.field<std::string>("table");
-    return result;
-}
-
-inline x::json::json InputRegisterLocation::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseLocation::to_json(); parent.is_object())
-        j.update(parent);
-    j["value"] = ::synnax::modbus::server::to_json(this->value);
-    j["table"] = this->table;
-    return j;
-}
-
-inline WholeWriteValue WholeWriteValue::parse(x::json::Parser parser) {
-    WholeWriteValue result;
-    static_cast<Number &>(result) = Number::parse(parser);
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json WholeWriteValue::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Number::to_json(); parent.is_object()) j.update(parent);
-    j["type"] = this->type;
-    return j;
-}
-
-inline BitWriteValue BitWriteValue::parse(x::json::Parser parser) {
-    BitWriteValue result;
-    static_cast<RegisterBit &>(result) = RegisterBit::parse(parser);
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json BitWriteValue::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = RegisterBit::to_json(); parent.is_object())
-        j.update(parent);
-    j["type"] = this->type;
-    return j;
-}
-
-inline CoilWriteLocation CoilWriteLocation::parse(x::json::Parser parser) {
-    CoilWriteLocation result;
-    static_cast<BaseLocation &>(result) = BaseLocation::parse(parser);
-    result.table = parser.field<std::string>("table");
-    return result;
-}
-
-inline x::json::json CoilWriteLocation::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseLocation::to_json(); parent.is_object())
-        j.update(parent);
-    j["table"] = this->table;
-    return j;
-}
-
-inline HoldingRegisterWriteLocation
-HoldingRegisterWriteLocation::parse(x::json::Parser parser) {
-    HoldingRegisterWriteLocation result;
-    static_cast<BaseLocation &>(result) = BaseLocation::parse(parser);
-    result.value = parse_write_value(parser.child("value"));
-    result.table = parser.field<std::string>("table");
-    return result;
-}
-
-inline x::json::json HoldingRegisterWriteLocation::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseLocation::to_json(); parent.is_object())
-        j.update(parent);
-    j["value"] = ::synnax::modbus::server::to_json(this->value);
-    j["table"] = this->table;
-    return j;
-}
-
 inline Connection parse_connection(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("transport");
     if (discriminator == "tcp") return TCPConnection::parse(parser);
@@ -607,59 +345,6 @@ inline Connection parse_connection(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const Connection &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
-}
-
-inline Value parse_value(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "whole") return WholeValue::parse(parser);
-    if (discriminator == "bit") return BitValue::parse(parser);
-    if (discriminator == "string") return StringValue::parse(parser);
-    parser.field_err("type", "unknown Value type: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Value &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
-}
-
-inline Location parse_location(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("table");
-    if (discriminator == "coil") return CoilLocation::parse(parser);
-    if (discriminator == "discrete_input") return DiscreteInputLocation::parse(parser);
-    if (discriminator == "holding_register")
-        return HoldingRegisterLocation::parse(parser);
-    if (discriminator == "input_register") return InputRegisterLocation::parse(parser);
-    parser.field_err("table", "unknown Location table: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Location &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
-}
-
-inline WriteValue parse_write_value(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "whole") return WholeWriteValue::parse(parser);
-    if (discriminator == "bit") return BitWriteValue::parse(parser);
-    parser.field_err("type", "unknown WriteValue type: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const WriteValue &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
-}
-
-inline WriteLocation parse_write_location(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("table");
-    if (discriminator == "coil") return CoilWriteLocation::parse(parser);
-    if (discriminator == "holding_register")
-        return HoldingRegisterWriteLocation::parse(parser);
-    parser.field_err("table", "unknown WriteLocation table: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const WriteLocation &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

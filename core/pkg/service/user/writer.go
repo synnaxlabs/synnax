@@ -65,8 +65,9 @@ func (w Writer) create(ctx context.Context, u User) (User, error) {
 // Apply applies the actions to the user with the given key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
 // returns a validation error when an action is a create, changes the role of a root
-// user, or leaves the user invalid, and an error wrapping query.ErrNotFound when no
-// user has the key.
+// user or disables one, or leaves the user invalid, and an error wrapping
+// query.ErrNotFound when no user has the key. The caller must end the sessions of a
+// user it disables.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *User](key)).
@@ -79,6 +80,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot change the role of root user %s",
+					u.Name,
+				)
+			}
+			if u.RootUser && next.Disabled {
+				return nil, errors.Wrapf(
+					validate.ErrValidation,
+					"cannot disable root user %s",
 					u.Name,
 				)
 			}
@@ -116,6 +124,7 @@ func (w Writer) promoteRoot(ctx context.Context, key Key, r role.Key) error {
 		Change(func(_ gorp.Context, u *User) *User {
 			u.RootUser = true
 			u.Role = r
+			u.Disabled = false
 			return u
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -126,6 +135,7 @@ func (w Writer) promoteRoot(ctx context.Context, key Key, r role.Key) error {
 		key,
 		newSetAction("root_user", true),
 		newSetAction("role", r),
+		newSetAction("disabled", false),
 	)
 	return nil
 }

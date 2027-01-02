@@ -60,6 +60,20 @@ def add_commands(
         help="Delete each file of the tree that the export did not write.",
     )
     export.set_defaults(run=_with_client(_run_export))
+    schema = commands.add_parser(
+        "schema",
+        allow_abbrev=False,
+        help="Write a JSON Schema, with which an editor checks the files.",
+        description=(
+            "Writes one JSON Schema for every JSON file of a tree. An editor that uses "
+            "it completes the fields of a file, and marks a wrong one. Write it again "
+            "after each update of the Core."
+        ),
+    )
+    schema.add_argument(
+        "file", help="The file to write, such as .vscode/synnax.schema.json."
+    )
+    schema.set_defaults(run=_with_client(_run_schema))
     plan = commands.add_parser(
         "plan",
         allow_abbrev=False,
@@ -229,6 +243,15 @@ def _run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> boo
     return True
 
 
+def _run_schema(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
+    """Writes the JSON Schema of the files of a tree to args.file."""
+    file = Path(args.file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(client.tree.schema(), encoding="utf-8", newline="\n")
+    prompt.info(f"Wrote the schema to {file}.")
+    return True
+
+
 def _run_plan(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
     """Prints the plan of the files at args.path. Exits with _CHANGES when it has a
     line.
@@ -391,7 +414,9 @@ def _notes(client: Synnax, line: tree.Line) -> str:
             for rack in racks
         ]
         notes.append(f"needs a rack: --rack PATH RACK, with {' or '.join(names)}")
-    if line.choice is None and line.change == "delete":
+    if line.shortened > 0:
+        notes.append(_shortened(line))
+    elif line.choice is None and line.change == "delete":
         notes.append(
             "it holds recorded data, which a delete drops. To delete it: --take PATH. "
             "To leave it: --keep PATH"
@@ -401,6 +426,17 @@ def _notes(client: Synnax, line: tree.Line) -> str:
     elif line.running:
         notes.append("changed, not deployed: the task runs with its old config")
     return "; ".join(notes)
+
+
+def _shortened(line: tree.Line) -> str:
+    """Returns the note of a line that shortens how long the Core keeps data."""
+    channels = "1 channel" if line.shortened == 1 else f"{line.shortened} channels"
+    note = f"the Core would keep the recorded data of {channels} for less time"
+    if line.choice is not None:
+        return note
+    note += ". To do it: --take PATH"
+    # The Core cannot leave out the move of a folder.
+    return note if line.type == "group" else f"{note}. To leave it: --keep PATH"
 
 
 def _diff(line: tree.Line) -> list[str]:

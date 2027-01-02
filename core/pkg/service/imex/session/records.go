@@ -16,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -47,7 +49,11 @@ type records struct {
 	// siblings holds each record of types by its place in a folder.
 	siblings map[sibling]resource.ID
 	folders  map[resource.ID]resource.Placed
-	// listed are the types of folder that folders holds.
+	// rules holds the retention rule of each target, and that of the whole Core by the
+	// zero ID.
+	rules map[resource.ID]resource.ID
+	// listed are the types of folder that folders holds, and the type of a retention
+	// rule once rules holds them.
 	listed set.Set[resource.Type]
 	// gone are the records that no name may resolve to, since a delete follows.
 	gone set.Set[resource.ID]
@@ -75,6 +81,7 @@ func newRecords(
 		matched:   make(map[place][]record),
 		siblings:  make(map[sibling]resource.ID),
 		folders:   make(map[resource.ID]resource.Placed),
+		rules:     make(map[resource.ID]resource.ID),
 		listed:    make(set.Set[resource.Type]),
 	}
 }
@@ -116,6 +123,15 @@ type sibling struct {
 	name    string
 }
 
+// newSibling returns the sibling with name in folder of project. The path of a device
+// holds no folder, so every device is a sibling in the zero folder.
+func newSibling(t resource.Type, project, folder resource.ID, name string) sibling {
+	if resource.IsDevice(t) {
+		folder = resource.ID{}
+	}
+	return sibling{typ: t, project: project, folder: folder, name: name}
+}
+
 // folder returns the folder that holds the record, or the zero ID for none.
 func (r record) folder() resource.ID {
 	if len(r.folders) == 0 {
@@ -124,7 +140,13 @@ func (r record) folder() resource.ID {
 	return r.folders[len(r.folders)-1].ID
 }
 
+// path returns the path that names the record in a file. The path of a device is its
+// name alone, wherever it sits, because the folders of devices stand below racks, and
+// no path names a rack.
 func (r record) path() string {
+	if resource.IsDevice(r.ID.Type) {
+		return r.Name
+	}
 	names := make([]string, 0, len(r.folders)+1)
 	for _, f := range r.folders {
 		names = append(names, f.Name)
@@ -133,7 +155,8 @@ func (r record) path() string {
 }
 
 // at returns the record of type t with name in folder and in the project of the files.
-// ok is false when there is none. The record may be one that no path may name.
+// A device can be in any folder. ok is false when there is none. The record may be one
+// that no path may name.
 func (r *records) at(
 	t resource.Type,
 	folder resource.ID,
@@ -142,9 +165,7 @@ func (r *records) at(
 	if _, err = r.of(t); err != nil {
 		return resource.ID{}, false, err
 	}
-	id, ok = r.siblings[sibling{
-		typ: t, project: r.project, folder: folder, name: name,
-	}]
+	id, ok = r.siblings[newSibling(t, r.project, folder, name)]
 	return id, ok, nil
 }
 
@@ -249,9 +270,32 @@ func (r *records) nameOf(l imex.Link, key string) (imex.Name, error) {
 	return imex.Name{Text: path}, err
 }
 
+// defaultKeys are the keys of the built-in records that the default of a link can name.
+// No one can delete these records, but a person can rename them.
+var defaultKeys = set.New(lo.Map(text.Builtins(), func(s text.Style, _ int) string {
+	return s.Key.String()
+})...)
+
+// isDefault reports whether name, in the field of l, is the default of a link that a
+// file leaves out: the key of a built-in record.
+func isDefault(l imex.Link, name imex.Name) bool {
+	return l.Type == resource.TypeTextStyle && defaultKeys.Contains(name.Text)
+}
+
+// holdsDefault reports whether text, the text of a file, can hold the default of a
+// link.
+func holdsDefault(text string) bool {
+	return lo.SomeBy(defaultKeys.Slice(), func(key string) bool {
+		return strings.Contains(text, key)
+	})
+}
+
 // resolve returns the record that name names in the field of l. It returns a validation
 // error when name names no record or more than one.
 func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err error) {
+	if isDefault(l, name) {
+		return resource.ID{Type: l.Type, Key: name.Text}, nil
+	}
 	if l.ID {
 		id, err = r.findAnywhere(l.Type, name)
 	} else {
@@ -268,8 +312,8 @@ func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err erro
 	return id, err
 }
 
-// outside are the types whose records are not in a tree. Another Core has no such
-// record with the same name, so no file names one.
+// outside are the types whose records no file names. Another Core has no such record
+// with the same name, and a retention rule has no name.
 var outside = set.New(
 	resource.TypeRack,
 	resource.TypeRange,
@@ -277,7 +321,7 @@ var outside = set.New(
 	resource.TypeUser,
 	resource.TypeView,
 	resource.TypeNode,
-	resource.TypeCleanupRule,
+	resource.TypeRetentionRule,
 )
 
 // inTree reports whether a file can name a record of type t.
@@ -397,9 +441,7 @@ func (r *records) of(t resource.Type) ([]record, error) {
 		}
 		all = append(all, rec)
 		r.byID[rec.ID] = rec
-		r.siblings[sibling{
-			typ: t, project: rec.project, folder: rec.folder(), name: rec.Name,
-		}] = rec.ID
+		r.siblings[newSibling(t, rec.project, rec.folder(), rec.Name)] = rec.ID
 		if rec.readable {
 			at := place{typ: t, project: rec.project, path: rec.path()}
 			r.byPlace[at] = append(r.byPlace[at], rec)
@@ -409,8 +451,8 @@ func (r *records) of(t resource.Type) ([]record, error) {
 	return all, nil
 }
 
-// forget makes r list the records of type t and the folders again, after a write of
-// one.
+// forget makes r list the records of type t, the folders, and the retention rules
+// again, after a write of one.
 func (r *records) forget(t resource.Type) {
 	for _, rec := range r.types[t] {
 		delete(r.byID, rec.ID)
@@ -458,8 +500,8 @@ func (r *records) locate(p resource.Placed) (record, error) {
 				return record{}, err
 			}
 			above = folder.Places
-			if id.Type == resource.TypeArcDirectory && len(above) == 0 {
-				// The root directory holds every Arc and is no part of a path.
+			if id.Type == resource.TypeArcFolder && len(above) == 0 {
+				// The root folder holds every Arc and is no part of a path.
 				continue
 			}
 			rec.folders = append(rec.folders, folder.Resource)
@@ -485,6 +527,45 @@ func (r *records) folder(id resource.ID) (resource.Placed, error) {
 	return r.folders[id], nil
 }
 
+// ruleOf returns the retention rule of target, or that of the whole Core for the zero
+// ID. ok is false when it has none.
+func (r *records) ruleOf(target resource.ID) (rule resource.ID, ok bool, err error) {
+	if err = r.listRules(); err != nil {
+		return resource.ID{}, false, err
+	}
+	rule, ok = r.rules[target]
+	return rule, ok, nil
+}
+
+// hasRule reports whether the Core has a retention rule.
+func (r *records) hasRule() (bool, error) {
+	if err := r.listRules(); err != nil {
+		return false, err
+	}
+	return len(r.rules) > 0, nil
+}
+
+// listRules fills rules on the first call.
+func (r *records) listRules() error {
+	if r.listed.Contains(resource.TypeRetentionRule) {
+		return nil
+	}
+	all, err := r.resources.Placed(r.ctx, r.snap, resource.TypeRetentionRule)
+	if err != nil {
+		return err
+	}
+	clear(r.rules)
+	for _, p := range all {
+		var of resource.ID
+		if len(p.Places) > 0 {
+			of = p.Places[0]
+		}
+		r.rules[of] = p.ID
+	}
+	r.listed.Add(resource.TypeRetentionRule)
+	return nil
+}
+
 func isFolder(t resource.Type) bool {
-	return t == resource.TypeGroup || t == resource.TypeArcDirectory
+	return t == resource.TypeGroup || t == resource.TypeArcFolder
 }

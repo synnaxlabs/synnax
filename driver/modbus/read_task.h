@@ -20,6 +20,7 @@
 #include "client/cpp/synnax.h"
 
 #include "driver/common/block.h"
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -57,7 +58,7 @@ struct BaseReader : Reader {
     /// @brief the channels of the reader, sorted by address.
     std::vector<Channel> channels;
 
-    explicit BaseReader(const std::vector<Channel> &channels): channels(channels) {
+    explicit BaseReader(std::vector<Channel> channels): channels(std::move(channels)) {
         channel::sort_by_address(this->channels);
     }
 
@@ -105,10 +106,10 @@ class RegisterReader final : public BaseReader<channel::InputRegister> {
 public:
     explicit RegisterReader(
         const device::RegisterType register_type,
-        const std::vector<channel::InputRegister> &chs,
+        std::vector<channel::InputRegister> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseReader(chs),
+        BaseReader(std::move(chs)),
         register_type(register_type),
         blocks(
             common::plan_blocks(
@@ -163,10 +164,10 @@ class BitReader final : public BaseReader<channel::InputDiscrete> {
 public:
     explicit BitReader(
         const device::BitType bit_type,
-        const std::vector<channel::InputDiscrete> &channels,
+        std::vector<channel::InputDiscrete> channels,
         const device::RequestConfig &requests = {}
     ):
-        BaseReader(channels),
+        BaseReader(std::move(channels)),
         bit_type(bit_type),
         blocks(
             common::plan_blocks(
@@ -259,6 +260,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         this->props = device::from_server(server);
 
         std::map<synnax::channel::Key, common::Input> bound_inputs;
+        common::ChannelClaims claims;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> strings;
         const auto max_registers = this->props.requests.max_registers;
@@ -281,11 +283,14 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "channel must be specified");
                 return;
             }
-            const auto [bound_input, inserted] = bound_inputs.try_emplace(base.channel);
-            if (!inserted) {
-                ch.field_err("channel", "another channel in the task reads into it");
+            const auto name = channel::display_name(parsed);
+            if (!claims.claim(client->channels, ch, "channel", base.channel, name))
                 return;
-            }
+            const auto bound_input = bound_inputs.try_emplace(base.channel).first;
+            auto &settings = bound_input->second.settings;
+            settings = common::reading_settings(ch.get_json(), this->device_key);
+            settings["swap_bytes"] = this->props.connection.bytes_swapped;
+            settings["swap_words"] = this->props.connection.words_swapped;
             auto *bound = &bindings;
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterReadChannel>(&parsed)) {
@@ -360,10 +365,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", err.data());
             return;
         }
-        for (auto &ch: synnax_channels) {
-            auto &input = bound_inputs.at(ch.key);
-            input.ch = std::move(ch);
-        }
+        for (auto &ch: synnax_channels)
+            bound_inputs.at(ch.key).ch = std::move(ch);
         for (auto &[ch, key]: bindings)
             if (const auto &dt = bound_inputs.at(key).ch.data_type;
                 !channel::is_register_type(dt))

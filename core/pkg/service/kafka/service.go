@@ -173,7 +173,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Read, err = config.OpenService(
-		ctx, readServiceConfig(cfg, s.resolver),
+		ctx, s.readServiceConfig(cfg),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ins:          cfg.Instrumentation,
 	}
 	if s.Write, err = config.OpenService(
-		ctx, writeServiceConfig(cfg, s.writes),
+		ctx, s.writeServiceConfig(cfg),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -208,15 +208,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 }
 
 // writeServiceConfig returns the config of the store of write tasks, whose references
-// writes resolves.
-func writeServiceConfig(
+// the resolver of s resolves.
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
-	writes writeResolver,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:               cfg.DB,
 		References:       writeConfigReferences(),
 		Points:           writePoints,
+		Slots:            s.writeSlots,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             WriteTaskType,
 		Ladder:           versions.WriteConfigLadder,
@@ -224,26 +224,26 @@ func writeServiceConfig(
 		SetEntryKey:      (*WriteConfig).SetKey,
 		PatchEntry:       (*WriteConfig).Patch,
 		HashEntry:        (*WriteConfig).HashContent,
-		HashReferences:   writes.hash,
-		CheckReferences:  writes.checkReferences,
-		DetachReferences: writes.detachReferences,
-		HashedTables:     hashedTables(),
-		ResolveEntry:     writes.resolve,
+		HashReferences:   s.writes.hash,
+		CheckReferences:  s.writes.checkReferences,
+		DetachReferences: s.writes.detachReferences,
+		HashedTables:     icd.HashedTables(),
+		ResolveEntry:     s.writes.resolve,
 		InlineReads:      inlineReads,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}
 }
 
 // readServiceConfig returns the config of the read task config service, which resolves
-// records with resolver.
-func readServiceConfig(
+// records with the resolver of s.
+func (s *Service) readServiceConfig(
 	cfg ServiceConfig,
-	resolver readResolver,
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:               cfg.DB,
 		References:       readConfigReferences(),
 		Points:           readPoints,
+		Slots:            s.readSlots,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             ReadTaskType,
 		Ladder:           versions.ReadConfigLadder,
@@ -251,11 +251,12 @@ func readServiceConfig(
 		SetEntryKey:      (*ReadConfig).SetKey,
 		PatchEntry:       (*ReadConfig).Patch,
 		HashEntry:        (*ReadConfig).HashContent,
-		HashReferences:   resolver.hash,
-		CheckReferences:  resolver.checkReferences,
-		DetachReferences: resolver.detachReferences,
-		HashedTables:     hashedTables(),
-		ResolveEntry:     resolver.resolve,
+		HashReferences:   s.resolver.hash,
+		CheckReferences:  s.resolver.checkReferences,
+		CheckUnits:       s.resolver.checkUnits,
+		DetachReferences: s.resolver.detachReferences,
+		HashedTables:     icd.HashedTables(),
+		ResolveEntry:     s.resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
 }
@@ -285,7 +286,3 @@ func inlineReads(c *WriteConfig) []*channel.Key {
 func scanRates(c *ScanConfig) []*telem.Rate {
 	return []*telem.Rate{&c.Rate}
 }
-
-// hashedTables returns the tables of the records that the hash of a config depends on:
-// those of its ICD messages, and the channels whose data types it binds.
-func hashedTables() []string { return append(icd.HashedTables(), "channel") }

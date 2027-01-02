@@ -123,6 +123,40 @@ var _ = Describe("TimesWithData", func() {
 			)
 		})
 
+		DescribeTable("End should tell which samples the DB reports as late",
+			func(ctx SpecContext, deleted telem.TimeRange, want telem.TimeStamp) {
+				Expect(db.End(data)).To(BeZero())
+				commit(ctx, w, nil, 10, 11, 12)
+				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+				commit(ctx, w, nil, 40)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(db.DeleteTimeRange(
+					ctx, []cesium.ChannelKey{data}, nil, deleted,
+				)).To(Succeed())
+				end := db.End(data)
+				Expect(end).To(Equal(want))
+				var late []telem.TimeRange
+				DeferCleanup(db.OnHistoryChange(func(
+					_ context.Context, c cesium.HistoryChange,
+				) {
+					if c.Key == data && c.Kind == cesium.HistoryAdded {
+						late = append(late, c.TimeRange)
+					}
+				}))
+				w = openWriter(ctx, db, 20)
+				commit(ctx, w, nil, 20)
+				Expect(w.Close(ctx)).To(Succeed())
+				if end > 20*s {
+					Expect(late).To(Equal([]telem.TimeRange{held(20, 20)}))
+				} else {
+					Expect(late).To(BeEmpty())
+				}
+			},
+			Entry("with newer samples left", (11*s).Range(13*s), 40*s+1),
+			Entry("with only older samples left", (30*s).Range(50*s), 12*s+1),
+			Entry("with none left", (1*s).Range(50*s), telem.TimeStamp(0)),
+		)
+
 		It("Should give no time ranges before the first commit", func(ctx SpecContext) {
 			Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(BeEmpty())
 		})

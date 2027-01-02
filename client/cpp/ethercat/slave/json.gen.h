@@ -13,15 +13,25 @@
 
 #include <cstdint>
 #include <string>
-#include <variant>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <variant>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/ethercat/master/json.gen.h"
 #include "client/cpp/ethercat/slave/types.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/time_span.h"
@@ -196,24 +206,6 @@ inline x::json::json PDOs::to_json() const {
     return j;
 }
 
-inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
-    return ReadBinding{
-        .index = parser.field<std::uint16_t>("index"),
-        .sub_index = parser.field<std::uint8_t>("sub_index"),
-        .samples = parser.field<std::string>("samples", "raw"),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-}
-
-inline x::json::json ReadBinding::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["index"] = this->index;
-    j["sub_index"] = this->sub_index;
-    j["samples"] = this->samples;
-    j["channel"] = this->channel;
-    return j;
-}
-
 inline StartupParameterBase StartupParameterBase::parse(x::json::Parser parser) {
     return StartupParameterBase{
         .index = parser.field<std::uint16_t>("index"),
@@ -227,24 +219,6 @@ inline x::json::json StartupParameterBase::to_json() const {
     j["index"] = this->index;
     j["sub_index"] = this->sub_index;
     j["name"] = this->name;
-    return j;
-}
-
-inline WriteBinding WriteBinding::parse(x::json::Parser parser) {
-    return WriteBinding{
-        .index = parser.field<std::uint16_t>("index"),
-        .sub_index = parser.field<std::uint8_t>("sub_index"),
-        .command = parser.required_field<::synnax::channel::Key>("command"),
-        .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
-    };
-}
-
-inline x::json::json WriteBinding::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["index"] = this->index;
-    j["sub_index"] = this->sub_index;
-    j["command"] = this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
     return j;
 }
 
@@ -475,8 +449,9 @@ inline x::json::json Settings::to_json() const {
 inline Slave Slave::parse(x::json::Parser parser) {
     Slave result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .serial = parser.field<std::uint64_t>("serial", 0),
         .vendor_id = parser.field<std::uint32_t>("vendor_id"),
         .product_code = parser.field<std::uint32_t>("product_code"),
@@ -501,24 +476,28 @@ inline Slave Slave::parse(x::json::Parser parser) {
                     });
                 return result;
             }(),
-        .read_bindings = parser.field<std::vector<ReadBinding>>(
-            "read_bindings",
-            std::vector<ReadBinding>{}
-        ),
-        .write_bindings = parser.field<std::vector<WriteBinding>>(
-            "write_bindings",
-            std::vector<WriteBinding>{}
-        ),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
     if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
         parser.field_err("serial", "must be less than or equal to 9007199254740991");
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
 inline x::json::json Slave::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["serial"] = this->serial;
@@ -540,8 +519,6 @@ inline x::json::json Slave::to_json() const {
             arr.push_back(::synnax::ethercat::slave::to_json(item));
         j["startup_parameters"] = arr;
     }
-    j["read_bindings"] = x::json::to_array(this->read_bindings);
-    j["write_bindings"] = x::json::to_array(this->write_bindings);
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -552,6 +529,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .serial = parser.field<std::optional<::x::filter::Ordered<std::uint64_t>>>(
             "serial"
@@ -577,6 +555,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->serial.has_value()) j["serial"] = this->serial->to_json();
     if (this->vendor_id.has_value()) j["vendor_id"] = this->vendor_id->to_json();
@@ -624,7 +603,7 @@ inline x::json::json Identity::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

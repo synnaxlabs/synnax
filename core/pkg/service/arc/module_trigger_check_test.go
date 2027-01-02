@@ -15,9 +15,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -68,9 +68,7 @@ var _ = Describe("Module trigger", func() {
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &held)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &held)
 			m := createDeleted(ctx, newArc(arc.TypeModule, base(
 				name("pumps"),
 				"export func f() f64 { return "+name("pt")+" }",

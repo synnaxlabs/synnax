@@ -9,10 +9,13 @@
 
 import type { PropsWithChildren, ReactElement } from "react";
 
+import { Device } from "@/feature/device";
 import { Task } from "@/feature/task";
 
 export interface ContextProps extends PropsWithChildren<{}> {}
 
 export const Context = ({ children }: ContextProps): ReactElement => (
-  <Task.RegistryProvider registry={Task.REGISTRY}>{children}</Task.RegistryProvider>
+  <Task.RegistryProvider registry={Task.REGISTRY}>
+    <Device.ChangeSourceProvider>{children}</Device.ChangeSourceProvider>
+  </Task.RegistryProvider>
 );

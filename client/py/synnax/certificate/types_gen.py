@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import rack as rack_, resource, secret
 from synnax.resource import ID
-from x import filter, telem
+from x import filter, handle as handle_, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -66,13 +66,18 @@ class Base(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this certificate.
+        handle: Names the certificate in files, links, and scripts. It is unique in the
+            Core.
         name: Is a human-readable name for the certificate.
         uses: Are the resources that use the certificate and that the caller can read,
             filled only when a retrieve request asks for them.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource.Name = Field(min_length=1)
     uses: list[resource.ID] | None = None
 
     @_override
@@ -88,6 +93,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         source: Selects by source.
         racks: Matches the file certificates on any of the given racks.
@@ -100,6 +106,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     source: filter.Set[secret.Source] | None = None
     racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] | None = None
@@ -120,6 +127,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "source": filter.SetInput[secret.Source],
         "racks": rack_.Key | list[rack_.Key],
@@ -140,7 +148,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class StoredCertificate(Base):

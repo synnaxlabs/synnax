@@ -15,13 +15,14 @@
 
 #include "client/cpp/synnax.h"
 
+#include "driver/bus/inputs.h"
 #include "driver/bus/tasks.h"
 #include "driver/icd/retrieve.h"
 
 namespace driver::bus {
 Source::Source(
     Acquire acquire,
-    std::unique_ptr<Holders::Claim> claim,
+    std::unique_ptr<common::Holders::Claim> claim,
     Receiver receiver,
     std::vector<common::Input> bound,
     const bool data_saving_disabled
@@ -77,7 +78,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::string &device,
     Acquire acquire,
     const bool datagram,
-    ReadClaims &claims
+    common::ReadClaims &claims
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> channels;
@@ -99,7 +100,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};
     auto [claim, claim_err] = claims.claim(device, task);
     if (claim_err) return {common::ConfigureResult{}, claim_err};
-    auto bound = resources.inputs_of(entries);
+    auto bound = inputs_of(entries, resources, device);
     if (const auto err = common::bind_inputs(
             ctx->client->channels,
             ctx->client->scales,

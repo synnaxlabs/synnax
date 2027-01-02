@@ -79,6 +79,21 @@ class ChannelUsage(Usage):
     key: channel.Key
 
 
+class DiskSpace(BaseModel):
+    """The space of the disk that holds the samples of a Core.
+
+    Attributes:
+        size: The size of the disk.
+        free: The space that the Core can still use.
+        reserve: The free space at which the Core stops saving samples. With zero it
+            never stops.
+    """
+
+    size: Size
+    free: Size
+    reserve: Size
+
+
 class DiskUsage(BaseModel):
     """The disk space of the samples of channels. The size of a time range is an
     estimate, because the Core reads no samples for it.
@@ -91,12 +106,15 @@ class DiskUsage(BaseModel):
             asked for, in the same order.
         unread: The channels whose sizes can be too low, because the Core could not
             read all the records of their files.
+        disk: The space of the disk that holds the samples. None for a Core that keeps
+            its samples in memory, or that cannot read the size of its disk.
     """
 
     channels: list[ChannelUsage]
     clocks: Usage
     time_ranges: list[Size]
     unread: list[channel.Key]
+    disk: DiskSpace | None = None
 
 
 class DiskUsageRequest(BaseModel):

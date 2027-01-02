@@ -17,6 +17,8 @@ import { OffPageReference } from "@/schematic/node/general/offPageReference";
 import { Primitive } from "@/schematic/node/general/offPageReference/primitive";
 import { Theming } from "@/theming";
 
+const LOOK = { size: 14, weight: 400 };
+
 const ThemeWrapper = ({ children }: PropsWithChildren): ReactElement => (
   <Theming.Provider>{children}</Theming.Provider>
 );
@@ -29,7 +31,7 @@ describe("Primitive.OffPageReference", () => {
       // the source var (the only dynamic value) and the marker class.
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference fillColor="#3774d0" />
+          <Primitive.OffPageReference look={LOOK} fillColor="#3774d0" />
         </ThemeWrapper>,
       );
       const arrow = container.querySelector<HTMLElement>(".pluto-arrow");
@@ -44,7 +46,7 @@ describe("Primitive.OffPageReference", () => {
     it("should leave the source color unset for a default reference", () => {
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference />
+          <Primitive.OffPageReference look={LOOK} />
         </ThemeWrapper>,
       );
       const arrow = container.querySelector<HTMLElement>(".pluto-arrow");
@@ -54,7 +56,7 @@ describe("Primitive.OffPageReference", () => {
     it("should pass a fully transparent color through as a choice", () => {
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference fillColor={color.TRANSPARENT} />
+          <Primitive.OffPageReference look={LOOK} fillColor={color.TRANSPARENT} />
         </ThemeWrapper>,
       );
       const arrow = container.querySelector<HTMLElement>(".pluto-arrow");
@@ -66,7 +68,7 @@ describe("Primitive.OffPageReference", () => {
     it("should render the page type's icon when linked", () => {
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference linked pageType="lineplot" />
+          <Primitive.OffPageReference look={LOOK} linked pageType="lineplot" />
         </ThemeWrapper>,
       );
       expect(container.querySelector(".lyra-icon--line-plot")).not.toBeNull();
@@ -75,7 +77,7 @@ describe("Primitive.OffPageReference", () => {
     it("should render the schematic icon by default when linked", () => {
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference linked />
+          <Primitive.OffPageReference look={LOOK} linked />
         </ThemeWrapper>,
       );
       expect(container.querySelector(".lyra-icon--schematic")).not.toBeNull();
@@ -84,7 +86,7 @@ describe("Primitive.OffPageReference", () => {
     it("should not render an icon when not linked", () => {
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference pageType="lineplot" />
+          <Primitive.OffPageReference look={LOOK} pageType="lineplot" />
         </ThemeWrapper>,
       );
       expect(container.querySelector(".lyra-icon")).toBeNull();
@@ -95,7 +97,7 @@ describe("Primitive.OffPageReference", () => {
     it("should add the linked class when linked", () => {
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference linked />
+          <Primitive.OffPageReference look={LOOK} linked />
         </ThemeWrapper>,
       );
       expect(container.querySelector(".pluto-arrow")?.getAttribute("class")).toContain(
@@ -106,7 +108,7 @@ describe("Primitive.OffPageReference", () => {
     it("should not add the linked class when not linked", () => {
       const { container } = render(
         <ThemeWrapper>
-          <Primitive.OffPageReference />
+          <Primitive.OffPageReference look={LOOK} />
         </ThemeWrapper>,
       );
       const cls = container.querySelector(".pluto-arrow")?.getAttribute("class") ?? "";

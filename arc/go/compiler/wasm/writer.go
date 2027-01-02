@@ -162,7 +162,7 @@ func (e *Writer) WriteNarrow(t types.Type) {
 		types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}

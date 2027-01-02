@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -119,7 +119,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	imexSvc = imex.NewService(imex.ServiceConfig{
 		Moves: func(imex.Envelope, imex.ImportOptions) gorp.MoveFunc { return moves },
 	})
-	arcTable = MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+	arcTable = MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 	arcTaskSvc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
 		DB: db,
 	}))
@@ -167,12 +167,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(svc.Run)
 })
 
-// rootDirectory returns the directory that holds every Arc.
-func rootDirectory(ctx SpecContext, tx gorp.Tx) directory.Directory {
+// renameFolder gives the folder with key the given name.
+func renameFolder(
+	ctx context.Context,
+	w arc.Writer,
+	key folder.Key,
+	name string,
+) error {
+	return w.ApplyFolder(ctx, key, folder.NewSetAction(
+		folder.SetPayload{Path: []string{"name"}, Value: name},
+	))
+}
+
+// rootFolder returns the folder that holds every Arc.
+func rootFolder(ctx SpecContext, tx gorp.Tx) folder.Folder {
 	GinkgoHelper()
-	var root directory.Directory
-	Expect(svc.NewDirectoryRetrieve().
-		Where(directory.MatchNested(false)).
+	var root folder.Folder
+	Expect(svc.NewFolderRetrieve().
+		Where(folder.MatchNested(false)).
 		Entry(&root).
 		Exec(ctx, tx)).To(Succeed())
 	return root
@@ -351,6 +363,31 @@ func retrieveTask(ctx SpecContext, snap gorp.Snapshot, key task.Key) task.Task {
 		Entry(&tsk).
 		Exec(ctx, snap)).To(Succeed())
 	return tsk
+}
+
+// retrieveArc returns the stored Arc with key.
+func retrieveArc(ctx context.Context, key arc.Key) arc.Arc {
+	GinkgoHelper()
+	var a arc.Arc
+	Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
+		To(Succeed())
+	return a
+}
+
+// taskConfigHash returns a poll of the config hash of the task with key, or an empty
+// string when no task has key. The task sync runs on a debouncer, so a hash assertion
+// after a dispatch must poll.
+func taskConfigHash(ctx SpecContext, key task.Key) func() string {
+	return func() string {
+		var tsk task.Task
+		if err := taskSvc.NewRetrieve().
+			Where(task.MatchKeys(key)).
+			Entry(&tsk).
+			Exec(ctx, db); err != nil {
+			return ""
+		}
+		return tsk.ConfigHash
+	}
 }
 
 // newChannel creates a virtual float64 channel named name.

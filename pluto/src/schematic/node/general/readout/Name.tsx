@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { location, primitive, type text, xy } from "@synnaxlabs/x";
+import { location, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -21,17 +21,15 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
+import { Text as PText } from "@/text";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
-interface UnnamedProps {
+interface UnnamedProps extends Pick<Value.UseProps, "look" | "fill"> {
   nodeKey: string;
   channel: channel.Key;
   position: xy.XY;
-  level: text.Level;
-  color?: Value.UseProps["color"];
-  fill?: Value.UseProps["fill"];
 }
 
 // Unnamed draws the number of a channel that names no entry where a name would show. It
@@ -40,8 +38,7 @@ const Unnamed = ({
   nodeKey,
   channel,
   position,
-  level,
-  color,
+  look,
   fill,
 }: UnnamedProps): ReactElement => {
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
@@ -49,8 +46,7 @@ const Unnamed = ({
   const { width } = Value.use({
     aetherKey: `${nodeKey}-unnamed`,
     faded,
-    level,
-    color,
+    look,
     fill,
     box,
     location: location.CENTER,
@@ -78,68 +74,66 @@ export const Name = ({
 }: KindProps): ReactElement => {
   const {
     nodeKey,
+    look,
     config: {
       channel,
       enumeration,
       stalenessTimeout,
-      level,
-      textColor,
       strokeColor,
       fillColor,
       inlineSize,
     },
   } = rest;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const t = Theming.use();
-  const { states, ready, entry, unnamed, stale } = Readout.useEntry({
+  const { states, ready, entry, unnamed, stale, received } = Readout.useEntry({
     aetherKey: nodeKey,
     loading,
     channel,
     enumeration,
     stalenessTimeout,
   });
-  const color = resolve(textColor);
-  const fill = resolve(fillColor);
-  const unknown = ready && entry == null && primitive.isNonZero(channel);
+  const pageProps = PText.usePageProps(look);
+  const unmatched = ready && received && entry == null;
   Lens.useReport(nodeKey, {
     reading: true,
     offNominal: entry?.abnormal,
-    lost: stale || unknown || rest.deleted,
+    lost: unmatched || Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
   });
   return (
     <Frame
       {...rest}
       stale={stale}
-      unknown={unknown}
+      missing={!received}
+      unmatched={unmatched}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       names={states.map(Options.optionName)}
-      strokeColor={resolve(strokeColor)}
+      strokeColor={stroke}
       fillColor={fill}
       strip={
-        states.some((s) => s.color != null) ? (
-          <Primitive.StateStrip value={entry?.color} />
+        Options.hasColors(states) ? (
+          <BasePrimitive.StateFill value={entry?.color} />
         ) : undefined
       }
     >
       {entry != null && (
         <Text.Text
-          level={level}
+          {...pageProps}
           variant="numeric"
-          color={color ?? theme.textOn(t, t.colors.gray.l11, fill)}
+          color={look.color ?? theme.textOn(t, t.colors.gray.l11, fill)}
         >
           {Options.optionName(entry)}
         </Text.Text>
       )}
       {ready && entry == null && !unnamed && (
-        <Readout.Placeholder level={level} fill={fill} />
+        <Readout.Placeholder look={look} fill={fill} />
       )}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}
           channel={channel}
           position={position}
-          level={level}
-          color={color}
+          look={look}
           fill={fill}
         />
       )}

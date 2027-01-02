@@ -26,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -210,6 +212,41 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Channels.Y1).To(Equal([]channel.Key{ch1}))
 			Expect(res.Channels.Y2).To(BeEmpty())
 			Expect(res.Lines).To(HaveLen(1))
+		})
+
+		It("Should raise a small tick spacing in an older file", func(
+			ctx SpecContext,
+		) {
+			res := importAndRetrieve(ctx, envelope(`{
+				"version": 10,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {
+					"x1": {"key": "x1", "tick_spacing": 10},
+					"y1": {"key": "y1", "tick_spacing": 1}
+				}
+			}`), imex.ImportOptions{Parent: proj.ResourceID()})
+			Expect(res.Axes.X1.TickSpacing).To(Equal(50.0))
+			Expect(res.Axes.Y1.TickSpacing).To(Equal(15.0))
+		})
+
+		It("Should refuse a small tick spacing in a current file", func(
+			ctx SpecContext,
+		) {
+			env := envelope(fmt.Sprintf(`{
+				"version": %d,
+				"type": "lineplot",
+				"name": "Dense",
+				"axes": {"y1": {"key": "y1", "tick_spacing": 1}}
+			}`, versions.Latest))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					Parent: proj.ResourceID(),
+				})
+				return err
+			})).To(MatchError(ContainSubstring(
+				"axes.y1.tick_spacing: must be greater than or equal to 15",
+			)))
 		})
 
 		It(
@@ -412,6 +449,46 @@ var _ = Describe("ImEx", func() {
 				Expect(res.Lines[0].Color).To(Equal(
 					&color.Ref{Variant: color.NamedRef{Key: series[0]}},
 				))
+			},
+		)
+
+		It(
+			"Should give text whose style is missing the default of its place",
+			func(ctx SpecContext) {
+				style := texttestutil.Create(ctx, db, textSvc, text.Style{
+					Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
+				})
+				original := defaults.Fill(lineplot.LinePlot{
+					Project: &proj.Key,
+					Name:    "styled",
+					Title:   lineplot.Title{TextStyle: texttestutil.Ref(style)},
+					Axes: lineplot.Axes{
+						Y3: lineplot.YAxis{LabelStyle: texttestutil.Ref(style)},
+					},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &original)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, original.ResourceID()))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return textSvc.NewWriter(tx).Delete(ctx, style.Key)
+				})).To(Succeed())
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
+					return err
+				})).To(Succeed())
+				var res lineplot.LinePlot
+				Expect(svc.NewRetrieve().
+					Where(lineplot.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.Title.TextStyle).To(Equal(texttestutil.Builtin("Heading")))
+				Expect(res.Axes.Y3.LabelStyle).To(Equal(texttestutil.Builtin("Note")))
 			},
 		)
 	})

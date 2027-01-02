@@ -16,6 +16,7 @@ import { Arc, Panel as PPanel } from "@synnaxlabs/pluto";
 import { TaskControls } from "@/feature/arc/editor/controls";
 import { Path } from "@/feature/arc/editor/path";
 import { Text } from "@/feature/arc/editor/Text";
+import { Units } from "@/feature/arc/editor/Units";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 
@@ -42,6 +43,7 @@ export const Editor: Panel.Content = () => {
     <Arc.Suspended arcKey={key}>
       <Flex.Box y empty full>
         <Path.Path />
+        <Units />
         <Flex.Box y empty grow className={CSS.BE("arc-editor", "body")}>
           <Internal />
         </Flex.Box>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,7 +117,9 @@ type Service struct {
 	indexes indexes
 	// siblings holds the index of the names of the groups of each scope.
 	siblings map[resource.Type]siblingIndex
-	state    *actions.State[Key, Action]
+	// handles holds the index of the handles of the groups of each scope.
+	handles map[resource.Type]siblingIndex
+	state   *actions.State[Key, Action]
 }
 
 func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error) {
@@ -129,11 +131,12 @@ func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error
 		cfg:      cfg,
 		indexes:  newIndexes(),
 		siblings: newSiblingIndexes(),
+		handles:  newHandleIndexes(),
 		state:    actions.NewState[Key, Action](cfg.DB),
 	}
 	indexes := s.indexes.all()
 	for _, scope := range slices.Sorted(maps.Keys(s.siblings)) {
-		indexes = append(indexes, s.siblings[scope])
+		indexes = append(indexes, s.siblings[scope], s.handles[scope])
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Group]{
 		DB:              cfg.DB,
@@ -177,16 +180,16 @@ func (s *Service) ProjectFolderDeleteMigration() gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			byKey := make(map[string]Group, len(all))
+			parents := make(map[string]*resource.ID, len(all))
 			for _, g := range all {
-				byKey[g.Key.String()] = g
+				parents[g.Key.String()] = g.Parent
 			}
 			var keys []Key
 			for _, g := range all {
 				if g.Scope != resource.TypeProject {
 					continue
 				}
-				if top, ok := groupv1.TopParent(g, byKey); ok &&
+				if top, ok := groupv1.TopParent(g.Parent, parents); ok &&
 					top.Type == resource.TypeProject {
 					continue
 				}
@@ -273,6 +276,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.named,
+		handled:    s.handled,
 		onMove:     s.cfg.MoveMembers,
 		rules:      s.cfg.NameRules,
 		onDelete:   s.cfg.DeleteMembers,
@@ -298,7 +302,9 @@ type Writer struct {
 	tx    gorp.Tx
 	table *gorp.Table[Key, *Group]
 	// named returns the table of a scope, which numbers a taken name.
-	named         func(resource.Type) NamedTable[Key, *Group]
+	named func(resource.Type) NamedTable[Key, *Group]
+	// handled returns the table of a scope, which gives a group its handle.
+	handled       func(resource.Type) HandledTable[Key, *Group]
 	renameIfTaken bool
 	onMove        MoveMembers
 	rules         map[resource.Type]NameRule
@@ -354,6 +360,9 @@ func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := g.Validate(); err != nil {
 		return err
 	}
+	if err := w.handled(g.Scope).Take(ctx, w.tx, g, w.renameIfTaken); err != nil {
+		return err
+	}
 	named := w.named(g.Scope)
 	_, ruled := w.rules[g.Scope]
 	named.RenameIfTaken = w.renameIfTaken && !ruled
@@ -388,6 +397,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				if err := checkName(w.rules, &next); err != nil {
 					return nil, err
 				}
+			}
+			if err := w.handled(g.Scope).CheckChange(g, &next); err != nil {
+				return nil, err
 			}
 			stored = next.Name
 			if err := next.Validate(); err != nil {
@@ -521,11 +533,12 @@ func (w Writer) parentScope(
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
-		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeArcFolder, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
-		resource.TypeCleanupRule,
+		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -577,6 +590,9 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 				return err
 			}
 			for _, d := range deps {
+				if d.Kind == gorp.Use {
+					continue
+				}
 				if d.Holder.Table == string(resource.TypeGroup) &&
 					named.Contains(d.Holder.Key) {
 					continue

@@ -32,6 +32,32 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
  */
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 
+/**
+ * Thrown when an undo or a redo is too large to send. The change left its undo or redo
+ * stack, so the next undo or redo goes to another change.
+ */
+export class ReversalTooLargeError
+  extends /* @__PURE__ */ TooLargeError.sub("reversal")
+{
+  /**
+   * Whether other changes to the same parts left the stack too, because they needed
+   * this one reversed first.
+   */
+  readonly droppedOthers: boolean;
+  /** Whether the stack still holds a change to undo or redo. */
+  readonly othersLeft: boolean;
+
+  constructor(cause: Error, droppedOthers: boolean, othersLeft: boolean) {
+    super(cause.message, { cause });
+    this.droppedOthers = droppedOthers;
+    this.othersLeft = othersLeft;
+  }
+
+  static override matchExact(e: unknown): e is ReversalTooLargeError {
+    return e instanceof Error && "type" in e && e.type === ReversalTooLargeError.TYPE;
+  }
+}
+
 type Subject = "change" | "file" | "unit";
 
 const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
@@ -51,6 +77,15 @@ const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string 
 };
 
 /**
+ * Turns the refusal of a request because of its size into a {@link TooLargeError}.
+ * @returns any other error as it is.
+ */
+export const asTooLarge = (e: unknown, subject: Subject): Error =>
+  e instanceof RequestTooLarge
+    ? new TooLargeError(tooLargeOf(subject, e), { cause: e })
+    : errors.fromUnknown(e);
+
+/**
  * Throws a {@link TooLargeError} if the client, the Core or a proxy refuses the
  * request because of its size.
  */
@@ -61,9 +96,7 @@ export const sizeChecked = async <T>(
   try {
     return await send();
   } catch (e) {
-    if (e instanceof RequestTooLarge)
-      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
-    throw errors.fromUnknown(e);
+    throw asTooLarge(e, subject);
   }
 };
 
@@ -113,6 +146,16 @@ export class AccountLinkedError
  * of its unit. A pull shows both changes.
  */
 export class PullFirstError extends /* @__PURE__ */ ValidationError.sub("pull_first") {}
+
+/**
+ * Raised by a write that leaves a link from one project to another, or from a global
+ * record to a record of a project. Its message names each link.
+ */
+export class CrossedLinkError
+  extends /* @__PURE__ */ ValidationError.sub("crossed_link") {}
+
+/** Raised by a write that leaves a link from a global record to one of a project. */
+export class GlobalLinkError extends /* @__PURE__ */ CrossedLinkError.sub("global") {}
 
 /**
  * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
@@ -175,6 +218,9 @@ export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 export class InvalidCredentialsError
   extends /* @__PURE__ */ AuthError.sub("invalid-credentials") {}
 
+/** Raised when a right proof belongs to a user that an administrator disabled. */
+export class UserDisabledError extends /* @__PURE__ */ AuthError.sub("user_disabled") {}
+
 /** Raised when another user already holds a username. */
 export class RepeatedUsernameError extends AuthError.sub("repeated-username") {}
 
@@ -192,6 +238,20 @@ export class APIKeyUnavailableError
 /** InvalidTokenError is raised when an authentication token is invalid. */
 export class InvalidTokenError extends /* @__PURE__ */ AuthError.sub("invalid_token") {}
 
+/**
+ * Raised when a person ended the session. A client with a username and password does
+ * not log in again by itself.
+ */
+export class SessionRevokedError
+  extends /* @__PURE__ */ InvalidTokenError.sub("session_revoked") {}
+
+/**
+ * Raised when the session ended because the password that opened it changed. A client
+ * with a username and password does not log in again by itself.
+ */
+export class PasswordChangedError
+  extends /* @__PURE__ */ InvalidTokenError.sub("password_changed") {}
+
 export class ExpiredTokenError extends /* @__PURE__ */ AuthError.sub("expired_token") {}
 
 /** SessionEndedError is raised when the session a stream or request used has ended. */
@@ -208,7 +268,7 @@ export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_den
   toStatus() {
     return {
       message: "You do not have permission to do that",
-      description: this.message,
+      description: strings.startSentence(this.message),
     };
   }
 }
@@ -449,12 +509,17 @@ const decode = (payload: errors.Payload): Error | null => {
     if (payload.type === AccountLinkedError.TYPE)
       return new AccountLinkedError(payload.data);
     if (payload.type === PullFirstError.TYPE) return new PullFirstError(payload.data);
+    if (payload.type === GlobalLinkError.TYPE) return new GlobalLinkError(payload.data);
+    if (payload.type === CrossedLinkError.TYPE)
+      return new CrossedLinkError(payload.data);
     return new ValidationError(payload.data);
   }
 
   if (payload.type.startsWith(AuthError.TYPE)) {
     if (payload.type.startsWith(InvalidCredentialsError.TYPE))
       return new InvalidCredentialsError(payload.data);
+    if (payload.type === UserDisabledError.TYPE)
+      return new UserDisabledError(payload.data);
     if (payload.type.startsWith(RepeatedUsernameError.TYPE))
       return new RepeatedUsernameError(payload.data);
     if (payload.type.startsWith(PasswordExistsError.TYPE))
@@ -463,6 +528,10 @@ const decode = (payload: errors.Payload): Error | null => {
       return new MissingCredentialsError(payload.data);
     if (payload.type.startsWith(APIKeyUnavailableError.TYPE))
       return new APIKeyUnavailableError(payload.data);
+    if (payload.type.startsWith(SessionRevokedError.TYPE))
+      return new SessionRevokedError(payload.data);
+    if (payload.type.startsWith(PasswordChangedError.TYPE))
+      return new PasswordChangedError(payload.data);
     if (payload.type.startsWith(InvalidTokenError.TYPE))
       return new InvalidTokenError(payload.data);
     if (payload.type.startsWith(ExpiredTokenError.TYPE))

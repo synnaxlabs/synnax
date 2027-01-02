@@ -52,11 +52,9 @@ func compareDeleteEffects(a, b DeleteEffect) int {
 // DeleteEffects is what a delete would do to the entries that hold the entries it
 // removes, through each reference and its OnDelete. Cascades lists each holder once,
 // with its lowest reference and target, sorted by holder, reference, then target.
-// Restricts lists each holder once, with the first reference and target that the delete
-// meets, in the order that the delete checks them. Detaches, Weak, and Drops list a
-// holder once for each reference and target, in the order that the delete meets them,
-// so one holder can be in several. A holder that the delete removes is only in
-// Cascades.
+// Detaches, Restricts, Weak, and Drops list a holder once for each reference and
+// target, in the order that the delete meets them, so one holder can be in several. A
+// holder that the delete removes is only in Cascades.
 type DeleteEffects struct {
 	// Cascades are the entries that the delete would delete too.
 	Cascades []DeleteEffect
@@ -72,9 +70,8 @@ type DeleteEffects struct {
 	// Drops are the Restrict holders that Drop picked, which the delete would keep and
 	// rewrite, losing the part that holds each target.
 	Drops []DeleteEffect
-	// links holds every Restrict link of the holders in Restricts, in the order that
-	// the delete meets them.
-	links []restriction
+	// fixed holds each reference of Restricts that has no Drop.
+	fixed set.Set[ReferenceID]
 	// tx is the transaction that planned the delete, nil for a snapshot.
 	tx *txState
 	// seq is the number of writes that tx had made when it planned the delete.
@@ -264,59 +261,55 @@ func (db *DB) planDelete(
 		Detaches: kept(w.effects[Detach]),
 		Weak:     kept(w.effects[Weak]),
 	}
-	for _, rs := range w.restrictions {
-		if !w.plan.contains(rs.dependent) {
-			effects.Restricts = append(
-				effects.Restricts,
-				newDeleteEffect(rs.ref, rs.dependent, rs.target),
-			)
-		}
-	}
-	effects.links = slices.DeleteFunc(w.links, func(rs restriction) bool {
-		return w.plan.contains(rs.dependent)
-	})
+	effects.Restricts, effects.fixed = w.restricts()
 	return effects, nil
 }
 
-// Drop returns e with each holder in Restricts that drop accepts moved to Drops, once
-// for each Restrict reference and target through which it holds an entry that the
-// delete removes. A delete planned with the result keeps each such holder and removes
-// the part of it that holds each target, through the reference's Drop. Drop fails with
-// a validation error when one of those references has no Drop.
-func (e DeleteEffects) Drop(drop func(holder Target) bool) (DeleteEffects, error) {
-	dropped := make(set.Set[Target])
-	for _, r := range e.Restricts {
-		if drop(r.Holder) {
-			dropped.Add(r.Holder)
-		}
-	}
-	if len(dropped) == 0 {
-		return e, nil
-	}
-	drops := slices.Clone(e.Drops)
-	for _, rs := range e.links {
-		if !dropped.Contains(rs.dependent) {
+// restricts returns the Restrict links whose holder the delete keeps, in the order that
+// the walk met them, and those of their references that have no Drop.
+func (w *planWalk) restricts() ([]DeleteEffect, set.Set[ReferenceID]) {
+	var (
+		effects []DeleteEffect
+		fixed   = make(set.Set[ReferenceID])
+	)
+	for _, rs := range w.restrictions {
+		if w.plan.contains(rs.dependent) {
 			continue
 		}
+		effects = append(effects, newDeleteEffect(rs.ref, rs.dependent, rs.target))
 		if !rs.ref.canDrop() {
+			fixed.Add(rs.ref.referenceID())
+		}
+	}
+	return effects, fixed
+}
+
+// Drop returns e with each effect in Restricts whose holder drop accepts moved to
+// Drops. A delete planned with the result keeps each such holder and removes the part
+// of it that holds each target, through the reference's Drop. Drop fails with a
+// validation error when one of those references has no Drop.
+func (e DeleteEffects) Drop(drop func(holder Target) bool) (DeleteEffects, error) {
+	restricts, drops := e.Restricts[:0:0], slices.Clone(e.Drops)
+	for _, r := range e.Restricts {
+		if !drop(r.Holder) {
+			restricts = append(restricts, r)
+			continue
+		}
+		if e.fixed.Contains(ReferenceID{Table: r.Holder.Table, Name: r.Reference}) {
 			return DeleteEffects{}, errors.Wrapf(
 				validate.ErrValidation,
 				"cannot drop %s %s from %s %s because it references it through %s, "+
 					"which cannot drop",
-				rs.target.Table,
-				rs.target.Key,
-				rs.dependent.Table,
-				rs.dependent.Key,
-				rs.ref.referenceID().Name,
+				r.Target.Table,
+				r.Target.Key,
+				r.Holder.Table,
+				r.Holder.Key,
+				r.Reference,
 			)
 		}
-		drops = append(drops, newDeleteEffect(rs.ref, rs.dependent, rs.target))
+		drops = append(drops, r)
 	}
-	e.Drops = drops
-	e.Restricts = slices.DeleteFunc(
-		slices.Clone(e.Restricts),
-		func(r DeleteEffect) bool { return dropped.Contains(r.Holder) },
-	)
+	e.Restricts, e.Drops = restricts, drops
 	return e, nil
 }
 

@@ -22,7 +22,6 @@ export { calculation } from "@/calculation";
 export { can } from "@/can";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
-export { cleanup } from "@/cleanup";
 export {
   type ConnectOptions,
   type ConstructorParams,
@@ -42,10 +41,12 @@ export {
   BusyError,
   ContiguityError,
   ControlError,
+  CrossedLinkError,
   DisconnectedError,
   DiskFullError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  GlobalLinkError,
   InProgressError,
   InternalError,
   InvalidCredentialsError,
@@ -60,6 +61,7 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordChangedError,
   PasswordExistsError,
   PathError,
   PlanChangedError,
@@ -67,14 +69,17 @@ export {
   PullFirstError,
   QueryError,
   RepeatedUsernameError,
+  ReversalTooLargeError,
   RouteError,
   SessionEndedError,
+  SessionRevokedError,
   TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
   UnsupportedRuntimeError,
   UploadRejectedError,
+  UserDisabledError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
@@ -104,7 +109,9 @@ export { project } from "@/project";
 export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
+export { reference } from "@/reference";
 export { resource } from "@/resource";
+export { retention } from "@/retention";
 export { rtsp } from "@/rtsp";
 export { scale } from "@/scale";
 export { schematic } from "@/schematic";
@@ -115,6 +122,7 @@ export { status, type StatusZodObject } from "@/status";
 export { table } from "@/table";
 export { task } from "@/task";
 export { tcp } from "@/tcp";
+export { text } from "@/text";
 export { tls } from "@/tls";
 export { tree } from "@/tree";
 export { udp } from "@/udp";

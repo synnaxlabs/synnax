@@ -935,7 +935,6 @@ while true; do sleep 1; done
             assert!(written.success());
             let cfg = Config {
                 start_timeout: Duration::from_secs(5),
-                stop_timeout: Duration::from_millis(300),
                 probe_interval: Duration::from_millis(5),
                 liveness_interval: Duration::from_millis(5),
                 liveness_failures: 3,
@@ -1072,15 +1071,15 @@ while true; do sleep 1; done
         let f = Fixture::new(OBEDIENT, always(true));
         let sup = Supervisor::open(f.cfg.clone()).unwrap();
         wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
-        let started = Instant::now();
         sup.stop().await;
-        assert!(started.elapsed() < f.cfg.stop_timeout);
+        assert_eq!(f.stops(), 1);
         assert_eq!(sup.status(), Status::Stopped);
     }
 
     #[tokio::test]
     async fn kills_a_core_that_outlives_the_stop_timeout() {
-        let f = Fixture::new(STUBBORN, always(true));
+        let mut f = Fixture::new(STUBBORN, always(true));
+        f.cfg.stop_timeout = Duration::from_millis(300);
         let sup = Supervisor::open(f.cfg.clone()).unwrap();
         wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
         let started = Instant::now();
@@ -1324,7 +1323,8 @@ while true; do sleep 1; done
     #[tokio::test]
     async fn kills_and_replaces_a_core_that_stops_answering() {
         let ok = Arc::new(AtomicBool::new(true));
-        let f = Fixture::new(STUBBORN, following(ok.clone()));
+        let mut f = Fixture::new(STUBBORN, following(ok.clone()));
+        f.cfg.stop_timeout = Duration::from_millis(300);
         let sup = Supervisor::open(f.cfg.clone()).unwrap();
         wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
         f.wait_for_runs(1).await;

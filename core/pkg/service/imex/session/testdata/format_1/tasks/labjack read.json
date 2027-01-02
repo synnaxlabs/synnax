@@ -15,7 +15,8 @@
       "channel": "plant_1",
       "port": "AIN2",
       "range": 10,
-      "neg_chan": 3
+      "neg_chan": 3,
+      "scale": "plant_1"
     },
     {
       "type": "digital",

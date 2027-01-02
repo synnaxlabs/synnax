@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 
 Key = uuid {
     @doc value "uniquely identifies an EtherCAT master."
@@ -36,37 +38,46 @@ Master struct {
         @doc value "uniquely identifies the master."
         @key
     }
-    rack         rack.Key     {
+    handle       handle.Handle = "" {
+        @doc value """
+            names the master in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
+    rack         rack.Key      {
         @doc value "is the key of the rack the master runs on."
     }
-    name         string       {
-        @doc value         "is a human-readable name for the master."
-        @validate required
+    name         resource.Name {
+        @doc value           "is a human-readable name for the master."
+        @validate min_length 1
     }
-    interface    string       {
+    interface    string        {
         @doc value         """
             is the network interface the master drives, such as eth0 or igh:0.
         """
+        @go imex           omit
         @go validate       pattern "^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$" "Interface must be a network interface name, such as eth0, or igh: and a master index"
         @validate required
     }
     network_name string = "" {
         @doc value "is the name of the network that the user knows, such as Ethernet 2."
+        @go imex   omit
     }
     slaves       uuid[] = [] {
         @doc value """
             are the keys of the slaves on the bus, in bus order. A slave's position is
             its index.
         """
+        @go imex   omit
     }
-    status       Status?      {
+    status       Status?       {
         @doc value  "is the current operational status of the master."
         @go marshal omit
     }
-    group        group.Key?   {
+    group        group.Key?    {
         @doc value "is the group the master sits in, if any."
     }
-    project      project.Key? {
+    project      project.Key?  {
         @doc value """
             is the project that holds the master. Absent when the master is global.
         """
@@ -74,6 +85,7 @@ Master struct {
 
     @doc value     "is an EtherCAT master: one network interface and the bus behind it."
     @go entry      "ethercat_master"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ethercat_master"

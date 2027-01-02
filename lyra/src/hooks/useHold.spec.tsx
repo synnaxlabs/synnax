@@ -253,6 +253,37 @@ describe("useHold", () => {
       expect(pressed(button)).toBe(false);
     });
 
+    it.each([" ", "Enter"])(
+      "should clear %j when its keyup lands on another element",
+      (key) => {
+        const { button } = renderHold();
+        fireEvent.keyDown(button, { key });
+        fireEvent.keyUp(document.body, { key });
+        expect(pressed(button)).toBe(false);
+      },
+    );
+
+    it("should stay pressed through the keyup of another key", () => {
+      const { button } = renderHold();
+      fireEvent.keyDown(button, { key: " " });
+      fireEvent.keyUp(document.body, { key: "Shift" });
+      expect(pressed(button)).toBe(true);
+    });
+
+    it("should clear a key press when the window blurs", () => {
+      const { button } = renderHold();
+      fireEvent.keyDown(button, { key: "Enter" });
+      fireEvent.blur(window);
+      expect(pressed(button)).toBe(false);
+    });
+
+    it("should clear a key press when disabled mid-press", () => {
+      const { button, rerender } = renderHold();
+      fireEvent.keyDown(button, { key: "Enter" });
+      rerender(<Host disabled />);
+      expect(pressed(button)).toBe(false);
+    });
+
     it("should ignore other keys", () => {
       const { button } = renderHold();
       fireEvent.keyDown(button, { key: "a" });

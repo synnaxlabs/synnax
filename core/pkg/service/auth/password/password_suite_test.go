@@ -77,7 +77,11 @@ func open(p password.Password) []byte {
 	return MustSucceed(aead.Open(nil, nil, p.Hash, p.Key[:]))
 }
 
-func hash(svc *password.Service, plaintext string) password.Hash {
+func hash(
+	ctx context.Context,
+	svc *password.Service,
+	plaintext string,
+) password.Hash {
 	GinkgoHelper()
-	return MustSucceed(svc.Hash(plaintext))
+	return MustSucceed(svc.Hash(ctx, plaintext))
 }

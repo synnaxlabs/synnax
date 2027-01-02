@@ -18,16 +18,19 @@ import (
 	"regexp"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies a serial port.
 type Key = uuid.UUID
@@ -160,19 +163,6 @@ func (l Line) Validate() error {
 	return v.Error()
 }
 
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels struct {
-	// Channels maps the pointer of each JSON field, and the key of each other field, to
-	// the channel that holds it.
-	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
-}
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel struct {
-	// Channel is the command channel of the bound field.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
 // StatusDetails identifies the port and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the port belongs to.
@@ -190,22 +180,17 @@ type Status = status.Status[StatusDetails]
 type Port struct {
 	// Key uniquely identifies the port.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the port in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver opens the port.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the port.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Path is the path that opens the port, such as /dev/ttyUSB0 or COM3.
 	Path string `json:"path" msgpack:"path"`
 	// Line is the framing and speed of the characters on the port.
 	Line Line `json:"line" msgpack:"line"`
-	// Reads holds the channels that deploying read tasks made for each message, keyed
-	// by the key of the read entry and the key of the message joined as
-	// <entry>#<message>. The next deploy reuses them.
-	Reads map[string]ReadChannels `json:"reads" msgpack:"reads"`
-	// Writes holds the command channel that deploying write tasks made for each bound
-	// field, keyed by the key of the write target and the key of the field joined as
-	// <target>#<field>. The next deploy reuses them.
-	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current status of the port.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the port sits in, if any.
@@ -242,10 +227,12 @@ func (p *Port) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (p Port) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", p.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", p.Rack)
 	v.NotEmptyString("name", p.Name)
 	if p.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(p.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(p.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.NotEmptyString("path", p.Path)
 	v.Exec(func() error { return validate.PathedError(p.Line.Validate(), "line") })

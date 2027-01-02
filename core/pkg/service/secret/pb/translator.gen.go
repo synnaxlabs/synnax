@@ -30,6 +30,7 @@ import (
 // BaseToPB converts Base to Base.
 func BaseToPB(r secret.Base) (*Base, error) {
 	pb := &Base{
+		Handle:  r.Handle,
 		Name:    r.Name,
 		Updated: int64(r.Updated),
 		Key:     r.Key.String(),
@@ -59,6 +60,7 @@ func BaseFromPB(pb *Base) (secret.Base, error) {
 	if err != nil {
 		return secret.Base{}, err
 	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	r.Updated = telem.TimeStamp(pb.Updated)
 	if pb.Uses != nil {
@@ -270,6 +272,13 @@ func WhereToPB(r secret.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -323,6 +332,13 @@ func WhereFromPB(pb *Where) (secret.Where, error) {
 			return secret.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return secret.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

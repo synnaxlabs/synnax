@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,16 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { NotFoundError, query, table } from "@synnaxlabs/client";
-import {
-  createTestClient,
-  dispatchesTo,
-  spyOnSend,
-  waitForStreamLive,
-} from "@synnaxlabs/client/testutil";
-import { color, deep, id, uuid } from "@synnaxlabs/x";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { color, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
 import {
@@ -29,8 +24,6 @@ import {
   renderHookSuspended,
   renderResolved,
 } from "@/testutil";
-
-const path = deep.path<table.TextCellConfig>();
 
 const client = createTestClient();
 
@@ -227,7 +220,7 @@ describe("table queries", () => {
         expect(cell.variant).toEqual("text");
         if (cell.variant !== "text") continue;
         expect(cell.value).toEqual("");
-        expect(cell.level).toEqual("h5");
+        expect(cell.textStyle).toEqual(Table.Cell.defaultConfig("text").textStyle);
       }
     });
 
@@ -754,7 +747,7 @@ describe("table queries", () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () => ({
         rows: Table.useRows({ key: created.key }),
-        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        cell: Table.useRowCells({ key: created.key, row: "r0" })?.[0],
         dispatch: Table.useDispatch(),
       }));
       const initial = result.current.rows;
@@ -785,10 +778,10 @@ describe("table queries", () => {
       await waitFor(() => expect(result.current.columns[0].size).toEqual(200));
     });
 
-    it("useCell returns the cell for a known key and updates after setCell", async () => {
+    it("useRowCells returns the cells of a row and updates after setCell", async () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () => ({
-        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        cell: Table.useRowCells({ key: created.key, row: "r0" })?.[0],
         dispatch: Table.useDispatch(),
       }));
       const initial = result.current.cell?.config;
@@ -815,7 +808,7 @@ describe("table queries", () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () => ({
         formats: Table.useFormats({ key: created.key }),
-        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        cell: Table.useRowCells({ key: created.key, row: "r0" })?.[0],
         dispatch: Table.useDispatch(),
       }));
       const write = async (actions: table.Action[]) =>
@@ -859,10 +852,10 @@ describe("table queries", () => {
       await waitFor(() => expect(result.current.gridlines).toBe("never"));
     });
 
-    it("useCell returns undefined for an unknown cell key", async () => {
+    it("useRowCells returns undefined for an unknown row key", async () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () =>
-        Table.useCell({ key: created.key, row: "r0", cellKey: "ghost" }),
+        Table.useRowCells({ key: created.key, row: "ghost" }),
       );
       expect(result.current).toBeUndefined();
     });
@@ -972,107 +965,6 @@ describe("table queries", () => {
         });
       });
       await waitFor(() => expect(result.current.a).toEqual({ x: 0, y: 1 }));
-    });
-  });
-
-  describe("useCellForm", () => {
-    const remote = createTestClient();
-
-    beforeEach(async () => await waitForStreamLive(client.connection));
-
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    const createTable = async () => {
-      const proj = await client.projects.create({ name: `cell_form_${uuid.create()}` });
-      return await client.tables.create({
-        project: proj.key,
-        name: "cell_form_test",
-        rows: [
-          { key: "r0", size: 36, cells: [textCell("a", "A"), textCell("b", "B")] },
-        ],
-        columns: [
-          { key: "c0", size: 80 },
-          { key: "c1", size: 100 },
-        ],
-      });
-    };
-
-    const renderForm = async (key: table.Key) =>
-      await renderHookSuspended(
-        ({ cellKey }: { cellKey: string }) => Table.useCellForm({ key, cellKey }),
-        { wrapper, initialProps: { cellKey: "a" } },
-      );
-
-    // A fresh client reads the Core. A streaming client's cache can lag a dispatch.
-    const fetchStoredCell = async (
-      key: table.Key,
-      cellKey: string,
-    ): Promise<table.CellConfig | undefined> =>
-      configOf(await createTestClient().tables.retrieve({ key }), cellKey);
-
-    it("should show the cell's config", async () => {
-      const created = await createTable();
-      const { result } = await renderForm(created.key);
-      expect(result.current.form.value()).toMatchObject({
-        variant: "text",
-        value: "A",
-      });
-    });
-
-    it("should send an edit as a path action into the cell's config", async () => {
-      const created = await createTable();
-      const { result } = await renderForm(created.key);
-      const send = spyOnSend(client);
-      act(() => result.current.form.set(path.value, "Pressure"));
-      await act(async () => expect(await result.current.flush()).toBe(true));
-      const [req] = dispatchesTo(send, "/table/dispatch", created.key);
-      expect(req).toMatchObject({
-        actions: [
-          {
-            type: "set",
-            set: {
-              path: ["rows", "r0", "cells", "a", "config", "value"],
-              value: "Pressure",
-            },
-          },
-        ],
-      });
-      expect(await fetchStoredCell(created.key, "a")).toMatchObject({
-        value: "Pressure",
-      });
-    });
-
-    it("should show a remote edit to the cell", async () => {
-      const created = await createTable();
-      const { result } = await renderForm(created.key);
-      await remote.tables.retrieve({ key: created.key });
-      await act(async () => {
-        await remote.tables.dispatch(
-          created.key,
-          table.set({
-            path: ["rows", "r0", "cells", "a", "config", "value"],
-            value: "Remote",
-          }),
-        );
-      });
-      await waitFor(() =>
-        expect(result.current.form.get(path.value).value).toBe("Remote"),
-      );
-    });
-
-    it("should edit the new cell when the cell key changes", async () => {
-      const created = await createTable();
-      const { result, rerender } = await renderForm(created.key);
-      rerender({ cellKey: "b" });
-      expect(result.current.form.get(path.value).value).toBe("B");
-      act(() => result.current.form.set(path.value, "Temperature"));
-      await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(await fetchStoredCell(created.key, "b")).toMatchObject({
-        value: "Temperature",
-      });
-      expect(await fetchStoredCell(created.key, "a")).toMatchObject({ value: "A" });
     });
   });
 });

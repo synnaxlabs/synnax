@@ -167,6 +167,8 @@ class Master final : public master::Master {
     std::optional<uint16_t> recovering;
     /// @brief the slaves that the latest check() reported out of OP.
     std::set<uint16_t> checked_out;
+    /// @brief the slaves that the latest check() reported lost.
+    std::set<uint16_t> checked_lost;
     /// @brief whether an activate() is blocked now.
     bool activating{false};
 
@@ -954,16 +956,20 @@ public:
             });
         }
         this->checked_out.clear();
-        for (const auto &h: health)
+        this->checked_lost.clear();
+        for (const auto &h: health) {
             if (!h.operational()) this->checked_out.insert(h.position);
+            if (h.lost) this->checked_lost.insert(h.position);
+        }
         return health;
     }
 
     /// @brief brings the next slave of the round that the latest check() reported out
     /// of OP to OP, as a recovery step acts on the states that check() read. Skips a
-    /// lost slave, a slave with a failed clock restore or startup, and a slave that
-    /// set_slave_transition_failure() keeps from OP. First waits for release_recover()
-    /// on each slave that hold_recover() holds, also on one that it then skips.
+    /// slave that is lost or that check() reported lost, a slave with a failed clock
+    /// restore or startup, and a slave that set_slave_transition_failure() keeps from
+    /// OP. First waits for release_recover() on each slave that hold_recover() holds,
+    /// also on one that it then skips.
     /// @returns true when it brought a slave to OP and another one is still to come, or
     /// false at the end of the round.
     bool recover(const x::breaker::Breaker &breaker) override {
@@ -987,7 +993,8 @@ public:
             }
             std::lock_guard lock(this->mu);
             const auto blocked = this->state_transition_failures.find(pos);
-            if (!this->on_bus(pos) || this->lost_slaves.contains(pos) ||
+            if (!this->on_bus(pos) || this->checked_lost.contains(pos) ||
+                this->lost_slaves.contains(pos) ||
                 this->dc_restore_errors.contains(pos) ||
                 this->startup_errors.contains(pos) || !breaker.running() ||
                 (blocked != this->state_transition_failures.end() &&
@@ -1178,6 +1185,14 @@ public:
     void configure(const std::string &key, std::shared_ptr<Master> m) {
         this->infos.push_back({key, "Mock " + key});
         this->masters[key] = std::move(m);
+    }
+
+    /// @brief removes a master from enumerate(). As with SOEM, create() still returns
+    /// it, and only its scan can fail.
+    void unlist(const std::string &key) {
+        std::erase_if(this->infos, [&key](const auto &info) {
+            return info.key == key;
+        });
     }
 
     [[nodiscard]] std::vector<master::Info> enumerate() override { return this->infos; }

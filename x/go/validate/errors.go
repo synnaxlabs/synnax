@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,10 +24,8 @@ var (
 	// be returned when caller provided data (whether user or internal) fails to meet
 	// specific rules or criteria defined to ensure its correctness, completeness, or
 	// format.
-	ErrValidation  = errors.New("validation error")
-	ErrInvalidType = errors.Wrapf(ErrValidation, "invalid type")
-	ErrConversion  = errors.Wrap(ErrValidation, "conversion error")
-	ErrRequired    = errors.Wrap(ErrValidation, "required")
+	ErrValidation = errors.New("validation error")
+	ErrRequired   = errors.Wrap(ErrValidation, "required")
 )
 
 type PathError struct {
@@ -35,24 +33,19 @@ type PathError struct {
 	Path []string `json:"path"`
 }
 
-func (p PathError) joinPath() string {
-	return strings.Join(p.Path, ".")
-}
-
 type encodedPathError struct {
 	Error errors.Payload `json:"error"`
 	Path  []string       `json:"path"`
 }
 
-func pathToSegments(segments ...string) []string {
-	if len(segments) == 1 {
-		return lo.Map(strings.Split(segments[0], "."), func(s string, _ int) string {
-			return snakeCase(s)
-		})
+func pathToSegments(path ...string) []string {
+	segments := make([]string, 0, len(path))
+	for _, p := range path {
+		for s := range strings.SplitSeq(p, ".") {
+			segments = append(segments, snakeCase(s))
+		}
 	}
-	return lo.FlatMap(segments, func(s string, _ int) []string {
-		return pathToSegments(s)
-	})
+	return segments
 }
 
 // snakeCase splits s into words at separators and at case changes, and joins the words
@@ -112,19 +105,12 @@ func prefixPath(err error, segments []string) error {
 	return PathError{Path: segments, Err: err}
 }
 
-func (p PathError) Error() string { return p.joinPath() + ": " + p.Err.Error() }
+func (p PathError) Error() string {
+	return strings.Join(p.Path, ".") + ": " + p.Err.Error()
+}
 
 // Unwrap returns the error at the path, so errors.Is and errors.As see through p.
 func (p PathError) Unwrap() error { return p.Err }
-
-func NewInvalidTypeError(expected, received string) error {
-	return errors.Wrapf(
-		ErrInvalidType,
-		"expected %s but received %s",
-		expected,
-		received,
-	)
-}
 
 const (
 	baseErrorType = "sy.validation"

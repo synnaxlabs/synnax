@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -135,6 +136,11 @@ type history struct {
 	// are.
 	flushAt time.Time
 	subject control.Subject
+	// units holds the unit that the task states for each channel.
+	units map[channel.Key]string
+	// unitKeys holds the key of the unit that each channel had at the start, for a
+	// channel with no entry in units.
+	unitKeys map[channel.Key]uint16
 	// count is the count of waiting values.
 	count int
 }
@@ -143,10 +149,12 @@ type history struct {
 // no time, or in a task that saves no data, has no time to fill.
 func newHistory(s *readSource) *history {
 	h := &history{
-		framer:  s.framer,
-		loops:   s.pool.loops,
-		subject: s.subject,
-		tags:    make(map[channel.Key]*tagGaps),
+		framer:   s.framer,
+		loops:    s.pool.loops,
+		subject:  s.subject,
+		units:    s.units,
+		unitKeys: s.unitKeys,
+		tags:     make(map[channel.Key]*tagGaps),
 	}
 	if len(s.stored) == 0 {
 		return h
@@ -381,6 +389,8 @@ func (h *history) persist(
 	w, err := h.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    h.subject,
 		Keys:              keys,
+		Units:             lo.PickByKeys(h.units, keys),
+		UnitKeys:          lo.PickByKeys(h.unitKeys, keys),
 		Start:             start,
 		Mode:              framer.WriterModePersistOnly,
 		ErrOnUnauthorized: new(true),

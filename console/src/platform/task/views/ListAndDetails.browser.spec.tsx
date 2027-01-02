@@ -7,14 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type channel, DataType, project, type Synnax } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
-import { renderInTaskForm } from "@/platform/task/testutil";
+import { renderInTaskForm, renderInTaskFormWithClient } from "@/platform/task/testutil";
 import { getIconButton } from "@/testutil";
 
 const path = deep.path<{
@@ -34,8 +37,6 @@ const Details = ({ path }: Task.Views.DetailsProps<Task.Channel>) => (
 );
 
 const details = Component.renderProp(Details);
-
-const resolve = () => null;
 
 // Picks channel b, and names the channels it shows as selected.
 const Ports = ({ selected, onSelect }: Task.Views.PortsProps<Task.Channel>) => (
@@ -57,7 +58,6 @@ const renderListAndDetails = (
       createChannel={createChannel}
       listItem={listItem}
       details={details}
-      resolve={resolve}
       ports={portsView}
     />,
     { values: { config: { channels } } },
@@ -105,7 +105,6 @@ describe("layouts.ListAndDetails", () => {
         createChannel={() => null}
         listItem={listItem}
         details={details}
-        resolve={resolve}
       />,
       { values: { config: { endpoints: [{ key: "a", disabled: false }] } } },
     );
@@ -206,6 +205,153 @@ describe("layouts.ListAndDetails", () => {
     );
     expect(screen.getByText("item-dup_a_0")).toBeTruthy();
     await screen.findByText("details-for-config.channels.dup_a_0");
+  });
+
+  describe("folder of a new channel", () => {
+    interface Input extends Task.Channel {
+      channel: channel.Key;
+      name: string;
+    }
+
+    interface Output extends Task.Channel {
+      cmdChannel: channel.Key;
+      cmdChannelName: string;
+      stateChannel: channel.Key;
+      stateChannelName: string;
+    }
+
+    const inputsPath = deep.path<{ config: { channels: Input[] } }>();
+
+    const client = createTestClient();
+
+    const input = (key: string, name: string, channel: channel.Key = 0): Input => ({
+      key,
+      disabled: false,
+      channel,
+      name,
+    });
+
+    const renderInputs = async (inputs: Input[], as: Synnax = client) => {
+      const { container, form } = await renderInTaskFormWithClient(
+        <Task.Views.ListAndDetails<Task.Channel>
+          path={path.config.channels}
+          createChannel={() => input("new", "")}
+          listItem={listItem}
+          details={details}
+        />,
+        { client: as, values: { config: { channels: inputs } } },
+      );
+      const awaitName = async (name: string): Promise<void> =>
+        await waitFor(() =>
+          expect(
+            form.current
+              ?.get(inputsPath.config.channels)
+              .value.find(({ key }) => key === "new")?.name,
+          ).toBe(name),
+        );
+      return { container, awaitName };
+    };
+
+    const inputs = [input("a", "engine.ox.tank"), input("b", "valves.main")];
+
+    it("should be the folder of the selected channel for an added one", async () => {
+      const { container, awaitName } = await renderInputs(inputs);
+      fireEvent.click(await screen.findByText("item-a"));
+      fireEvent.click(getIconButton(container, "add"));
+      await awaitName("engine.ox.");
+    });
+
+    it("should go to the command and the state of an added output", async () => {
+      const createOutput = (key: string, cmd: string, state: string): Output => ({
+        key,
+        disabled: false,
+        cmdChannel: 0,
+        cmdChannelName: cmd,
+        stateChannel: 0,
+        stateChannelName: state,
+      });
+      const first = createOutput("a", "engine.valve_cmd", "engine.valve_state");
+      const { container, form } = await renderInTaskFormWithClient(
+        <Task.Views.ListAndDetails<Task.Channel>
+          path={path.config.channels}
+          createChannel={() => createOutput("new", "", "")}
+          listItem={listItem}
+          details={details}
+        />,
+        { client, values: { config: { channels: [first] } } },
+      );
+      fireEvent.click(await screen.findByText("item-a"));
+      fireEvent.click(getIconButton(container, "add"));
+      await waitFor(() =>
+        expect(form.current?.get(path.config.channels).value).toEqual([
+          first,
+          createOutput("new", "engine.", "engine."),
+        ]),
+      );
+    });
+
+    it("should be the folder of the copied channel for a duplicate", async () => {
+      const { awaitName } = await renderInputs(inputs);
+      fireEvent.contextMenu(await screen.findByText("item-b"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitName("valves.");
+    });
+
+    it("should be the folder that a selected channel of the Core is in", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const existing = await client.channels.create({
+        name: uniqueName("tank"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      // A client that did not see the folder change holds only what the form reads. The
+      // line of an input reads the channel alone.
+      const later = createTestClient();
+      await later.channels.retrieve(existing.key);
+      const { container, awaitName } = await renderInputs(
+        [input("a", "", existing.key)],
+        later,
+      );
+      await waitFor(() =>
+        expect(later.groups.getCachedPath(folder.key)).toEqual([folder.name]),
+      );
+      fireEvent.click(await screen.findByText("item-a"));
+      fireEvent.click(getIconButton(container, "add"));
+      await awaitName(`${folder.name}.`);
+    });
+
+    it("should be none next to a channel in a folder of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("other") });
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+        parent: project.resourceID(other.key),
+      });
+      const foreign = await client.channels.create({
+        name: uniqueName("tank"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      await client.groups.retrieve({ ancestorsOf: [folder.key] });
+      const { container, awaitName } = await renderInputs([
+        input("a", "", foreign.key),
+      ]);
+      fireEvent.click(await screen.findByText("item-a"));
+      fireEvent.click(getIconButton(container, "add"));
+      await awaitName("");
+    });
+
+    it("should be none next to a channel that is in no folder", async () => {
+      const { container, awaitName } = await renderInputs([input("a", "tank")]);
+      fireEvent.click(await screen.findByText("item-a"));
+      fireEvent.click(getIconButton(container, "add"));
+      await awaitName("");
+    });
   });
 
   it("should remove a channel through the context menu and clear the details panel", async () => {

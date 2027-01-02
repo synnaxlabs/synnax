@@ -7,20 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type secret, websocket } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { type rack, type secret, type task, websocket } from "@synnaxlabs/client";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { WebSocket } from "@/feature/websocket";
+import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
+
+/** Submits the form, then passes its connection test on the rack. */
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: WebSocket.Server.SCAN_TYPE, rack }),
+  );
 
 describe("WebSocket.Server.useConnectModal", () => {
   const created: websocket.server.Key[] = [];
@@ -60,8 +69,14 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("feed.example.com")).toBeTruthy();
     expect(screen.getByDisplayValue("8443")).toBeTruthy();
     expect(screen.getByDisplayValue("/stream")).toBeTruthy();
+    screen.getByRole("button", {
+      name: "Headers and query parameters 1 header, 1 query parameter 2 changed",
+    });
+    screen.getByRole("button", { name: "Messages up to 65536 bytes 1 changed" });
+    await openSection("Headers and query parameters");
     expect(screen.getByDisplayValue("temps")).toBeTruthy();
     expect(screen.getByDisplayValue("graphql-transport-ws")).toBeTruthy();
+    await openSection("Messages");
     expect(screen.getByDisplayValue("65536")).toBeTruthy();
   });
 
@@ -85,7 +100,10 @@ describe("WebSocket.Server.useConnectModal", () => {
     fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: " feed.example.com\n" },
     });
-    pressSubmit();
+    const { args } = await submitAndPass(rack.key);
+    expect(args).toMatchObject({
+      device: { name, rack: rack.key, address: { host: "feed.example.com" } },
+    });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
     created.push(key);
@@ -117,7 +135,7 @@ describe("WebSocket.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue("/stream"), {
       target: { value: "/v2/stream" },
     });
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(server.name);
@@ -141,7 +159,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       websocket.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
@@ -161,17 +179,17 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
-  it("should hide the TLS fields over plain text", async () => {
+  it("should hide the TLS fields with no encryption", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByText("Server trust")).toBeTruthy();
-    fireEvent.click(screen.getByText("Plain text"));
-    await waitFor(() => expect(screen.queryByText("Server trust")).toBeNull());
+    expect(await screen.findByText("Trust")).toBeTruthy();
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
   });
 
   it("should show the default port of the transport", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
     await screen.findByPlaceholderText("443");
-    fireEvent.click(screen.getByText("Plain text"));
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
     expect(await screen.findByPlaceholderText("80")).toBeTruthy();
   });
 
@@ -212,10 +230,11 @@ describe("WebSocket.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue("X-API-Key");
     fireEvent.click(screen.getByText("Query parameter"));
-    fireEvent.change(await screen.findByLabelText(/^Parameter/), {
+    fireEvent.change(await screen.findByLabelText(/^Name \*/), {
       target: { value: "token" },
     });
-    pressSubmit();
+    const { args } = await submitAndPass(server.rack);
+    expect(args).toEqual({ grant: expect.any(String) });
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.auth).toEqual({
@@ -235,13 +254,14 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Headers and query parameters");
     fireEvent.change(await screen.findByDisplayValue("temps"), {
       target: { value: "pressures" },
     });
     fireEvent.change(screen.getByDisplayValue("json"), {
       target: { value: "graphql-transport-ws" },
     });
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.query).toEqual([{ parameter: "topic", value: "pressures" }]);
@@ -257,12 +277,13 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Messages");
     commitFieldInput(
       await screen.findByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
       "512 KiB",
     );
     await screen.findByDisplayValue("524288");
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.websocket.servers.retrieve({ key: server.key });
     expect(stored.maxMessageSize).toBe(512 * 1024);
@@ -270,10 +291,21 @@ describe("WebSocket.Server.useConnectModal", () => {
 
   it("should clamp a maximum message size to its bounds", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    await openSection("Messages");
     const input = await screen.findByDisplayValue<HTMLInputElement>(
       String(16 * 1024 * 1024),
     );
     commitFieldInput(input, "1 GiB");
     expect(await screen.findByDisplayValue(String(256 * 1024 * 1024))).toBeTruthy();
+  });
+
+  it("should fill the connection from a pasted URL", async () => {
+    await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    await screen.findByText("Trust");
+    pasteHost("ws://feed.example.com:8080/stream");
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
+    expect(screen.getByLabelText(/^Host/)).toHaveValue("feed.example.com");
+    expect(screen.getByLabelText(/^Port/)).toHaveValue("8080");
+    expect(screen.getByLabelText(/^Path/)).toHaveValue("/stream");
   });
 });

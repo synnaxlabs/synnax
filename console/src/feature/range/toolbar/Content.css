@@ -21,6 +21,8 @@
     --step: 2.5rem;
     --mark: 1.5rem;
     --mark-x: calc(var(--inset) + var(--pad) + var(--gutter));
+    --pluto-tree-rules-step: var(--step);
+    --pluto-tree-rules-center: calc(var(--caret) / 2);
 
     display: flex;
     flex-direction: column;
@@ -31,7 +33,7 @@
 
 .console-range-toolbar__frame {
     height: 100%;
-    overflow: hidden auto;
+    overflow: hidden var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
     container: range-toolbar / inline-size;
 }
@@ -54,17 +56,22 @@
     padding: 0.5rem 0;
 }
 
-/* The icon sits over the item carets, the title over the color marks, and the caret
-   over the actions. */
+/* The caret sits over the item carets, the icon over the color marks, the title over
+   the names, and the actions over the item actions. */
 .console-range-toolbar .console-range-toolbar__group-header {
     --icon: 2rem;
+    --pluto-header-group-caret-width: var(--caret);
 
-    margin: 0 var(--inset);
-    padding: 0 1.375rem 0 calc(var(--pad) + (var(--caret) - var(--icon)) / 2);
+    margin: 0 calc(var(--inset) - var(--pluto-scrollbar-width)) 0 var(--inset);
+    padding: 0 0.5rem 0 var(--pad);
 
+    /* The heading puts 1rem before and after the icon. */
     & .console-range-toolbar__group-icon {
         display: flex;
-        margin-right: calc(var(--gutter) - (var(--caret) + var(--icon)) / 2 - 1rem);
+        margin-left: calc(
+            var(--gutter) - var(--caret) + (var(--mark) - var(--icon)) / 2 - 1rem
+        );
+        margin-right: calc(1.5rem + (var(--mark) - var(--icon)) / 2 - 1rem);
 
         & svg {
             width: var(--icon);
@@ -79,7 +86,7 @@
     flex-shrink: 0;
     align-items: center;
     height: var(--line-h);
-    margin: 0 var(--inset);
+    margin: 0 calc(var(--inset) - var(--pluto-scrollbar-width)) 0 var(--inset);
     padding: 0 0.5rem 0 var(--pad);
     border-radius: var(--pluto-border-radius-small);
     cursor: pointer;
@@ -104,16 +111,6 @@
 
 .console-range-toolbar__caret {
     padding: 0;
-
-    & svg {
-        width: 1.75rem;
-        height: 1.75rem;
-        transition: transform 0.2s ease;
-    }
-
-    &.console-range-toolbar__caret--expanded svg {
-        transform: rotate(90deg);
-    }
 }
 
 .console-range-toolbar__mark {
@@ -222,6 +219,11 @@
     & input {
         padding-left: 0;
     }
+}
+
+.console-range-toolbar__error {
+    padding: 0.75rem calc(1rem - var(--pluto-scrollbar-width)) 0.75rem
+        calc(var(--mark-x) - 0.25rem);
 }
 
 .console-range-toolbar__hint {

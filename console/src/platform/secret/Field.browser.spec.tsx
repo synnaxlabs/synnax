@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, secret, type Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -54,7 +55,7 @@ afterEach(async () => {
   for (const key of created.splice(0)) await client.secrets.delete(key);
 });
 
-const schema = z.object({ secret: z.string() });
+const schema = z.object({ secret: z.string().optional() });
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -62,9 +63,11 @@ interface FixtureProps {
   value: string;
   defaultName: string;
   rack: rack.Key;
-  onChange: (key: string) => void;
+  onChange: (key?: string) => void;
   mode?: Form.Mode;
   allowNone?: boolean;
+  /** Props of the item around the secret, such as its status. */
+  item?: Partial<Secret.FieldProps>;
 }
 
 const Fixture = ({
@@ -74,6 +77,7 @@ const Fixture = ({
   onChange,
   mode,
   allowNone,
+  item,
 }: FixtureProps): ReactElement => {
   const form = Form.use({
     schema,
@@ -84,6 +88,7 @@ const Fixture = ({
   return (
     <Form.Form<typeof schema> {...form}>
       <Secret.Field
+        {...item}
         path={path.secret}
         defaultName={defaultName}
         rack={rack}
@@ -96,7 +101,7 @@ Fixture.displayName = "Fixture";
 
 interface RenderedField {
   defaultName: string;
-  onChange: Mock<(key: string) => void>;
+  onChange: Mock<(key?: string) => void>;
   /** Renders the field again with another rack, as when the device's rack changes. */
   setRack: (rack: rack.Key) => void;
 }
@@ -106,14 +111,20 @@ interface RenderOptions {
   mode?: Form.Mode;
   rack?: rack.Key;
   allowNone?: boolean;
+  defaultName?: string;
 }
 
 const renderField = async (
   value: string = "",
-  { as = client, mode, rack = 0, allowNone }: RenderOptions = {},
+  {
+    as = client,
+    mode,
+    rack = 0,
+    allowNone,
+    defaultName = uniqueName("default"),
+  }: RenderOptions = {},
 ): Promise<RenderedField> => {
-  const defaultName = uniqueName("default");
-  const onChange = vi.fn<(key: string) => void>();
+  const onChange = vi.fn<(key?: string) => void>();
   const { wrapper } = await createConsoleWrapper({ client: as });
   const content = (fieldRack: rack.Key): ReactElement => (
     <>
@@ -138,7 +149,7 @@ const open = async (shown: string): Promise<void> => {
 
 const openCreate = async (shown: string): Promise<void> => {
   await open(shown);
-  fireEvent.click(await screen.findByText("New secret"));
+  fireEvent.click(await screen.findByText("Create secret"));
 };
 
 describe("Secret.Field", () => {
@@ -148,6 +159,66 @@ describe("Secret.Field", () => {
     await open("Select a secret");
     const option = await findOption("secret", s.name);
     within(option).getByText(Validity.describeSecret(s));
+  });
+
+  it.each([
+    { status: "error", showHelpText: false },
+    { status: "warning", showHelpText: false },
+    { status: "error", showHelpText: true },
+    { status: "warning", showHelpText: true },
+  ] as const)(
+    "shows its $status on its border only, with help text $showHelpText",
+    async ({ status, showHelpText }) => {
+      const s = await createSecret(client, created);
+      const { wrapper } = await createConsoleWrapper({ client });
+      const colorsWith = async (shown?: "error" | "warning"): Promise<string[]> => {
+        render(
+          <Fixture
+            value={s.key}
+            onChange={() => {}}
+            defaultName=""
+            rack={0}
+            item={{ showLabel: false, showHelpText, status: shown }}
+          />,
+          { wrapper },
+        );
+        const trigger = await findDialogTriggerByText(s.name);
+        const border = (): string => computed(trigger, "border-top-color");
+        if (shown != null) {
+          const statusColor = resolve(`var(--pluto-${shown}-z)`);
+          expect(border()).toBe(statusColor);
+          act(() => trigger.focus());
+          expect(border()).toBe(resolve("var(--pluto-gray-l7)"));
+          act(() => trigger.blur());
+          expect(border()).toBe(statusColor);
+        }
+        const all = [trigger, ...trigger.querySelectorAll("*")];
+        const colors = all.map((el) => computed(el, "color"));
+        cleanup();
+        return colors;
+      };
+      const plain = await colorsWith();
+      expect(await colorsWith(status)).toEqual(plain);
+    },
+  );
+
+  it("shows no status on a preview over its help text", async () => {
+    const s = await createSecret(client, created);
+    const { wrapper } = await createConsoleWrapper({ client });
+    render(
+      <Fixture
+        value={s.key}
+        onChange={() => {}}
+        defaultName=""
+        rack={0}
+        mode="preview"
+        item={{ status: "error", helpText: "Bad" }}
+      />,
+      { wrapper },
+    );
+    const name = await screen.findByText(s.name);
+    const trigger = name.closest(".lyra-dialog__trigger");
+    expect(trigger?.className).not.toContain("lyra--status");
   });
 
   it("shows no prompt to pick a secret in preview", async () => {
@@ -201,7 +272,7 @@ describe("Secret.Field", () => {
     fireEvent.click(await findOption("secret", s.name));
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(s.key));
     fireEvent.click(await screen.findByLabelText(`Clear ${s.name}`));
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
   });
 
@@ -211,14 +282,14 @@ describe("Secret.Field", () => {
     await open(s.name);
     await findOption("secret", s.name);
     fireEvent.click(screen.getByRole("option", { name: "No secret" }));
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
   });
 
   it("marks No secret under the create option while it holds no secret", async () => {
     await renderField("", { allowNone: true });
     await open("No secret");
-    const create = await screen.findByRole("option", { name: "New secret" });
+    const create = await screen.findByRole("option", { name: "Create secret" });
     const none = screen.getByRole("option", { name: "No secret" });
     expect(none.getAttribute("aria-selected")).toBe("true");
     expect(
@@ -229,7 +300,7 @@ describe("Secret.Field", () => {
   it("offers no No secret option when it does not allow none", async () => {
     await renderField();
     await open("Select a secret");
-    await screen.findByRole("option", { name: "New secret" });
+    await screen.findByRole("option", { name: "Create secret" });
     expect(screen.queryByRole("option", { name: "No secret" })).toBeNull();
   });
 
@@ -237,7 +308,7 @@ describe("Secret.Field", () => {
     const s = await createSecret(client, created);
     const { onChange } = await renderField(s.key, { allowNone: true });
     fireEvent.keyDown(await findDialogTriggerByText(s.name), { key: "Delete" });
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
   });
 
   it("offers no clear when it does not allow none", async () => {
@@ -258,12 +329,36 @@ describe("Secret.Field", () => {
     );
   });
 
+  it("removes the space that a blank device name leaves in the default name", async () => {
+    await renderField("", { defaultName: " password" });
+    await openCreate("Select a secret");
+    expect(await screen.findByLabelText("Secret name")).toHaveProperty(
+      "value",
+      "password",
+    );
+  });
+
   it("marks the value as required and requires it before it saves", async () => {
     const { onChange } = await renderField();
     await openCreate("Select a secret");
     await screen.findByLabelText("Value *");
     fireEvent.click(findButton("Create"));
     await screen.findByText("Value is required");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("shows a taken name under the name field of the create dialog", async () => {
+    const existing = await createSecret(client, created);
+    const { onChange } = await renderField();
+    await openCreate("Select a secret");
+    fireEvent.change(await screen.findByLabelText("Secret name"), {
+      target: { value: existing.name },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Value"), {
+      target: { value: "hunter2" },
+    });
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(`A secret named ${existing.name} already exists`);
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -301,7 +396,7 @@ describe("Secret.Field", () => {
     await renderField("", { as: reader });
     await open("Select a secret");
     await findOption("secret", s.name);
-    expect(screen.queryByText("New secret")).toBeNull();
+    expect(screen.queryByText("Create secret")).toBeNull();
   });
 
   it("creates the secret on save and selects it", async () => {
@@ -325,12 +420,17 @@ describe("Secret.Field", () => {
 
   it("holds Cancel while the secret saves", async () => {
     const { onChange } = await renderField();
+    const { release } = holdRequests(client, "/secret/create");
     await openCreate("Select a secret");
     fireEvent.change(await screen.findByPlaceholderText("Value"), {
       target: { value: "hunter2" },
     });
     fireEvent.click(findButton("Create"));
+    await waitFor(() =>
+      expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true"),
+    );
     fireEvent.click(findButton("Cancel"));
+    release();
     const key = await waitFor(() => {
       const [last] = onChange.mock.lastCall ?? [];
       if (last == null) throw new Error("the field did not change");
@@ -362,6 +462,7 @@ describe("Secret.Field", () => {
     setRack(other.key);
     const shown = await screen.findByText("File on another Driver");
     expect(shown.classList).toContain("lyra--status-error");
+    expect(trigger.classList).toContain("lyra--status-error");
     expect(trigger.contains(shown)).toBe(false);
   });
 

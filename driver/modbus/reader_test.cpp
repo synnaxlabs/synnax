@@ -136,7 +136,6 @@ TEST(RegisterReader, OverlappingChannels) {
     EXPECT_DOUBLE_EQ(fr.at<double>(1, 0), 3.14159);
     EXPECT_EQ(fr.at<uint16_t>(2, 0), slave.get_holding_register(11));
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
-    slave.stop();
 }
 
 /// @brief it should split a span wider than one request into several requests.
@@ -158,7 +157,6 @@ TEST(RegisterReader, SplitsWideSpan) {
     EXPECT_EQ(fr.at<uint16_t>(1, 0), 22);
     EXPECT_EQ(fr.at<uint16_t>(2, 0), 11);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 2);
-    slave.stop();
 }
 
 /// @brief it should return a critical error that names the channels and addresses of a
@@ -176,9 +174,11 @@ TEST(RegisterReader, IllegalAddressNamesChannels) {
     );
     const auto [fr, err] = read_once(reader, dev);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
-    EXPECT_EQ(err.data(), "pressure (holding registers 500-501): Illegal data address");
+    EXPECT_EQ(
+        err.data(),
+        "Channel pressure (holding registers 500-501): Illegal data address"
+    );
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
-    slave.stop();
 }
 
 /// @brief it should cast a register value into the data type of its Synnax channel.
@@ -199,7 +199,6 @@ TEST(RegisterReader, CastsToChannelDataType) {
     EXPECT_FLOAT_EQ(fr.at<float>(1, 0), 1234.0F);
     EXPECT_EQ(fr.at<uint8_t>(2, 0), static_cast<uint8_t>(1234));
     EXPECT_EQ(fr.series->at(1).byte_size(), 1U);
-    slave.stop();
 }
 
 /// @brief it should cast a coil into the data type of its Synnax channel.
@@ -216,7 +215,6 @@ TEST(BitReader, CastsToChannelDataType) {
     BitReader reader(device::Coil, {state});
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_DOUBLE_EQ(fr.at<double>(1, 0), 1.0);
-    slave.stop();
 }
 
 /// @brief it should return an unreachable error without channel names when the server
@@ -256,7 +254,6 @@ TEST(RegisterReader, SplitsAtMaxRegisters) {
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_EQ(fr.at<uint16_t>(3, 0), 33);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 2);
-    slave.stop();
 }
 
 /// @brief it should split bits into requests of at most the device's maximum.
@@ -278,7 +275,6 @@ TEST(BitReader, SplitsAtMaxReadBits) {
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_EQ(fr.at<uint8_t>(3, 0), 1);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_COILS), 2);
-    slave.stop();
 }
 
 /// @brief it should split bits at a gap wider than the device's maximum gap.
@@ -298,7 +294,6 @@ TEST(BitReader, SplitsAtMaxGap) {
     EXPECT_EQ(fr.at<uint8_t>(1, 0), 1);
     EXPECT_EQ(fr.at<uint8_t>(2, 0), 1);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_COILS), 2);
-    slave.stop();
 }
 
 /// @brief it should read bits of a register in the same request as a value in the
@@ -327,7 +322,6 @@ TEST(RegisterReader, BitsShareRequestWithValues) {
     EXPECT_EQ(fr.at<uint8_t>(4, 0), 1);
     EXPECT_EQ(fr.at<uint16_t>(5, 0), 77);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
-    slave.stop();
 }
 
 /// @brief it should read a string two characters to a register, high byte first, and
@@ -346,7 +340,6 @@ TEST(RegisterReader, String) {
     RegisterReader reader(device::InputRegister, {input_string(1, 0, 8, false, "tag")});
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_EQ(fr.series->at(0).strings(), std::vector<std::string>{"PUMP1"});
-    slave.stop();
 }
 
 /// @brief it should read a string with the low byte of each register first when the
@@ -364,6 +357,5 @@ TEST(RegisterReader, StringBytesSwapped) {
     EXPECT_EQ(reader.inputs().size(), 1);
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_EQ(fr.series->at(0).strings(), std::vector<std::string>{"ABC"});
-    slave.stop();
 }
 }

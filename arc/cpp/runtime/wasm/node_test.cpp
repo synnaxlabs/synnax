@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -14,17 +15,20 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "nlohmann/json.hpp"
 
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/compile.h"
+#include "arc/cpp/runtime/testutil/harness.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
 #include "arc/cpp/runtime/wasm/factory.h"
 #include "arc/cpp/runtime/wasm/module.h"
@@ -179,7 +183,7 @@ std::vector<std::shared_ptr<stl::Module>> build_stl_modules(
     return {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
-        std::make_shared<stl::series::Module>(series_st),
+        std::make_shared<stl::series::Module>(series_st, str_st),
         std::make_shared<stl::strings::Module>(str_st),
         std::make_shared<stl::math::Module>(),
         std::make_shared<stl::time::Module>(
@@ -445,10 +449,7 @@ func double() {val f32} f32 {
     on_node_state.mark_fresh(0);
 
     // Now set up the double node
-    auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("double"));
-
-    wasm::Node node(p.mod, func_node, std::move(node_state), func, *p.wasm_mod);
+    auto node = p.open(func_node);
 
     std::vector<std::string> changed_outputs;
     auto ctx = recording_context(func_node, changed_outputs);
@@ -962,10 +963,7 @@ func double() {val i64} i64 {
         {1 * x::telem::MICROSECOND}
     );
 
-    auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("double"));
-
-    wasm::Node node(p.mod, func_node, std::move(node_state), func, *p.wasm_mod);
+    auto node = p.open(func_node);
 
     std::vector<std::string> changed_outputs;
     auto ctx = recording_context(func_node, changed_outputs);
@@ -1623,66 +1621,6 @@ func labeler() {x i64} (label str, value i64) {
     }
 }
 
-/// @brief Node converts string channel input to handles for len().
-TEST(NodeTest, StringChannelInputWithQualifiedStringLen) {
-    const auto client = new_test_client();
-
-    auto input_name = make_unique_channel_name("str_input");
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::STRING_T,
-        .is_virtual = true,
-    };
-    ASSERT_NIL(client.channels.create(input_ch));
-
-    const auto output_ch = create_stored_channel(client, "len_output");
-    const auto &output_name = output_ch.name;
-
-    const std::string source = R"(
-func qstr_len() {s str} i64 {
-    return len(s)
-}
-)" + input_name + " -> qstr_len() -> " +
-                               output_name;
-
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = open_with_stl(mod);
-
-    const auto *func_node = find_node_by_type(mod, "qstr_len");
-    ASSERT_NE(func_node, nullptr);
-
-    const auto state = stl::testutil::open_state(mod);
-
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    write_output(
-        on_node_state,
-        x::telem::Series(std::vector<std::string>{"hello", "world!", ""}),
-        {1 * x::telem::SECOND, 2 * x::telem::SECOND, 3 * x::telem::SECOND}
-    );
-
-    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("qstr_len"));
-
-    wasm::Node node(mod, *func_node, std::move(node_state), func, *wasm_mod);
-
-    std::vector<std::string> changed_outputs;
-    auto ctx = recording_context(*func_node, changed_outputs);
-
-    ASSERT_NIL(node.next(ctx));
-    ASSERT_EQ(changed_outputs.size(), 1);
-
-    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
-    const auto &output = result_state.output(0);
-    ASSERT_EQ(output->size(), 3);
-    EXPECT_EQ(output->at<int64_t>(0), 5); // "hello"
-    EXPECT_EQ(output->at<int64_t>(1), 6); // "world!"
-    EXPECT_EQ(output->at<int64_t>(2), 0); // ""
-}
-
 /// @brief compiles a flow from a function that returns expr to a string channel, runs
 /// it once as a flow expression, and checks that its default output holds expected.
 void expect_string_default_output(
@@ -2100,6 +2038,50 @@ func series_weighted() i32 {
     return sum
 })arc");
     EXPECT_EQ(v, 140);
+}
+
+/// @brief it should run each operation of a str series in a compiled program.
+TEST(StrSeriesTest, RunsEachOperation) {
+    struct Case {
+        std::string name, body, want;
+    };
+    const std::vector<Case> cases{
+        {"literal", R"(s := ["a", "", "日本"])", "a;;日本;"},
+        {"write",
+         R"(s := ["a", "b", "c"]
+            s[0] = "long"
+            s[-1] += "d")",
+         "long;b;cd;"},
+        {"slice",
+         R"(s := ["a", "bb", "ccc"]
+            s = s[1:])",
+         "bb;ccc;"},
+        {"join of series", R"(s := ["a", "b"] + ["c", "d"])", "ac;bd;"},
+        {"join of scalars", R"(s := "<" + ["a", "b"] + ">")", "<a>;<b>;"},
+        {"equality of series",
+         R"(m := ["a", "b"] == ["a", "c"]
+            s := [str(m[0]), str(m[1])])",
+         "true;false;"},
+        {"inequality of a scalar",
+         R"(m := "a" != ["a", "b"]
+            s := [str(m[0]), str(m[1])])",
+         "false;true;"},
+        {"stateful write",
+         R"(s series str $= ["a", "b"]
+            s[1] = s[0] + "c")",
+         "a;ac;"},
+    };
+    const auto c = new_test_client();
+    for (const auto &[name, body, want]: cases)
+        EXPECT_EQ(
+            call_func<int64_t>(c, "func f() i64 {\n" + body + R"(
+            r := ""
+            for e := s { r = r + e + ";" }
+            if r == ")" + want + R"(" { return 1 }
+            return 0
+        })"),
+            1
+        ) << name;
 }
 
 /// @brief iterating an empty series produces zero iterations.
@@ -2823,13 +2805,7 @@ TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
     );
     const auto *func_node = find_node_by_type(mod, "set_valve");
     ASSERT_NE(func_node, nullptr);
-    wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
-        ASSERT_NIL_P(wasm_mod->func("set_valve")),
-        *wasm_mod
-    );
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
     auto ctx = make_context();
     std::vector<x::errors::Error> errors;
     ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
@@ -2867,14 +2843,7 @@ func split() {x i64} (high i64, low i64) {
     const Compiled p(client, source);
     const auto &func_node = p.node("split");
     const auto on_state = p.node_state("on");
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("split", func_node.inputs));
-    wasm::Node node(
-        p.mod,
-        func_node,
-        ASSERT_NIL_P(p.state->node(func_node.key)),
-        func,
-        *p.wasm_mod
-    );
+    auto node = p.open(func_node, func_node.inputs);
     size_t high = 0;
     for (size_t i = 0; i < func_node.outputs.size(); i++)
         if (func_node.outputs[i].name == "high") high = i;
@@ -2916,14 +2885,7 @@ func reciprocal() {x i64} i64 {
     const Compiled p(client, source);
     const auto &func_node = p.node("reciprocal");
     const auto on_state = p.node_state("on");
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("reciprocal"));
-    wasm::Node node(
-        p.mod,
-        func_node,
-        ASSERT_NIL_P(p.state->node(func_node.key)),
-        func,
-        *p.wasm_mod
-    );
+    auto node = p.open(func_node);
     const auto node_state = ASSERT_NIL_P(p.state->node(func_node.key));
     auto ctx = make_context();
     std::vector<x::errors::Error> errors;
@@ -3036,14 +2998,7 @@ func labeler() {x i64} (label str, value i64) {
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
     const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("labeler"));
-    wasm::Node node(
-        mod,
-        *func_node,
-        ASSERT_NIL_P(state->node(func_node->key)),
-        func,
-        *wasm_mod
-    );
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
     size_t label = 0;
     for (size_t i = 0; i < func_node->outputs.size(); i++)
         if (func_node->outputs[i].name == "label") label = i;
@@ -3065,6 +3020,41 @@ func labeler() {x i64} (label str, value i64) {
     ASSERT_EQ(held_time->size(), 1);
 }
 
+/// @brief it should not change a string output that a reader copied when later cycles
+/// reuse its buffer.
+TEST(NodeTest, LaterCyclesKeepACopiedStringOutput) {
+    const auto client = new_test_client();
+    auto input_ch = create_stored_channel(client, "input");
+    const auto mod = testutil::compile_text(
+        client,
+        "func text() {x i64} str {\n    return f\"v{x}\"\n}\n" + input_ch.name +
+            " -> text()"
+    );
+    const auto wasm_mod = open_with_stl(mod);
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto *func_node = find_node_by_type(mod, "text");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(state::State::open(mod));
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto node = open_node(mod, *wasm_mod, *state, *func_node);
+    auto ctx = make_context();
+
+    write_output(on_state, x::telem::Series(int64_t{1}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    const auto held = node_state.output(0)->shallow_copy();
+    for (const int64_t v: {2, 3}) {
+        write_output(on_state, x::telem::Series(v), {v * x::telem::SECOND});
+        ASSERT_NIL(node.next(ctx));
+        EXPECT_EQ(
+            node_state.output(0)->strings(),
+            std::vector{"v" + std::to_string(v)}
+        );
+        EXPECT_EQ(held.strings(), std::vector<std::string>{"v1"});
+    }
+}
+
 /// @brief it should keep the values and stamps of each output when a call traps on a
 /// sample after the first.
 TEST(NodeTest, TrapAfterFirstSampleKeepsOutputs) {
@@ -3083,14 +3073,7 @@ func split() {x i64} (high i64, low i64) {
     const Compiled p(client, source);
     const auto &func_node = p.node("split");
     const auto on_state = p.node_state("on");
-    auto func = ASSERT_NIL_P(p.wasm_mod->func("split", func_node.inputs));
-    wasm::Node node(
-        p.mod,
-        func_node,
-        ASSERT_NIL_P(p.state->node(func_node.key)),
-        func,
-        *p.wasm_mod
-    );
+    auto node = p.open(func_node, func_node.inputs);
     size_t high = 0;
     size_t low = 0;
     for (size_t i = 0; i < func_node.outputs.size(); i++) {
@@ -3204,5 +3187,77 @@ func reciprocal() {x i64} i64 {
             (2 * x::telem::SECOND).nanoseconds()
         })
     );
+}
+
+/// @returns the lines of source as one text.
+std::string join_lines(const nlohmann::json &source) {
+    std::string text;
+    for (const auto &line: source)
+        text += line.get<std::string>() + "\n";
+    return text;
+}
+
+/// @brief it should not run a function whose argument has a runtime error, as the Go
+/// runtime does not. A Go spec runs the same programs.
+TEST(NodeTest, RuntimeErrorsGiveTheResultsOfTheGoRuntime) {
+    const std::string path = "arc/testdata/runtime_errors.json";
+    std::ifstream file(path);
+    ASSERT_TRUE(file.is_open()) << path;
+    const auto data = nlohmann::json::parse(file);
+    const auto prelude = join_lines(data["prelude"]);
+    ASSERT_FALSE(data["programs"].empty());
+
+    const auto client = new_test_client();
+    const testutil::Channels channels(
+        client,
+        {{"x", x::telem::FLOAT64_T}, {"out", x::telem::FLOAT64_T}}
+    );
+    for (const auto &program: data["programs"]) {
+        SCOPED_TRACE(program["name"].get<std::string>());
+        testutil::Harness harness(
+            client,
+            channels.substitute(prelude + join_lines(program["source"]))
+        );
+        const auto &inputs = program["inputs"];
+        for (size_t i = 0; i < inputs.size(); i++) {
+            SCOPED_TRACE("step " + std::to_string(i));
+            harness.ingest(
+                channels.key("x"),
+                x::telem::Series(inputs[i].get<std::vector<double>>())
+            );
+            harness.tick(static_cast<int64_t>(i + 1) * x::telem::MILLISECOND);
+            const auto frame = harness.flush();
+            std::vector<double> written;
+            for (const auto &[key, series]: frame)
+                if (key == channels.key("out"))
+                    for (const auto sample: series.values<double>())
+                        written.push_back(sample);
+            EXPECT_EQ(written, program["expected"][i].get<std::vector<double>>());
+        }
+    }
+}
+
+/// @brief it should not change the authority when the argument has a runtime error.
+TEST(NodeTest, KeepsTheAuthorityOnAnArgumentWithAnError) {
+    const auto client = new_test_client();
+    const testutil::Channels channels(
+        client,
+        {{"x", x::telem::FLOAT64_T}, {"out", x::telem::FLOAT64_T}}
+    );
+    testutil::Harness harness(
+        client,
+        channels.substitute(
+            "u8(%x%) -> set_authority(value=100 / u8(%x%), channel=%out%)"
+        )
+    );
+    harness.ingest(channels.key("x"), x::telem::Series(0.0));
+    harness.tick(x::telem::MILLISECOND);
+    EXPECT_TRUE(harness.flush_authority().empty());
+    harness.drain();
+    harness.ingest(channels.key("x"), x::telem::Series(5.0));
+    harness.tick(2 * x::telem::MILLISECOND);
+    const auto changes = harness.flush_authority();
+    ASSERT_EQ(changes.size(), 1);
+    EXPECT_EQ(changes[0].authority, 20);
 }
 }

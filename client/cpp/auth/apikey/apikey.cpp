@@ -21,16 +21,17 @@ namespace synnax::auth::apikey {
 std::pair<APIKey, x::errors::Error> from_pb(const grpc::auth::APIKey &pb) {
     auto [key, err] = Key::parse(pb.key());
     if (err) return {{}, err};
-    return {
-        APIKey{
-            .key = key,
-            .subject = subject_from_pb(pb.subject()),
-            .name = pb.name(),
-            .created = x::telem::Timestamp(pb.created()),
-            .expires = x::telem::Timestamp(pb.expires()),
-        },
-        x::errors::NIL,
+    APIKey api_key{
+        .key = key,
+        .subject = subject_from_pb(pb.subject()),
+        .name = pb.name(),
+        .created = x::telem::Timestamp(pb.created()),
+        .expires = x::telem::Timestamp(pb.expires()),
+        .rotated = x::telem::Timestamp(pb.rotated()),
     };
+    if (pb.has_last_used()) api_key.last_used = x::telem::Timestamp(pb.last_used());
+    if (pb.has_created_by()) api_key.created_by = subject_from_pb(pb.created_by());
+    return {api_key, x::errors::NIL};
 }
 
 std::pair<New, x::errors::Error>

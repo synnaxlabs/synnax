@@ -71,4 +71,19 @@ describe("deploy checks of a Logix task", () => {
   it("should allow two reads of a tag", () => {
     expect(readIssues([createRead(), createRead()])).toEqual([]);
   });
+
+  it("should name the tags of two reads on one channel", () => {
+    const message =
+      "Rate and Level both use one channel. Give each its own channel, or switch one " +
+      "off, then deploy the task.";
+    expect(
+      readIssues([
+        createRead({ channel: 5 }),
+        createRead({ tag: "Level", channel: 5 }),
+      ]),
+    ).toEqual([
+      { message, path: ["channels", 0, "channel"] },
+      { message, path: ["channels", 1, "channel"] },
+    ]);
+  });
 });

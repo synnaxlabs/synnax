@@ -30,10 +30,11 @@ export type Lines = filter.Lines<Certificate, Where, "racks" | "keyed">;
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Certificate,
   Where,
-  "key" | "name" | "source",
+  "key" | "handle" | "name" | "source",
   keyof Lines
 >({
   key: filter.matchesSet,
+  handle: filter.matchesString,
   name: filter.matchesString,
   source: filter.matchesSet,
 });
@@ -55,6 +56,8 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
   /** source selects by source. */
@@ -82,33 +85,27 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
 
 type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
 
+/** RetrieveInputZ is the schema that {@link retrieveInputZ} returns. */
+export interface RetrieveInputZ<O extends z.core.$ZodShape> extends filter.FieldsInputZ<
+  TreeInputShape & Inputs & O,
+  keyof (TreeInputShape & Inputs)
+> {}
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
  * dropping it would select every record.
  */
-export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
-  z
-    .strictObject<TreeInputShape & Inputs & O>({
-      ...filter.treeInputShape(whereInputZ),
-      ...inputs,
-      ...options,
-    })
-    .transform((input) =>
-      filter.split(input, [
-        "and",
-        "or",
-        "not",
-        "key",
-        "name",
-        "source",
-        "racks",
-        "keyed",
-      ]),
-    );
+export const retrieveInputZ = <O extends z.core.$ZodShape>(
+  options: O,
+): RetrieveInputZ<O> =>
+  filter.fieldsInputZ(
+    { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
+    ["and", "or", "not", "key", "handle", "name", "source", "racks", "keyed"],
+  );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "source"];
+export const LIST_FIELDS: readonly string[] = ["key", "handle", "name", "source"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Certificate): Cursor => ({ key: record.key }),

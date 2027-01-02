@@ -26,7 +26,9 @@ const createRange = (fields: Partial<ranger.New>): ranger.Payload =>
 
 describe("Ranger.HaulPreview", () => {
   it("should show the start and the length of the range", () => {
-    const { container } = render(<Ranger.HaulPreview range={createRange({})} />);
+    const { container } = render(
+      <Ranger.HaulPreview range={createRange({})} now={START} />,
+    );
     expect(container.querySelector(".lyra-haul-preview__name")?.textContent).toBe(
       "Hotfire 12",
     );
@@ -35,9 +37,18 @@ describe("Ranger.HaulPreview", () => {
     );
   });
 
+  it("should show the year of a range in another year", () => {
+    const start = new TimeStamp(new Date(2020, 11, 9, 10));
+    const old = createRange({ timeRange: { start, end: start.add(TimeSpan.HOUR) } });
+    const { container } = render(<Ranger.HaulPreview range={old} now={START} />);
+    expect(container.querySelector(".lyra-haul-preview__facts")?.textContent).toBe(
+      "Dec 9, 2020 10:00:00·1h",
+    );
+  });
+
   it("should show the start alone for a range with no end", () => {
     const open = createRange({ timeRange: { start: START, end: TimeStamp.MAX } });
-    const { container } = render(<Ranger.HaulPreview range={open} />);
+    const { container } = render(<Ranger.HaulPreview range={open} now={START} />);
     expect(container.querySelector(".lyra-haul-preview__facts")?.textContent).toBe(
       START.toString("dateTime", "local"),
     );
@@ -47,7 +58,7 @@ describe("Ranger.HaulPreview", () => {
     const planned = createRange({
       timeRange: { start: TimeStamp.MAX, end: TimeStamp.MAX },
     });
-    const { container } = render(<Ranger.HaulPreview range={planned} />);
+    const { container } = render(<Ranger.HaulPreview range={planned} now={START} />);
     expect(container.querySelector(".lyra-haul-preview__facts")?.textContent).toBe(
       "Planned",
     );
@@ -55,7 +66,7 @@ describe("Ranger.HaulPreview", () => {
 
   it("should fill the tile with the color of the range", () => {
     const { container } = render(
-      <Ranger.HaulPreview range={createRange({})} color="#00ff00" />,
+      <Ranger.HaulPreview range={createRange({})} now={START} color="#00ff00" />,
     );
     const tile = container.querySelector<HTMLElement>(".lyra-haul-preview__tile");
     expect(tile?.style.background).toBe("rgb(0, 255, 0)");

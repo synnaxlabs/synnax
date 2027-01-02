@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from freighter import UnaryClient
+from synnax import task
 from synnax.opcua.server.client import Client as ServerClient
 
 
@@ -16,5 +17,5 @@ class Client:
 
     servers: ServerClient
 
-    def __init__(self, *, client: UnaryClient) -> None:
-        self.servers = ServerClient(client=client)
+    def __init__(self, *, client: UnaryClient, tasks: task.Client) -> None:
+        self.servers = ServerClient(client=client, tasks=tasks)

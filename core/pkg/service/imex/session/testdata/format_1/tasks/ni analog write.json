@@ -16,6 +16,7 @@
         "lower": -21.5,
         "upper": 16.5
       },
+      "scale": "plant_1 (2)",
       "cmd_channel": "plant_1",
       "state_channel": "plant_2",
       "cmd_channel_name": "fixture_ao_voltage_cmd",
@@ -30,6 +31,7 @@
         "lower": 0.00392064,
         "upper": 0.0039232
       },
+      "scale": "plant_3",
       "cmd_channel": "plant_3",
       "state_channel": "plant_4",
       "cmd_channel_name": "fixture_ao_current_cmd",

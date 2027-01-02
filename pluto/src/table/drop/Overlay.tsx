@@ -22,8 +22,6 @@ export interface OverlayProps {
   /** The cells that take the drag. */
   targets: string[];
   corners: Borders.Corners;
-  /** How far the cells start from the corner of the table. */
-  inset: number;
 }
 
 /**
@@ -35,7 +33,6 @@ export const Overlay = ({
   targets,
   sizes,
   corners: { topLeft, topRight, bottomRight, bottomLeft },
-  inset,
 }: OverlayProps): ReactElement => {
   const block = blockOf(rows, targets);
   const boxes =
@@ -46,8 +43,6 @@ export const Overlay = ({
           return at == null ? [] : [{ start: at, end: at }];
         });
   const style = {
-    left: inset,
-    top: inset,
     ...totalOf(sizes),
     borderRadius: `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`,
   };

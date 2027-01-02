@@ -42,7 +42,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	It("Should decode an export with no key and the name of the file", func(
 		ctx SpecContext,
 	) {
-		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(2, fields)))
+		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(3, fields)))
 		Expect(got.Key).To(Equal(uuid.Nil()))
 		Expect(got.Name).To(Equal("Main"))
 		Expect(got.Objects).To(HaveLen(1))
@@ -53,13 +53,13 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(ctx, read(99, fields))).Error().
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("policy version 99")),
+				MatchError(ContainSubstring("and the file has version 99")),
 			))
 	})
 
 	DescribeTable("Should refuse a file that does not say what it allows",
 		func(ctx SpecContext, fields, message string) {
-			Expect(versions.DecodeImExEnvelope(ctx, read(2, fields))).Error().
+			Expect(versions.DecodeImExEnvelope(ctx, read(3, fields))).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),

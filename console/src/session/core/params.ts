@@ -34,11 +34,11 @@ const usesProxy = ({ cnsa2, ca }: Trust): boolean => cnsa2 === true || ca != nul
  * Returns the TLS proxy that reaches a Core, or undefined to reach it directly. The
  * loopback proxy of the desktop Console reaches a CNSA 2.0 Core, because no webview
  * offers ML-KEM-1024, and a Core whose CA a person accepted, because no webview trusts
- * that CA.
+ * that CA. The path of the proxy names its mode, which picks the algorithms.
  */
 export const tlsProxyOf = (trust: Trust = {}): string | undefined => {
   if (Runtime.TLS_PROXY == null || !usesProxy(trust)) return undefined;
-  if (trust.cnsa2 === true) return Runtime.TLS_PROXY;
+  if (trust.cnsa2 === true) return `${Runtime.TLS_PROXY}/cnsa2`;
   return `${Runtime.TLS_PROXY}/ca=${trust.ca}`;
 };
 
@@ -100,20 +100,33 @@ const caFileParts = ({
   }
 };
 
+const fileParts = ({
+  kind,
+  step,
+  path,
+  error,
+}: Runtime.TLSProxyError): TextPart[] | undefined => {
+  if (kind !== "file" || step == null || path == null) return undefined;
+  return [
+    { text: `The Console cannot ${step} ` },
+    { text: path, code: true },
+    // a long path takes whole lines, so no punctuation follows it
+    { text: ` because of this error: ${causeOf(error)}.` },
+  ];
+};
+
 const proxyNameOf = ({ cnsa2 }: Trust): string =>
   cnsa2 === true ? "CNSA 2.0 proxy" : "TLS proxy";
 
-/**
- * Returns why the Console cannot reach a Core through its TLS proxy, in full sentences,
- * or undefined when it can: the Core needs no proxy, the proxy runs, or no proxy
- * exists.
- */
-export const proxyReasonOf = (trust: Trust = {}): TextPart[] | undefined => {
-  const error = Runtime.TLS_PROXY_ERROR;
-  if (!usesProxy(trust) || Runtime.TLS_PROXY != null || error == null) return undefined;
-  const cause = caFileParts(error) ?? [
-    { text: `It failed with this error: ${causeOf(error.error)}.` },
-  ];
+const proxyReasonOf = (
+  trust: Trust = {},
+  error?: Runtime.TLSProxyError,
+): TextPart[] | undefined => {
+  if (!usesProxy(trust) || error == null) return undefined;
+  const cause = caFileParts(error) ??
+    fileParts(error) ?? [
+      { text: `It failed with this error: ${causeOf(error.error)}.` },
+    ];
   return [
     { text: `The Console's ${proxyNameOf(trust)} did not start. ` },
     ...cause,
@@ -121,19 +134,28 @@ export const proxyReasonOf = (trust: Trust = {}): TextPart[] | undefined => {
   ];
 };
 
+/**
+ * Returns why the Console cannot reach a Core through its TLS proxy, in full sentences,
+ * or undefined when it can: the Core needs no proxy, the proxy runs, or no proxy
+ * exists. It renders again when the proxy fails to start.
+ */
+export const useProxyReason = (trust?: Trust): TextPart[] | undefined =>
+  proxyReasonOf(trust, Runtime.useTLSProxyError());
+
 /** Returns the message of the status of a Core whose TLS proxy did not start. */
 export const proxyMessageOf = (trust: Trust = {}): string =>
   `${proxyNameOf(trust)} not running`;
 
 /**
  * Returns the status of a Core that the Console cannot reach because its TLS proxy did
- * not start, or undefined when {@link proxyReasonOf} finds no such reason. The
+ * not start, or undefined when {@link useProxyReason} finds no such reason. The
  * description is plain text.
  */
 export const proxyStatusOf = (
   trust: Trust = {},
+  error: Runtime.TLSProxyError | undefined = Runtime.getTLSProxyError(),
 ): connection.ErrorStatus | undefined => {
-  const reason = proxyReasonOf(trust);
+  const reason = proxyReasonOf(trust, error);
   if (reason == null) return undefined;
   return {
     ...connection.DEFAULT_STATUS,
@@ -143,3 +165,7 @@ export const proxyStatusOf = (
     details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
   };
 };
+
+/** Returns {@link proxyStatusOf}, and renders again when the proxy fails to start. */
+export const useProxyStatus = (trust?: Trust): connection.ErrorStatus | undefined =>
+  proxyStatusOf(trust, Runtime.useTLSProxyError());

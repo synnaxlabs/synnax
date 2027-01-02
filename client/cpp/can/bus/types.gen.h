@@ -20,10 +20,12 @@
 
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
@@ -98,6 +100,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief rack selects by rack.
@@ -144,7 +148,7 @@ struct Cursor {
     /// @brief key is the key of the bus at the position.
     Key key;
     /// @brief name is the name of the bus at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -348,10 +352,13 @@ struct RetrieveRequest {
 struct Bus {
     /// @brief key uniquely identifies the bus.
     Key key;
+    /// @brief handle names the bus in files, links, and scripts. It is unique among the
+    /// devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack whose Driver opens the bus.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the bus.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief adapter is the CAN adapter that the Driver opens to reach the bus.
     Adapter adapter;
     /// @brief bitrate is the nominal bitrate of the bus, in bits/s.

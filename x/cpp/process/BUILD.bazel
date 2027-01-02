@@ -1,0 +1,44 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "process",
+    srcs = select({
+        "@platforms//os:windows": ["process_windows.cpp"],
+        "//conditions:default": ["process_posix.cpp"],
+    }),
+    hdrs = ["process.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//x/cpp/errors"],
+)
+
+# Prints what it got from its parent.
+cc_binary(
+    name = "print_program",
+    testonly = True,
+    srcs = ["print_program.cpp"],
+)
+
+cc_test(
+    name = "process_test",
+    size = "small",
+    srcs = ["process_test.cpp"],
+    data = [":print_program"],
+    env = {"PRINT_PROGRAM": "$(rootpath :print_program)"},
+    deps = [
+        ":process",
+        "//x/cpp/env",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

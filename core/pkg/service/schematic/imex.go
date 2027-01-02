@@ -45,9 +45,10 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeSchematic,
-		Version: versions.Latest,
-		Links:   links,
+		Type:       resource.TypeSchematic,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      links,
 	}
 }
 
@@ -60,22 +61,24 @@ var links = append(slices.Clip(versions.Links), imex.Link{
 	Variants: []string{string(OffPageReferenceNodeConfigType)},
 })
 
-// Decode decodes env into a Schematic that its Write creates in the project of its
-// import (project.ViewOwner). A group must be in the same project. The key on the wire
-// is discarded: a new record gets a new key, and opts.Record keeps its own. Each select
-// and state indicator of a file older than v14 gets an enumeration for its options, as
-// at upgrade, shared with equal lists of the same file. Each light of such a file with
-// an on color gets an enumeration with On in that color. Each custom node of such a
-// file with state overrides gets the enumeration or symbol copy that the upgrade gives
-// it, and each custom actuator whose symbol does not actuate gets a copy that does,
-// when opts.Retrievable allows the symbol and each enumeration that the node needs. A
-// copy goes in the group of its symbol, so the import needs create on symbols and
-// update on that group. The schematic clears each channel key the Core never issued. It
-// drops each named color and each enumeration that the Core does not hold, so a select
-// that loses its enumeration draws no states and a readout draws the number. A node
-// whose custom symbol the Core does not hold draws a missing symbol with the same key,
-// and every other node or line drops the bindings that its kind orphans. An unknown
-// envelope version is a path-scoped validation error.
+// Decode decodes env into a Schematic that its Write creates in project.ViewOwner. A
+// group must be in the same project. Without opts.Record, the key of env is
+// discarded so every import mints a new resource. Each select and state indicator of a
+// file older than v14 gets an enumeration for its options, as at upgrade, shared with
+// equal lists of the same file. Each light of such a file with an on color gets an
+// enumeration with On in that color. Each custom node of such a file with state
+// overrides gets the enumeration or symbol copy that the upgrade gives it, and each
+// custom actuator whose symbol does not actuate gets a copy that does, when
+// opts.Retrievable allows the symbol and each enumeration that the node needs. A copy
+// goes in the group of its symbol, so the import needs create on symbols and update on
+// that group. The schematic clears each channel key the Core never issued. It drops
+// each named color and each enumeration that the Core does not hold, so a select that
+// loses its enumeration draws no states and a readout draws the number. A node whose
+// custom symbol the Core does not hold draws a missing symbol with the same key, and
+// every other node or line drops the bindings that its kind orphans. A unit of a file
+// older than v14 is only text, so a number keeps its value: it takes the unit of its
+// channel when it would convert. A symbol that names no unit is in the first unit of
+// its channel. An unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sch, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -115,6 +118,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
+			return resource.ID{}, err
+		}
+		if err = s.prepareImport(ctx, tx, &sch, !isOld); err != nil {
 			return resource.ID{}, err
 		}
 		sch.Group, sch.Project = opts.Group, proj

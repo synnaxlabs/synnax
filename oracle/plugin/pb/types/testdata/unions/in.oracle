@@ -1,0 +1,39 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/hw"
+import "schemas/node"
+
+@go output "core/pkg/service/unions"
+@pb
+
+Base struct {
+    key string
+}
+
+Channel = hw.Channel
+
+Tab union on variant extends Base {
+    view {
+        type string
+    }
+    empty {}
+
+    @doc value "is one tab."
+}
+
+Input union on type extends Channel {
+    voltage hw.Valve
+}
+
+Holder struct {
+    tab  Tab
+    tabs Tab[]
+    node node.Node
+}

@@ -14,6 +14,8 @@ import { Button } from "@/button";
 import { Flex } from "@/flex";
 import { Header } from "@/header";
 import { Icon } from "@/icon";
+import { List } from "@/list";
+import { Select } from "@/select";
 import { computed, renderThemed, resolve, withMotion } from "@/styletest";
 
 const renderGroup = async (
@@ -36,7 +38,7 @@ const renderGroup = async (
   const r = await renderThemed(packed ? <Flex.Box pack>{group}</Flex.Box> : group);
   const toggle = r.getByRole("button", { name: "Plant" }).element();
   const bar = toggle.parentElement as HTMLElement;
-  const caret = bar.lastElementChild as Element;
+  const caret = bar.querySelector(".lyra-caret-disclosure") as Element;
   const action = r.getByRole("button", { name: "Create" }).element();
   return { bar, toggle, caret, action };
 };
@@ -82,6 +84,35 @@ describe("Header.Group", () => {
     await userEvent.hover(toggle);
     await userEvent.hover(action);
     expect(background(bar)).toBe(resolve("var(--pluto-gray-l2)"));
+  });
+
+  it("should put the caret before the title and the actions at the end", async () => {
+    const { toggle, caret, action } = await renderGroup();
+    const { left, right } = toggle.getBoundingClientRect();
+    expect(caret.getBoundingClientRect().right).toBeLessThanOrEqual(left);
+    expect(action.getBoundingClientRect().left).toBeGreaterThanOrEqual(right);
+  });
+
+  it("should start its title over the names of a list with checkboxes", async () => {
+    const r = await renderThemed(
+      <Select.Frame<string> multiple data={["Blue"]} value={[]} onChange={() => {}}>
+        <List.Scroll>
+          <Header.Group open onOpenChange={() => {}}>
+            <span>Series</span>
+          </Header.Group>
+          <List.Items<string>>
+            {({ key, ...rest }) => (
+              <Select.Item key={key} {...rest} checkable>
+                <span>{key}</span>
+              </Select.Item>
+            )}
+          </List.Items>
+        </List.Scroll>
+      </Select.Frame>,
+    );
+    const left = (name: string): number =>
+      r.getByText(name, { exact: true }).element().getBoundingClientRect().left;
+    expect(left("Series")).toBeCloseTo(left("Blue"), 0);
   });
 
   it("should close the group from a click on the caret", async () => {

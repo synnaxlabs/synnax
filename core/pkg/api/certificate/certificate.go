@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -72,12 +73,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{internal: cfg.Certificate}, nil
 }
 
-type (
-	// Key is the key of a certificate.
-	Key = certificate.Key
-	// Certificate is a certificate as the API returns it.
-	Certificate = certificate.Certificate
-)
+// Certificate is a certificate as the API returns it.
+type Certificate = certificate.Certificate
 
 // Input is a certificate to create.
 type Input struct {
@@ -90,6 +87,9 @@ type Input struct {
 	Source secret.Source `json:"source"`
 	// Name is the name of the certificate.
 	Name string `json:"name"`
+	// Handle is the handle of the certificate. An empty handle asks the Core to make
+	// one from the name.
+	Handle handle.Handle `json:"handle"`
 	// Pem is the leaf-first chain of a stored certificate.
 	Pem string `json:"pem"`
 	// PrivateKeyPem is the PEM private key of a stored certificate. The Core saves it
@@ -99,13 +99,13 @@ type Input struct {
 	Path string `json:"path"`
 	// Key is the key of the new certificate, and create fails when it exists. A zero
 	// key gives the certificate a new one.
-	Key Key `json:"key"`
+	Key certificate.Key `json:"key"`
 	// Rack is the rack that reads the files of a file certificate.
 	Rack rack.Key `json:"rack"`
 }
 
 func (in Input) certificate() (Certificate, error) {
-	base := certificate.Base{Key: in.Key, Name: in.Name}
+	base := certificate.Base{Key: in.Key, Handle: in.Handle, Name: in.Name}
 	v := validate.New()
 	var c Certificate
 	switch in.Source {
@@ -234,30 +234,21 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.Certificates); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.Certificates,
+			s.internal.Uses,
+			func(c *certificate.Certificate, uses []resource.ID) {
+				base := c.Base()
+				base.Uses = uses
+				c.SetBase(base)
+			},
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each certificate, leaving out the resources the subject
-// cannot retrieve. A certificate with no readable uses gets empty uses.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	certs []certificate.Certificate,
-) error {
-	for i := range certs {
-		base := certs[i].Base()
-		uses, err := s.internal.Uses(ctx, snap, base.Key)
-		if err != nil {
-			return err
-		}
-		base.Uses = snap.Visible(uses)
-		certs[i].SetBase(base)
-	}
-	return nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single certificate.
@@ -285,7 +276,7 @@ func (s *Service) Dispatch(
 // DeleteRequest selects the certificates to delete.
 type DeleteRequest struct {
 	// Keys selects the certificates to delete.
-	Keys []Key `json:"keys"`
+	Keys []certificate.Key `json:"keys"`
 }
 
 // Delete deletes the certificates, the secrets that Create made for their private keys,
@@ -305,7 +296,7 @@ type RefreshRequest struct {
 	// Details describes the leaf that the rack read.
 	Details certificate.Details `json:"details"`
 	// Key is the key of the file certificate.
-	Key Key `json:"key"`
+	Key certificate.Key `json:"key"`
 }
 
 var errRefreshSubject = errors.Wrap(

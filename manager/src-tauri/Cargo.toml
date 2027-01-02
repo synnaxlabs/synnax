@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -17,6 +17,7 @@ rust-version = "1.100"
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
+if-addrs = "0.16.0"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "blocking",
     "native-tls",
@@ -36,34 +37,34 @@ libc = "0.2.191"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
+    "NSAccessibilityProtocols",
     "NSButton",
+    "NSCell",
     "NSColor",
     "NSControl",
-    "NSEvent",
-    "NSGraphics",
-    "NSPanel",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSMenu",
+    "NSMenuItem",
+    "NSParagraphStyle",
+    "NSPasteboard",
+    "NSProgressIndicator",
     "NSResponder",
-    "NSScreen",
     "NSStatusBarButton",
     "NSStatusItem",
+    "NSTextField",
     "NSView",
-    "NSWindow",
     "objc2-core-foundation",
-    "objc2-quartz-core",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
-    "NSArray",
     "NSGeometry",
-    "objc2-core-foundation",
-] }
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
-    "std",
-    "CALayer",
+    "NSString",
     "objc2-core-foundation",
 ] }
 security-framework = "3.7.0"
 security-framework-sys = "2.17.0"
+system-configuration = "0.8.0"
 
 [target."cfg(windows)".dependencies]
 tauri-plugin-single-instance = "2.5.5"

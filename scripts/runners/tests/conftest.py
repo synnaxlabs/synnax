@@ -8,11 +8,15 @@
 #  included in the file licenses/APL.txt.
 
 import datetime as dt
+import json
+import signal
+import sys
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from email.message import Message
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Literal
 
@@ -27,6 +31,7 @@ from mypy_boto3_secretsmanager.type_defs import (
     TagTypeDef,
 )
 
+from aws import AWS, REGIONS
 from common import Channels
 from github import API, REPO, GitHub
 from log import Log
@@ -106,6 +111,7 @@ class Client:
         self.streamed: list[dict] = []
         self.latest: dict[str, np.ndarray] = {}
         self.channels = ChannelStore()
+        self.closed = 0
 
     def open_writer(
         self, start: sy.TimeStamp, *args: object, **kwargs: object
@@ -118,6 +124,9 @@ class Client:
 
     def read_latest(self, names: list[str]) -> dict:
         return {n: self.latest[n] for n in names if n in self.latest}
+
+    def close(self) -> None:
+        self.closed += 1
 
     def written(self, channel: str) -> list[object]:
         return [f[channel] for f in self.frames if channel in f]
@@ -136,6 +145,12 @@ def disabled_log(client: Client) -> Log:
     return Log(
         client=client, channels=Channels(client=client, enabled=False), channel="log"
     )
+
+
+needs_go_cache_floor = pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="go-cache-floor.sh runs on Ubuntu only: it needs GNU find and xargs",
+)
 
 
 def write_df(bin_dir: Path, free_mb: int | None) -> Path:
@@ -200,7 +215,9 @@ class Server:
     valid for an hour from the clock. Fails the next request to a URL in failures with
     its status code. Lists the runners in registered as online, looks them up by name,
     deletes them, and refuses with a 422 to delete one in busy. Answers each run in runs
-    by its ID and records each run whose failed jobs it is asked to rerun."""
+    by its ID and records each run it is asked to cancel or whose failed jobs it is
+    asked to rerun. Gives the commit of each branch in heads, and records the body of
+    each workflow dispatch by its file."""
 
     def __init__(self, clock: Clock) -> None:
         self.clock = clock
@@ -212,6 +229,9 @@ class Server:
         self.busy: set[str] = set()
         self.runs: dict[int, dict] = {}
         self.reruns: list[int] = []
+        self.cancels: list[int] = []
+        self.heads: dict[str, str] = {}
+        self.dispatches: list[tuple[str, dict]] = []
 
     def __call__(self, req: urllib.request.Request) -> dict:
         self.requests.append(req)
@@ -233,6 +253,23 @@ class Server:
             assert req.get_method() == "POST"
             self.reruns.append(int(url.removeprefix(runs).split("/")[0]))
             return {}
+        if url.startswith(runs) and url.endswith("/cancel"):
+            assert req.get_method() == "POST"
+            self.cancels.append(int(url.removeprefix(runs).split("/")[0]))
+            return {}
+        refs = f"{API}/repos/{REPO}/git/ref/heads/"
+        if url.startswith(refs):
+            branch = url.removeprefix(refs)
+            if branch not in self.heads:
+                raise urllib.error.HTTPError(url, 404, "missing", Message(), None)
+            return {"object": {"sha": self.heads[branch]}}
+        workflows = f"{API}/repos/{REPO}/actions/workflows/"
+        if url.startswith(workflows) and url.endswith("/dispatches"):
+            assert req.get_method() == "POST"
+            assert isinstance(req.data, bytes)
+            file = url.removeprefix(workflows).split("/")[0]
+            self.dispatches.append((file, json.loads(req.data)))
+            return {}
         if url.startswith(runs) and url.removeprefix(runs).isdigit():
             return self.runs[int(url.removeprefix(runs))]
         runners = f"{API}/repos/{REPO}/actions/runners"
@@ -253,7 +290,16 @@ class Server:
             name = url.removeprefix(f"{runners}?name=")
             if name not in self.registered:
                 return {"runners": []}
-            return {"runners": [{"id": self.registered[name], "name": name}]}
+            return {
+                "runners": [
+                    {
+                        "id": self.registered[name],
+                        "name": name,
+                        "status": "online",
+                        "busy": False,
+                    }
+                ]
+            }
         if req.get_method() == "DELETE":
             ids = {v: k for k, v in self.registered.items()}
             name = ids[int(url.removeprefix(f"{runners}/"))]
@@ -272,6 +318,57 @@ class Server:
 
 def github(server: Server) -> GitHub:
     return GitHub(APP_ID, pem(), send=server, clock=server.clock)
+
+
+@pytest.fixture
+def github_app(monkeypatch: pytest.MonkeyPatch) -> Server:
+    """The GitHub that a script reaches with the App secrets in its environment."""
+    monkeypatch.setenv("GH_APP_ID", APP_ID)
+    monkeypatch.setenv("GH_APP_KEY", pem())
+    return Server(Clock())
+
+
+@pytest.fixture
+def interrupts() -> Iterator[None]:
+    """Restores the handling of Ctrl+C that a script's shutdown turns off."""
+    handler = signal.getsignal(signal.SIGINT)
+    yield
+    signal.signal(signal.SIGINT, handler)
+
+
+class Fleet(AWS):
+    """Stands in for AWS with the instances in found, and records each call that would
+    change one: its name, its region, and its parameters."""
+
+    def __init__(self, found: dict[str, dict]) -> None:
+        super().__init__()
+        self.found = found
+        self.calls: list[tuple[str, str, dict]] = []
+        for region in REGIONS:
+            for client, call in (
+                (self.ec2[region], "start_instances"),
+                (self.ec2[region], "stop_instances"),
+                (self.ssm[region], "send_command"),
+            ):
+                setattr(client, call, partial(self.record, call, region))
+
+    def instances(self) -> dict[str, dict]:
+        return self.found
+
+    def record(self, call: str, region: str, /, **params: object) -> dict:
+        self.calls.append((call, region, params))
+        return {"Command": {"CommandId": "command-1"}}
+
+
+def instance(state: str, *, windows: bool = False) -> dict:
+    """The instances() entry of a runner in us-east-2."""
+    return {
+        "region": "us-east-2",
+        "state": state,
+        "running": state == "running",
+        "windows": windows,
+        "tags": {"RunnerOS": "windows" if windows else "ubuntu"},
+    }
 
 
 class SecretsExceptions:

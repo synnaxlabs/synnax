@@ -35,6 +35,7 @@ type Writer struct {
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Cluster]
 	named      group.NamedTable[Key, *Cluster]
+	handled    group.HandledTable[Key, *Cluster]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -49,6 +50,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a cluster whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -93,10 +102,10 @@ func (w Writer) setStatus(ctx context.Context, c Cluster) error {
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A cluster with a nil key gets a new one. It returns a
 // validation error when a cluster is stored under the key of c, when its name is taken,
-// when c is invalid, has no brokers, holds a duplicate broker or read, or names a rack
-// that does not run Kafka, a client certificate with no private key, or a file
-// certificate or secret of another rack. After the transaction commits, Create
-// broadcasts a create action that carries the stored cluster.
+// when c is invalid, has no brokers, holds a duplicate broker, or names a rack that
+// does not run Kafka, a client certificate with no private key, or a file certificate
+// or secret of another rack. After the transaction commits, Create broadcasts a create
+// action that carries the stored cluster.
 func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -105,6 +114,9 @@ func (w Writer) Create(ctx context.Context, c *Cluster) error {
 		return err
 	}
 	if err := w.checkGroup(ctx, *c); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
@@ -154,6 +166,9 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(c, &updated); err != nil {
+				return nil, err
+			}
 			if group.KeptOnMove(
 				c.Rack.ResourceID(),
 				updated.Rack.ResourceID(),
@@ -181,6 +196,29 @@ func (w Writer) update(
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
+	return nil
+}
+
+// replace stores c, read from a file, over the cluster that id names, and fills c with
+// the stored cluster. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, c *Cluster) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Cluster) (Cluster, error) {
+		c.Handle = stored.Handle
+		return *c, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Cluster](key)), c).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Cluster: *c}))
 	return nil
 }
 

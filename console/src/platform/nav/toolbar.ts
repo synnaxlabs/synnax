@@ -24,7 +24,7 @@ export interface Toolbar extends Pick<Resize.SingleProps, "sizeBounds"> {
    * name. The palette names the toolbar's command with it.
    */
   name: string;
-  /** The keys that toggle the toolbar, such as "C". A quick second press pins it. */
+  /** Keys that toggle the toolbar, such as "Alt+C". A quick second press pins it. */
   keys: string[];
   useVisible?: () => boolean;
 }
@@ -50,6 +50,8 @@ export const createCommand = ({ key, icon, name, keys }: Toolbar): Command.Comma
   Command.create({
     key: toggleCommand({ key }),
     name: `Toggle ${name} toolbar`,
+    aliases: ["show", "hide", "sidebar"],
     icon,
     keys,
+    job: "Toolbars",
   });

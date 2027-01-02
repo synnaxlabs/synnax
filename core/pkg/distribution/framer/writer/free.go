@@ -60,23 +60,18 @@ func (f *freeWriteAlignments) reserve(
 }
 
 func (s *Service) newFree(
-	mode Mode,
-	sync bool,
+	cfg Config,
 	a *aligner,
-	group uint32,
 	g *gates,
 	release func(),
 ) StreamWriter {
 	return &freeWriter{
-		sync:         sync,
-		writes:       s.cfg.Writes,
-		relayStopped: s.cfg.RelayStopped,
-		mode:         mode,
-		group:        group,
-		aligner:      a,
-		gates:        g,
-		controls:     s.controls,
-		release:      release,
+		svc:     s,
+		cfg:     cfg,
+		sync:    *cfg.Sync,
+		aligner: a,
+		gates:   g,
+		release: release,
 	}
 }
 
@@ -84,40 +79,44 @@ func (s *Service) newFree(
 // leased virtual channels of a writer with no stored channels.
 type freeWriter struct {
 	branch
+	svc     *Service
+	cfg     Config
 	aligner *aligner
-	// writes is where the writer sends its frames for the relay to stream.
-	writes       confluence.Inlet[relay.Response]
-	relayStopped <-chan struct{}
-	mode         Mode
 	// gates gate the writes of the writer on its control of each leased virtual
 	// channel. Free channels have no control, so gates is nil when the writer holds no
 	// leased virtual channel.
-	gates    *gates
-	controls *controls
+	gates *gates
 	// release releases the writer's hold on its leased virtual channels. It is nil for
 	// a writer that holds none.
 	release func()
-	// group is the writer group identifier, used for server-side deduplication.
-	group uint32
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
 }
 
-// Flow implements confluence.Flow. A writer that holds leased virtual channels releases
-// its gates and its hold when it exits.
+// Flow implements confluence.Flow.
 func (w *freeWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(w.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		if w.release != nil {
-			defer func() {
-				w.controls.notify(w.gates.release())
-				w.release()
-			}()
-		}
-		return w.run(ctx, w.exec)
-	}, o.Signal...)
+	sCtx.Go(w.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (w *freeWriter) Run(ctx context.Context) error {
+	defer w.Out.Close()
+	return w.serve(ctx)
+}
+
+// serve runs the requests. A writer that holds leased virtual channels releases its
+// gates and its hold when serve returns.
+func (w *freeWriter) serve(ctx context.Context) error {
+	if w.release != nil {
+		defer func() {
+			w.svc.controls.notify(w.gates.release())
+			w.release()
+		}()
+	}
+	return w.run(ctx, w.exec)
 }
 
 func (w *freeWriter) exec(
@@ -137,18 +136,13 @@ func (w *freeWriter) exec(
 			refused = refused || len(w.gates.dropped) > 0
 		}
 		w.writeRefused = w.writeRefused || refused
-		if w.mode.stream() {
-			if err := sendWrite(
-				ctx,
-				w.writes,
-				w.relayStopped,
-				relay.Response{
-					Frame:   w.aligner.align(fr),
-					Group:   w.group,
-					Repeats: w.aligner.repeats(fr),
-					Aligned: w.aligner.kept,
-				},
-			); err != nil {
+		if w.cfg.Mode.stream() {
+			if err := w.svc.sendWrite(ctx, relay.Response{
+				Frame:   w.aligner.align(fr),
+				Group:   w.cfg.ControlSubject.Group,
+				Repeats: w.aligner.repeats(fr),
+				Aligned: w.aligner.kept,
+			}); err != nil {
 				return 0, false, err
 			}
 		}
@@ -165,7 +159,7 @@ func (w *freeWriter) exec(
 		if err != nil {
 			return 0, false, err
 		}
-		w.controls.notify(transfers)
+		w.svc.controls.notify(transfers)
 	case CommandOpen, CommandEndDomain:
 		fallthrough
 	default:
@@ -174,25 +168,37 @@ func (w *freeWriter) exec(
 	return 0, true, nil
 }
 
-// aligner sets the alignment of each series of a frame of channels that Cesium does not
-// store, and times the series from the host's clock. It is not safe for concurrent use.
+// aligner sets the alignment and the unit of each series of a frame of channels that
+// Cesium does not store, and times the series from the host's clock. It is not safe for
+// concurrent use.
 type aligner struct {
 	// alignments is the next alignment of each channel.
 	alignments map[channel.Key]telem.Alignment
-	stamper    *virtualStamper[channel.Key]
-	// kept is true when the aligner keeps the alignment and the time range of each
-	// series.
+	// units holds the unit of each channel that has one.
+	units   map[channel.Key]uint16
+	stamper *virtualStamper[channel.Key]
+	// kept is true when the aligner keeps the alignment, the time range, and the unit
+	// of each series.
 	kept bool
 }
 
-// newAligner returns the aligner of keys. reserved holds the first alignment of each.
+// newAligner returns the aligner of channels. reserved holds the first alignment of
+// each.
 func newAligner(
-	keys []channel.Key,
+	channels []channel.Channel,
 	reserved map[channel.Key]telem.Alignment,
 ) *aligner {
-	a := &aligner{alignments: make(map[channel.Key]telem.Alignment, len(keys))}
-	for _, key := range keys {
-		a.alignments[key] = reserved[key]
+	a := &aligner{
+		alignments: make(map[channel.Key]telem.Alignment, len(channels)),
+		units:      make(map[channel.Key]uint16),
+	}
+	keys := make([]channel.Key, len(channels))
+	for i, ch := range channels {
+		keys[i] = ch.Key()
+		a.alignments[ch.Key()] = reserved[ch.Key()]
+		if ch.Unit != 0 {
+			a.units[ch.Key()] = ch.Unit
+		}
 	}
 	a.stamper = newVirtualStamper(keys)
 	return a
@@ -227,7 +233,7 @@ func (a *aligner) align(fr frame.Frame) frame.Frame {
 			continue
 		}
 		key := fr.RawKeyAt(rawI)
-		s.Alignment = a.alignments[key]
+		s.Alignment, s.Unit = a.alignments[key], a.units[key]
 		a.alignments[key] = s.Alignment.AddSamples(uint32(s.Len()))
 		fr.SetRawSeriesAt(rawI, s)
 	}

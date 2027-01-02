@@ -42,7 +42,7 @@ client = sy.Synnax()
 
 
 def create() -> list[str]:
-    rack = client.racks.retrieve_embedded_rack("http")
+    rack = client.racks.retrieve_embedded("http")
     print(f"Using rack: {rack.name} (key={rack.key})")
     created = client.http.servers.create(
         sy.http.server.Server(

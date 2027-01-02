@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -38,6 +39,7 @@ class IteratorResponse;
 class LateSamples;
 class StreamerRequest;
 class StreamerResponse;
+class UnitSelection;
 class WriterConfig;
 class WriterRequest;
 class WriterResponse;
@@ -154,6 +156,8 @@ class Codec {
         /// @brief the agreed clock of each requested key, in key order. Zero is no
         /// clock.
         std::vector<std::uint32_t> clocks;
+        /// @brief the agreed unit of each requested key, in key order. Zero is no unit.
+        std::vector<std::uint16_t> units;
         /// @brief the declared clock keys, ascending.
         std::vector<channel::Key> declared;
         /// @brief the ascending union of the requested and the declared keys.
@@ -214,7 +218,27 @@ class Codec {
     /// @brief used to retrieve channels when updating the codec state.
     channel::Client channel_client;
 
+    /// @brief the versions that decode() adds to its errors. Null adds nothing.
+    std::shared_ptr<const connection::Versions> versions;
+
     void throw_if_uninitialized() const;
+
+    /// @brief decodes the frame of a response of the Core.
+    /// @returns an empty frame for an empty buffer.
+    [[nodiscard]] std::pair<x::telem::Frame, x::errors::Error>
+    decode_buffer(const std::string &buffer);
+
+    /// @brief instantiates a dynamic codec that adds versions to the errors of
+    /// decode().
+    Codec(
+        channel::Client channel_client,
+        std::shared_ptr<const connection::Versions> versions
+    ):
+        channel_client(std::move(channel_client)), versions(std::move(versions)) {}
+
+    friend class Client;
+    friend class Streamer;
+    friend class Iterator;
 
 public:
     Codec() = default;
@@ -277,6 +301,13 @@ public:
     decode(const std::uint8_t *data, std::size_t size);
 };
 
+/// @brief the unit of each channel, by the key of the channel. The Core gets the key of
+/// each unit, or the text of one that has no key.
+using Units = std::unordered_map<channel::Key, channel::Unit>;
+
+/// @brief asks for the samples of each channel of units in its unit.
+void select_units(const Units &units, grpc::framer::UnitSelection &selection);
+
 /// @brief configuration for opening a new streamer.
 class StreamerConfig {
 public:
@@ -293,6 +324,15 @@ public:
     /// an empty frame. The stream continues, and the missed changes never arrive. The
     /// Core reports misses only to a streamer opened with this set.
     std::function<void()> on_missed;
+    /// @brief the unit to get the samples of each channel in. A channel with no entry
+    /// takes the unit it has when the streamer opens. Samples that do not convert come
+    /// back as they are, with the key of their own unit.
+    Units units;
+
+    /// @brief replaces the channels to stream. A channel that stays keeps its unit when
+    /// units does not name it.
+    void
+    set_channels(const std::vector<channel::Key> &channels, const Units &units = {});
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
@@ -329,10 +369,12 @@ public:
     /// keeps its previous channels. For any other error, the streamer has failed and
     /// must be closed.
     /// @param channels - the channels to stream.
+    /// @param units - the unit to get the samples of each channel in. A channel with no
+    /// entry keeps the unit that it had, and a new one takes the unit it has now.
     /// @note set_channels is not safe to call concurrently with itself or with close(),
     /// but it is safe to call concurrently with read().
     [[nodiscard]] x::errors::Error
-    set_channels(const std::vector<channel::Key> &channels);
+    set_channels(const std::vector<channel::Key> &channels, const Units &units = {});
 
     /// @brief closes the streamer and releases any resources associated with it. If
     /// any errors occurred during the stream, they will be returned. A streamer
@@ -350,32 +392,20 @@ public:
     void close_send() const;
 
 private:
-    /// @brief true if the streamer has been closed.
-    bool closed = false;
-
     StreamerConfig cfg;
-    /// @brief guards cfg.channels, which set_channels replaces while read filters by
-    /// it.
-    std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
 
     /// @brief custom framing codec.
     Codec codec;
 
-    /// @brief throws if methods have been called on the streamer before it is open.
-    void assert_open() const;
-
-    /// @returns err with the versions of the Core and this client.
-    [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
-
     /// @brief constructs the streamer from a configured stream and moves ownership.
-    explicit Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config);
+    explicit Streamer(
+        std::unique_ptr<StreamerStream> stream,
+        StreamerConfig config,
+        Codec codec
+    );
 
     /// @brief the stream transport for the streamer.
     std::unique_ptr<StreamerStream> stream;
-
-    /// @brief adds the versions of the Core and this client to a frame that does not
-    /// decode. Null adds nothing.
-    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief the only class that can construct a streamer.
     friend class Client;
@@ -391,9 +421,13 @@ struct IteratorConfig {
     std::vector<channel::Key> channels;
     /// @brief the time range to iterate over.
     x::telem::TimeRange bounds;
-    /// @brief the number of samples per channel that a step with AUTO_SPAN aims to
-    /// read. A step reads more to keep samples with equal timestamps together.
+    /// @brief the most samples per channel that a step with AUTO_SPAN reads. A step
+    /// over many channels reads fewer, and any step reads more to keep samples with
+    /// equal timestamps together.
     std::int64_t chunk_size = 100000;
+    /// @brief the unit to get the samples of each channel in. A channel that it does
+    /// not name comes in the unit that it has when the iterator opens.
+    Units units;
 };
 
 /// @brief iterates over the stored telemetry of a set of channels in time order.
@@ -456,9 +490,6 @@ private:
     /// @brief decodes the frames of the iterator.
     Codec codec;
 
-    /// @brief the channels that the iterator reads.
-    std::vector<channel::Key> channels;
-
     /// @brief the error that stopped the iterator. Once set, every call returns it
     /// and sends nothing, since the stream may still hold responses to an earlier
     /// request.
@@ -466,10 +497,6 @@ private:
 
     /// @brief the stream transport for the iterator.
     std::unique_ptr<IteratorStream> stream;
-
-    /// @brief adds the versions of the Core and this client to a frame that does not
-    /// decode. Null adds nothing.
-    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief sends req and reads the frames of its data responses into value until
     /// its ack arrives.
@@ -479,11 +506,7 @@ private:
     /// @brief appends the frame of a data response to value.
     x::errors::Error read_data(const grpc::framer::IteratorResponse &res);
 
-    explicit Iterator(
-        std::unique_ptr<IteratorStream> stream,
-        Codec codec,
-        std::shared_ptr<const connection::Versions> versions
-    );
+    explicit Iterator(std::unique_ptr<IteratorStream> stream, Codec codec);
 
     friend class Client;
 };
@@ -572,10 +595,10 @@ struct WriterConfig {
     /// channels that it does not control.
     bool err_on_unauthorized = false;
 
-    /// @brief sets the interval at which commits will be flushed to disk and
-    /// durable when auto commit is enabled. Setting this value to zero will make
-    /// all writes durable immediately. Lower values will decrease write throughput.
-    /// Defaults to 1s when auto-commit is enabled.
+    /// @brief sets the least time between two saves of auto commits to the disk of the
+    /// Core. When the Core stops without warning, it can lose the samples of the last
+    /// interval. -1 saves every auto commit. Zero gives the default of 1s. The interval
+    /// has no effect when auto commit is off.
     x::telem::TimeSpan auto_index_persist_interval = 1 * x::telem::SECOND;
 
     /// @brief splits the channels of the writer into groups that each take one time.
@@ -598,6 +621,10 @@ struct WriterConfig {
     /// @brief the data type that the writer writes for each channel, by key. A channel
     /// with no entry takes the type it has when the writer opens.
     std::unordered_map<channel::Key, x::telem::DataType> data_types;
+
+    /// @brief the unit of the samples that the writer writes to each channel. A channel
+    /// with no entry takes the unit it has when the writer opens.
+    Units units;
 
     /// @brief when set, a write whose time does not fit no longer fails the writer: a
     /// time that is not after the last sample that the writer stored in the clock, or
@@ -724,6 +751,7 @@ public:
 
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
+    /// Samples that no commit stored are lost, with no error.
     /// Later calls to write, commit, and set_authority return the close error, or
     /// WRITER_CLOSED. A second close returns the close error, or nil.
     [[nodiscard]] x::errors::Error close();

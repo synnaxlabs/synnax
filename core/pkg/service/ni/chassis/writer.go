@@ -33,6 +33,7 @@ type Writer struct {
 	statuses     *status.Service
 	table        *gorp.Table[Key, *Chassis]
 	named        group.NamedTable[Key, *Chassis]
+	handled      group.HandledTable[Key, *Chassis]
 	dispatcher   actions.Dispatcher[Key, Action]
 	onProjectSet func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error
 }
@@ -48,6 +49,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a chassis whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -80,6 +89,9 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 		return err
 	}
 	if err := w.checkGroup(ctx, *c); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
@@ -131,6 +143,9 @@ func (w Writer) Update(
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(c, &updated); err != nil {
+				return nil, err
+			}
 			if group.KeptOnMove(
 				c.Rack.ResourceID(),
 				updated.Rack.ResourceID(),
@@ -164,6 +179,29 @@ func (w Writer) Update(
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
+	return nil
+}
+
+// replace stores c, read from a file, over the chassis that id names, and fills c with
+// the stored chassis. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, c *Chassis) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.Update(ctx, key, func(stored Chassis) (Chassis, error) {
+		c.Handle = stored.Handle
+		return *c, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Chassis](key)), c).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Chassis: *c}))
 	return nil
 }
 

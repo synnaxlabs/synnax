@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -733,6 +733,35 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should give the unit that a calculation takes each channel in", func(
+			ctx SpecContext,
+		) {
+			base, inner, outer := createCalculated(ctx, "calc_units")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					base.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+				)
+				return err
+			})).To(Succeed())
+			grantChannels(ctx, base, inner, outer)
+			res := MustSucceed(calculations(
+				AuthedCtx(ctx, author),
+				apiarc.CalculationsRequest{Channels: channel.Keys{inner.Key()}},
+			))
+			Expect(res.Calculations).To(HaveLen(1))
+			var stored channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(base.Key())).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.UnitText()).To(Equal("psi"))
+			Expect(res.Calculations[0].ProgramUnits).To(ContainElement(
+				channel.UnitUse{Channel: base.Key(), Unit: stored.Unit},
+			))
+		})
+
 		It("Should mark a calculation that needs all earlier samples, and each that "+
 			"reads it", func(ctx SpecContext) {
 			base, inner, outer := createNested(
@@ -909,7 +938,7 @@ var _ = Describe("Service", func() {
 			}}}
 		}
 		// grantCreate grants what a create of a new Arc needs: create on the Arc and
-		// update on the root directory, which the Arc sits in.
+		// update on the root folder, which the Arc sits in.
 		grantCreate := func(ctx SpecContext) {
 			GinkgoHelper()
 			grantOn(
@@ -918,7 +947,7 @@ var _ = Describe("Service", func() {
 				access.ActionCreate,
 				resource.ID{Type: resource.TypeArc},
 			)
-			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+			grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 		}
 
 		Describe("With an idempotency key", func() {
@@ -1019,7 +1048,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should deny a caller without create access", func(ctx SpecContext) {
-			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+			grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 			a := newArc("create-denied")
 			Expect(create(AuthedCtx(ctx, author), apiarc.CreateRequest{
 				Arcs: []apiarc.Arc{a},
@@ -1030,7 +1059,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should deny a caller without update access to the root directory",
+			"Should deny a caller without update access to the root folder",
 			func(ctx SpecContext) {
 				grantOn(
 					ctx,
@@ -1042,7 +1071,7 @@ var _ = Describe("Service", func() {
 				Expect(create(AuthedCtx(ctx, author), apiarc.CreateRequest{
 					Arcs: []apiarc.Arc{a},
 				})).Error().To(
-					denied(author, access.ActionUpdate, directory.ResourceID(root)),
+					denied(author, access.ActionUpdate, folder.ResourceID(root)),
 				)
 				Expect(arcSvc.NewRetrieve().
 					Where(arc.MatchKeys(a.Base().Key)).
@@ -1057,7 +1086,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "delete-ok")
 				grantOn(ctx, author.ResourceID(), access.ActionDelete, a.ResourceID())
-				grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+				grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 				MustSucceed(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				}))
@@ -1069,7 +1098,7 @@ var _ = Describe("Service", func() {
 
 		It("Should deny a caller without delete access", func(ctx SpecContext) {
 			a := createArc(ctx, "delete-denied")
-			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+			grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 			Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 				Keys: []arc.Key{a.Base().Key},
 			})).Error().To(denied(author, access.ActionDelete, a.ResourceID()))
@@ -1079,14 +1108,14 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should deny a caller without update access to the directory of the Arc",
+			"Should deny a caller without update access to the folder of the Arc",
 			func(ctx SpecContext) {
 				a := createArc(ctx, "delete-no-root")
 				grantOn(ctx, author.ResourceID(), access.ActionDelete, a.ResourceID())
 				Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				})).Error().To(
-					denied(author, access.ActionUpdate, directory.ResourceID(root)),
+					denied(author, access.ActionUpdate, folder.ResourceID(root)),
 				)
 				Expect(arcSvc.NewRetrieve().
 					Where(arc.MatchKeys(a.Base().Key)).
@@ -1097,7 +1126,7 @@ var _ = Describe("Service", func() {
 		Describe("an Arc with a task", func() {
 			// grantAllButTaskDelete grants what deleting a deployed Arc needs except
 			// delete on its task: delete on the Arc and the task's status, and update
-			// on the directory, the task that holds the status, and the rack.
+			// on the folder, the task that holds the status, and the rack.
 			grantAllButTaskDelete := func(ctx SpecContext, a arc.Arc) {
 				GinkgoHelper()
 				grantOn(
@@ -1110,7 +1139,7 @@ var _ = Describe("Service", func() {
 				grantUpdateOn(
 					ctx,
 					author.ResourceID(),
-					directory.ResourceID(root),
+					folder.ResourceID(root),
 					resource.ID{Type: resource.TypeTask},
 					testRack.ResourceID(),
 				)
@@ -1529,6 +1558,11 @@ var _ = Describe("Service", func() {
 				"unbind with a rack",
 				apiarc.UpdateTaskRequest{Unbind: true, Rack: new(rack.Key(1))},
 				"rack: must be empty when unbinding",
+			),
+			Entry(
+				"unbind with the units of the channels",
+				apiarc.UpdateTaskRequest{Unbind: true, UseUnits: true},
+				"use_units: must be empty when unbinding",
 			),
 		)
 

@@ -23,16 +23,17 @@ import { Modals } from "@/platform/modals";
 import { AddToPlot } from "@/platform/range/menu/AddToPlot";
 import { Color } from "@/platform/range/menu/Color";
 import { Copy } from "@/platform/range/menu/Copy";
+import { useIntegrationItems } from "@/platform/range/menu/integrationItems";
 import { Labels } from "@/platform/range/menu/Labels";
 import { Parent } from "@/platform/range/menu/Parent";
 import { NextIcon, useStart, useStop } from "@/platform/range/stage";
 import { useAddToNewPlot } from "@/platform/range/useAddToNewPlot";
-import { useCreateModal } from "@/platform/range/useCreateModal";
+import { useCreateChildModal } from "@/platform/range/useCreateModal";
 import { useOpen } from "@/platform/range/useOpen";
 import { Session } from "@/session";
 
 /** An item of the range menu that a surface can replace with its own. */
-export type MenuItemKey = "open" | "plot";
+export type MenuItemKey = "open" | "plot" | "rename";
 
 export interface ContextMenuProps {
   /** The keys of the ranges the menu acts on. */
@@ -41,16 +42,16 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];
-  /** Edits the name of the range in place. Without it, Rename is absent. */
+  /** Edits the name of the range in place, in a surface with its own edit. */
   onRename?: (range: ranger.Range) => void;
+  /** Edits the name the menu opened over. Without either, Rename opens a dialog. */
+  editName?: Menu.EditName;
   /** Starts a child of the range in place. Without it, the create form opens. */
   onStartChild?: (range: ranger.Range) => void;
   /** Stops a running range and starts the one after it. Without it, Next is absent. */
   onNext?: (range: ranger.Range) => void;
   /** Downloads the data of the ranges. Without it, the download form opens. */
   onDownload?: (ranges: ranger.Range[]) => void;
-  /** Items the surface adds among the exports, such as an upload. */
-  extraMenuItems?: ReactNode;
 }
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
@@ -61,10 +62,10 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
+  editName,
   onStartChild,
   onNext,
   onDownload,
-  extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
   const single = ranges.length === 1 ? ranges[0] : null;
@@ -79,14 +80,17 @@ export const ContextMenu = ({
   const plot = useAddToNewPlot();
   const start = useStart();
   const stop = useStop();
-  const openCreate = useCreateModal();
+  const openCreateChild = useCreateChildModal();
   const openDownload = Framer.useDownloadModal();
+  const integrationItems = useIntegrationItems();
   const handleError = Status.useErrorHandler();
   const confirm = Modals.useConfirmDelete({
     type: "Range",
     description: "Deleting a range also deletes its child ranges.",
   });
   const { update: del } = Ranger.useDelete();
+  const { updateAsync: update } = Ranger.useRename();
+  const rename = Modals.useEditName("Range", editName);
   const now = useNow(() => null);
   const inStage = (stage: ranger.Stage) =>
     ranges.filter((r) => Ranger.getStage(r.timeRange, now) === stage);
@@ -98,19 +102,29 @@ export const ContextMenu = ({
       dispatch(Session.Range.remove({ keys }));
       del(keys);
     }, "Failed to delete range");
+  const handleRename = (range: ranger.Range) => {
+    if (onRename != null) return onRename(range);
+    handleError(
+      () => rename(range.name, (name) => update({ key: range.key, name })),
+      `Failed to rename ${range.name}`,
+    );
+  };
   const handleDownload = () => {
     if (onDownload != null) return onDownload(ranges);
     openDownload({
-      timeRanges: ranges.map((r) => r.timeRange),
+      ranges: ranges.map((r) => r.key),
       name: single?.name ?? `${ranges.length} ranges`,
       channels: [],
       icon: <Icon.Range />,
     });
   };
-  // A click on empty space, or ranges that still load, leave nothing to act on.
+  // A click on empty space, or ranges that still load or are deleted, leave only the
+  // items of the surface.
   if (ranges.length === 0)
     return (
       <Base.Menu>
+        {primaryMenuItems}
+        <Menu.Divider />
         <Base.ReloadConsoleItem />
       </Base.Menu>
     );
@@ -141,8 +155,8 @@ export const ContextMenu = ({
         </>
       )}
       <Menu.Divider />
-      {single != null && canUpdate && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} />
+      {single != null && canUpdate && !replacedItems.includes("rename") && (
+        <Base.RenameItem onClick={() => handleRename(single)} />
       )}
       {canUpdate && (
         <>
@@ -189,9 +203,7 @@ export const ContextMenu = ({
         <Menu.Item
           itemKey="startChild"
           onClick={() =>
-            onStartChild == null
-              ? void openCreate({ parent: single.key })
-              : onStartChild(single)
+            onStartChild == null ? void openCreateChild(single) : onStartChild(single)
           }
         >
           <Ranger.CreateIcon />
@@ -205,7 +217,7 @@ export const ContextMenu = ({
         Download data
       </Menu.Item>
       {single != null && <Framer.DeleteDataMenuItem range={single.key} />}
-      {extraMenuItems}
+      {single != null && integrationItems?.({ range: single })}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />

@@ -31,8 +31,9 @@ const Latest = v5.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v3.Version,
-	Latest: Latest,
+	First:      v3.Version,
+	Latest:     Latest,
+	Definition: "http.ReadConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "http_server"},
 		{Path: "endpoints.*.icd", Type: "icd"},
@@ -42,9 +43,18 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 			Union:    "endpoints.*.request.bindings.*.type",
 			Variants: []string{"channel"},
 		},
+		{
+			Path:     "endpoints.*.request.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "endpoints.*.request.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
 		{Path: "endpoints.*.messages.*.bindings.*.channel", Type: "channel"},
 		{Path: "endpoints.*.messages.*.bindings.*.scale", Type: "scale"},
 		{Path: "endpoints.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "endpoints.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "endpoints.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "endpoints.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }
@@ -89,8 +99,9 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "http.WriteConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "http_server"},
 		{Path: "endpoints.*.icd", Type: "icd"},
@@ -98,6 +109,12 @@ var WriteConfigLadder = imex.Ladder[WriteConfig]{
 			Path:     "endpoints.*.message.bindings.*.channel",
 			Type:     "channel",
 			Union:    "endpoints.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "endpoints.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "endpoints.*.message.disabled_bindings.*.type",
 			Variants: []string{"channel"},
 		},
 	},
@@ -158,9 +175,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v2.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "http.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -117,11 +118,9 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 	switch {
 	// The Core shows the status of a full disk.
 	case err != nil && wait >= fillWarnAfter && !errors.Is(err, storage.ErrDiskFull):
-		w = driver.Warning{
-			Message: "Failed to save records from the time of the full disk",
-			Description: f.live.factoryCfg.Channel.NameErrors(ctx, err, nil).Error() +
-				". The task tries again.",
-		}
+		err = f.live.factoryCfg.Channel.NameErrors(ctx, err, nil)
+		w.Message = "Failed to save records from the time of the full disk"
+		w.Description = task.ErrorText(err) + ". The task tries again."
 	case f.deleted > 0 || f.late > 0:
 		w.Message = "Skipped records from the time of the full disk"
 		var causes []string
@@ -467,6 +466,7 @@ func (f *filler) write(ctx context.Context, g *missedGroup, rows []row) error {
 		cfg := f.live.writerConfig()
 		cfg.Keys, cfg.TimeGroups = g.Channels, []channel.Keys{g.Channels}
 		cfg.Start, cfg.Mode = rows[0].ts, framer.WriterModePersistOnly
+		cfg.Units, cfg.UnitKeys = task.UnitsOf(f.live.task, cfg.Keys)
 		// A stop lets the write in progress finish.
 		w, err := f.live.factoryCfg.Framer.
 			OpenWriter(context.WithoutCancel(ctx), cfg)

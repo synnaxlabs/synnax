@@ -4,7 +4,7 @@ section: minor
 
 - See how much disk space each channel uses, before the disk is full.
   `client.disk_usage()` in Python and `client.diskUsage()` in TypeScript give the size
-  of each channel, or of a time range.
+  of each channel, or of a time range, and the size and free space of the disk.
 - Preview a delete before you make it. `client.preview_delete()` and
   `client.previewDelete()` give the size of the data, the disk space that comes back,
   and each range that loses data.

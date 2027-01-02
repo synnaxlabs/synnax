@@ -30,23 +30,12 @@ import { Broker } from "@/feature/mqtt/broker";
 import type { Format, Kind } from "@/feature/mqtt/task/discover/Discover";
 import { createDiscoverModal } from "@/feature/mqtt/task/discover/modal";
 import { formatOf, type TopicPick } from "@/feature/mqtt/task/discover/Topics";
-import { namePrefix } from "@/feature/mqtt/task/entries";
 import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
-import {
-  fromSparkplugDataType,
-  sparkplugChannelName,
-  sparkplugPropertiesKey,
-  toSparkplugDataType,
-} from "@/feature/mqtt/task/sparkplug";
+import { toSparkplugDataType } from "@/feature/mqtt/task/sparkplug";
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
-import {
-  retrieveStored,
-  saveStored,
-  type StoredBroker,
-} from "@/feature/mqtt/task/stored";
 import {
   deployWriteConfigZ,
   type HeldEntry,
@@ -54,11 +43,9 @@ import {
   type SparkplugTag,
   type SparkplugWriteTarget,
   WRITE_SCHEMAS,
-  WRITE_TYPE,
   type WriteSchemas,
   type WriteTarget,
 } from "@/feature/mqtt/task/types";
-import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
@@ -69,56 +56,16 @@ const root = deep.path<Task.Values<WriteSchemas>>();
 
 const Properties = () => <Broker.Select />;
 
-/** The name deploying gives a tag's command channel while it has none. */
-const defaultCommandName = (devName: string, target: SparkplugWriteTarget): string =>
-  `${sparkplugChannelName(devName, target)}_cmd`;
-
-/** Keys and names the command channels of a plain target, as deploying does. */
-const plainNaming = (
-  devName: string,
-  { topic }: PlainWriteTarget,
-): ICD.Write.ChannelNaming => {
-  const prefix = namePrefix(devName, topic);
-  return {
-    address: topic,
-    name: (field) => ICD.Write.commandName(prefix, field),
-  };
-};
-
-/** @returns the plain targets of a task, keyed and named as deploying does. */
-const plainTargets = (
-  devName: string,
-  targets: WriteTarget[],
-): ICD.Write.CommandTarget[] =>
-  targets.flatMap((t) =>
-    t.type === "plain" ? [{ ...t, naming: plainNaming(devName, t) }] : [],
-  );
-
-/** Reads the plain targets of the other write tasks on a device. */
-const othersParams = (devName: string) => ({
-  config: WRITE_SCHEMAS.config,
-  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
-    plainTargets(devName, targets),
-});
-
 const NO_COMMAND: mqtt.WriteCommand = { type: "none" };
 
-/** @returns the command channel of a target, or 0 before deploying gives it one. */
-const commandChannel = ({ command }: SparkplugWriteTarget): channel.Key =>
-  command.type === "channel" ? command.channel : 0;
+/** @returns the command that creates a channel of the name, or of the default one. */
+const createCommand = (name: string): mqtt.WriteCommand =>
+  name === "" ? NO_COMMAND : { type: "create", name };
 
-/** What the command channel of a tag needs from deploying. */
-const sparkplugCommand = (
-  devName: string,
-  target: SparkplugWriteTarget,
-): Task.CommandChannelSpec => ({
-  propertiesKey: sparkplugPropertiesKey(target),
-  channel: commandChannel(target),
-  name:
-    target.command.type === "create"
-      ? target.command.name
-      : defaultCommandName(devName, target),
-  dataType: fromSparkplugDataType(target.tagType),
+/** @returns the channel of a command, with the name that deploying gives a new one. */
+const channelOf = (command: mqtt.WriteCommand) => ({
+  channel: command.type === "channel" ? command.channel : 0,
+  name: command.type === "create" ? command.name : "",
 });
 
 const plainPath = (key: string) =>
@@ -140,39 +87,47 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => (
 
 interface PaneProps<T> {
   path: deep.Path<T>;
-  deviceName: string;
 }
 
-interface SparkplugTargetPaneProps extends PaneProps<SparkplugWriteTarget> {
-  /** The name that deploying gives the command channel it creates, once planned. */
-  plannedName?: string;
-}
-
-const SparkplugTargetPane: FC<SparkplugTargetPaneProps> = ({
-  path,
-  deviceName,
-  plannedName,
-}) => {
+const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
   const target = PForm.useFieldValue(path);
   const { set } = PForm.useContext();
   const { command } = target;
-  // An empty name gives the channel the default name.
-  const handleNameChange = (name: string) =>
-    set(path.command, name === "" ? NO_COMMAND : { type: "create", name });
+  const channelPath = deep.variant(path.command, "type", "channel").channel;
+  const handleNameChange = (next: string) => set(path.command, createCommand(next));
+  const handlePick = (key: channel.Key) =>
+    set(path.command, key === 0 ? NO_COMMAND : { type: "channel", channel: key });
   return (
     <PForm.Sections>
       <PForm.Section title="Tag">
         <SparkplugTagFields path={path} />
       </PForm.Section>
       <PForm.Section title="Channel">
-        <Task.ChannelNameField
-          channel={commandChannel(target)}
-          name={command.type === "create" ? command.name : ""}
-          onNameChange={handleNameChange}
-          defaultName={plannedName ?? defaultCommandName(deviceName, target)}
-          plannedName={plannedName}
-          skipped={target.disabled}
-        />
+        <PForm.Field path={path.command} label="Channel" padHelpText={false}>
+          {({ preview }) => (
+            <Task.ChannelSelect
+              path={channelPath}
+              onPick={handlePick}
+              preview={preview}
+              full="x"
+              shared
+            />
+          )}
+        </PForm.Field>
+        {command.type === "channel" ? (
+          <Task.ChannelNameField
+            label="Name"
+            channel={command.channel}
+            path={channelPath}
+            skipped={target.disabled}
+          />
+        ) : (
+          <Task.NewChannelNameField
+            path={channelPath}
+            value={channelOf(command).name}
+            onChange={handleNameChange}
+          />
+        )}
         <SparkplugTypeField
           path={path.tagType}
           label="Sparkplug B type"
@@ -202,7 +157,7 @@ const PlainTargetPane = ({
   const message = ICD.useMessage(target.icd, target.message.message);
   const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) =>
+    pick(target, icdKey, picked, (sent) =>
       set(path, { ...target, icd: icdKey, message: sent }),
     );
   // A message that this form created and no other target sends follows its topic while
@@ -226,10 +181,6 @@ const PlainTargetPane = ({
       ),
     );
   };
-  const handleTopicChange = (topic: string) => {
-    set(path.message, ICD.Write.unbind(target.message));
-    follow(topic);
-  };
   return (
     <PForm.Sections>
       <PForm.Section title="Publish">
@@ -237,7 +188,7 @@ const PlainTargetPane = ({
           path={path.topic}
           label="Topic"
           padHelpText={false}
-          onChange={handleTopicChange}
+          onChange={follow}
         />
         <QoSField path={path.qos} />
         <PForm.CheckboxField path={path.retained} label="Retain" padHelpText={false} />
@@ -254,7 +205,7 @@ const PlainTargetPane = ({
           preview={isPreview}
         />
         <ICD.MessageError message={message} written />
-        <ICD.Write.ChannelError path={path.message.bindings} message={message} />
+        <ICD.Write.ChannelError path={path.message} message={message} />
       </PForm.Section>
     </PForm.Sections>
   );
@@ -263,16 +214,9 @@ const PlainTargetPane = ({
 interface TargetPaneProps
   extends
     PaneProps<WriteTarget>,
-    Pick<SparkplugTargetPaneProps, "plannedName">,
     Pick<PlainTargetPaneProps, "onAddField" | "created"> {}
 
-const TargetPane: FC<TargetPaneProps> = ({
-  path,
-  deviceName,
-  plannedName,
-  onAddField,
-  created,
-}) => {
+const TargetPane: FC<TargetPaneProps> = ({ path, onAddField, created }) => {
   const type = PForm.useFieldValue(path.type);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
@@ -283,11 +227,7 @@ const TargetPane: FC<TargetPaneProps> = ({
           created={created}
         />
       ) : (
-        <SparkplugTargetPane
-          path={deep.variant(path, "type", "sparkplug")}
-          deviceName={deviceName}
-          plannedName={plannedName}
-        />
+        <SparkplugTargetPane path={deep.variant(path, "type", "sparkplug")} />
       )}
     </Flex.Box>
   );
@@ -369,17 +309,8 @@ const heldEntry = (target: WriteTarget): HeldEntry =>
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
-const duplicate = (target: WriteTarget): WriteTarget =>
-  target.type === "sparkplug"
-    ? { ...target, key: id.create(), command: NO_COMMAND }
-    : {
-        ...target,
-        key: id.create(),
-        message: ICD.Write.unbind(target.message),
-      };
-
 interface TargetsProps {
-  device: StoredBroker;
+  device: mqtt.broker.Broker;
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
@@ -399,67 +330,87 @@ const Targets = ({
   onCreate,
 }: TargetsProps) => {
   const client = Synnax.use();
+  const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
+  const inheritFolder = Task.useInheritFolder();
   const list = PForm.useFieldListUtils(root.config.targets);
   const targets = PForm.useFieldValue(root.config.targets);
   const plain = targets.filter((t) => t.type === "plain");
   const newMessageDisabledReason = ICD.useAddDisabledReason(plain);
   const discover = useDiscoverModal();
   const treeRef = useRef<HTMLDivElement>(null);
-  const commandChannelsOf = ICD.Write.useCommandChannels();
-  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
-  // Deploying gives plain targets their channels before Sparkplug B targets.
-  const specs = [
-    ...commandChannelsOf(
-      plainTargets(device.name, targets),
-      device.properties.write,
-      others,
-    ),
-    ...targets.flatMap((t) =>
-      t.type === "sparkplug" && !t.disabled ? [sparkplugCommand(device.name, t)] : [],
-    ),
-  ];
-  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage | null => {
     if (target.type !== "plain") return null;
-    const naming = plainNaming(device.name, target);
     return {
       icd: target.icd,
       message: target.message.message,
       path: plainPath(target.key).message,
-      naming,
     };
   };
-  const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({
-    path: root.config.targets,
-    messageOf,
-    plans,
-    TargetItem,
-    targetPane: (target, onAddField) => ({
-      path: root.config.targets[target.key],
-      title: <EntryLabel path={root.config.targets[target.key]} />,
-      details: (
-        <TargetPane
-          key={target.key}
-          path={root.config.targets[target.key]}
-          deviceName={device.name}
-          created={created}
-          plannedName={
-            target.type === "sparkplug"
-              ? Task.newCommandChannelName(plans.get(sparkplugPropertiesKey(target)))
-              : undefined
-          }
-          onAddField={onAddField}
-        />
-      ),
-    }),
-    duplicate,
-    selected,
-    onSelect,
-    expanded,
-    onExpand,
-  });
+  /** @returns added on a new command channel in the folder of copied. */
+  const inFolderOf = (
+    added: SparkplugWriteTarget,
+    copied?: ReturnType<typeof channelOf>,
+  ): SparkplugWriteTarget => {
+    const { name } = inheritFolder({ channel: 0, name: "" }, copied);
+    return { ...added, command: createCommand(name) };
+  };
+  const duplicate = (target: WriteTarget): WriteTarget => {
+    const copy = { ...target, key: id.create() };
+    return copy.type === "plain" ? copy : inFolderOf(copy, channelOf(copy.command));
+  };
+  const targetMove = (key: string): ICD.Move => {
+    const path = deep.variant(root.config.targets[key], "type", "sparkplug").command;
+    return {
+      channels: [channelOf(ctx.get(path).value).channel],
+      onRename: (inFolder) => {
+        const { channel, name } = channelOf(ctx.get(path).value);
+        if (channel === 0) ctx.set(path, createCommand(inFolder(name)));
+      },
+    };
+  };
+  const { tree, handleSelect, contextMenu, renderItem, pane, current } =
+    ICD.Write.useTree({
+      path: root.config.targets,
+      messageOf,
+      TargetItem,
+      targetPane: (target, onAddField) => ({
+        path: root.config.targets[target.key],
+        title: <EntryLabel path={root.config.targets[target.key]} />,
+        details: (
+          <TargetPane
+            key={target.key}
+            path={root.config.targets[target.key]}
+            created={created}
+            onAddField={onAddField}
+          />
+        ),
+      }),
+      duplicate,
+      targetMove,
+      selected,
+      onSelect,
+      expanded,
+      onExpand,
+    });
+  /** @returns the channel of the selected field or tag, or else of the last tag. */
+  const channelToCopy = (): ReturnType<typeof channelOf> | undefined => {
+    const all = list.value();
+    const target = all.find(({ key }) => key === current?.target);
+    if (current?.kind === "field" && target?.type === "plain") {
+      const { bindings, disabledBindings } = target.message;
+      const binding = [...bindings, ...disabledBindings].find(
+        ({ field }) => field === current.field.key,
+      );
+      if (binding?.type === "channel") return binding;
+    }
+    const tag = Task.channelToCopy(
+      all.filter((t) => t.type === "sparkplug"),
+      current?.target,
+    );
+    return tag == null ? undefined : channelOf(tag.command);
+  };
 
   const add = async () => {
     if (client == null) throw new DisconnectedError();
@@ -493,9 +444,8 @@ const Targets = ({
         name: device.name,
         messages: inferred.map(({ topic, fields }) => ({ name: topic, fields })),
       });
-      inferred.forEach((d, i) =>
-        writes.set(d, { icd: key, message: ICD.Write.create(messages[i]) }),
-      );
+      for (const [i, d] of inferred.entries())
+        writes.set(d, { icd: key, message: ICD.Write.create(messages[i]) });
       onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
     // One at a time, so each reuse of a message sees the edits of the last.
@@ -505,8 +455,9 @@ const Targets = ({
         const message = await ICD.Write.reuse({ client, formats, fit, fields });
         writes.set(d, { icd: fit.icd, message });
       }
+    const copied = channelToCopy();
     const created = additions.map((a): PlainWriteTarget | SparkplugWriteTarget => {
-      if (!isDraft(a)) return a;
+      if (!isDraft(a)) return inFolderOf(a, copied);
       const write = writes.get(a);
       if (write == null) throw new Error(`No write was made for ${a.topic}`);
       return createPlainTarget(a.topic, write.icd, write.message);
@@ -552,7 +503,7 @@ const Targets = ({
   );
 };
 
-const Content = ({ device }: Device.TaskFormContentProps<StoredBroker>) => {
+const Content = ({ device }: Device.TaskFormContentProps<mqtt.broker.Broker>) => {
   const targets = PForm.useFieldValue(root.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -560,67 +511,22 @@ const Content = ({ device }: Device.TaskFormContentProps<StoredBroker>) => {
   );
   const [created, setCreated] = useState<icd.MessageKey[]>([]);
   const icds = targets.flatMap((t) => (t.type === "plain" ? [t.icd] : []));
-  const resolve = (target: WriteTarget): Partial<WriteTarget> | null => {
-    if (target.type !== "sparkplug") return null;
-    const stored = device.properties.write[sparkplugPropertiesKey(target)] ?? 0;
-    // A zero unbinds only a channel command, as a target with no channel has none.
-    if (stored === 0 && target.command.type !== "channel") return null;
-    return { command: { type: "channel", channel: stored } };
-  };
   return (
-    <>
-      <ICD.WithFormats icdKeys={icds}>
-        <Targets
-          device={device}
-          selected={selected}
-          onSelect={setSelected}
-          expanded={expanded}
-          onExpand={setExpanded}
-          created={created}
-          onCreate={setCreated}
-        />
-      </ICD.WithFormats>
-      <Task.BindChannels path={root.config.targets} resolve={resolve} />
-    </>
+    <ICD.WithFormats icdKeys={icds}>
+      <Targets
+        device={device}
+        selected={selected}
+        onSelect={setSelected}
+        expanded={expanded}
+        onExpand={setExpanded}
+        created={created}
+        onCreate={setCreated}
+      />
+    </ICD.WithFormats>
   );
 };
 
-const Form = wrapForm(Content);
-
-const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
-  client,
-  config,
-  _,
-  task,
-) => {
-  if (config.device == null) throw new Error("Select a broker for the task");
-  const dev = await retrieveStored(client, config.device);
-  const before = deep.copy(dev.properties);
-  try {
-    await ICD.Write.configureChannels(
-      client,
-      dev.properties.write,
-      plainTargets(dev.name, config.targets),
-      await ICD.Write.retrieveOthers(
-        client,
-        { type: WRITE_TYPE, task, device: dev.key },
-        othersParams(dev.name),
-      ),
-    );
-    for (const target of config.targets) {
-      if (target.disabled || target.type !== "sparkplug") continue;
-      const key = await Task.configureCommandChannel(
-        client,
-        dev.properties.write,
-        sparkplugCommand(dev.name, target),
-      );
-      target.command = { type: "channel", channel: key };
-    }
-  } finally {
-    await saveStored(client, dev, before);
-  }
-  return [config, dev.rack];
-};
+const Form = Broker.wrapTaskForm(Content);
 
 const useRedeployTooltip = () => {
   const targets = PForm.useFieldValue(root.config.targets);
@@ -635,6 +541,5 @@ export const Write = Task.wrapForm({
   schemas: WRITE_SCHEMAS,
   deployConfigZ: deployWriteConfigZ,
   type: "mqtt_write",
-  onConfigure,
   useRedeployTooltip,
 });

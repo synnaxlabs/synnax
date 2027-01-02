@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,6 +75,17 @@ export interface CaptureOptions {
    * the user agent, so a capture on a Mac can show Windows.
    */
   os?: OS;
+  /**
+   * Plays the script without recording a frame or a timeline, to check that it still
+   * works. Stills are still saved.
+   */
+  rehearsal?: boolean;
+  /**
+   * Gives each recorded frame at least LIVE_FRAME_MS of real time, in a rehearsal too.
+   * Set it for a script that waits on live events, so a faster capture does not make
+   * its video longer.
+   */
+  live?: boolean;
 }
 
 /** An OS that a capture can show the Console on. */
@@ -109,6 +120,12 @@ export const CREDENTIALS = { username: "synnax", password: "synnax-test-password
 
 /** Mirrors DEV_PORT_KEY in console/src/platform/core/detectConnection.ts. */
 const DEV_PORT_KEY = "synnax-dev-connection-port";
+
+/**
+ * Title of the page that a Core built without the Console serves. Mirrors
+ * core/pkg/console/fallback.html.
+ */
+const NO_CONSOLE_TITLE = "Synnax Core";
 
 /**
  * Stands in for the Synnax Desktop shell, which tells a Desktop build of the Console
@@ -197,6 +214,12 @@ const JUMP_STEP_BUDGET = 10;
 
 /** How long a failed worker call waits for its worker to close before it throws. */
 const WORKER_CLOSE_GRACE_MS = 1000;
+
+/**
+ * Least real time that each recorded frame of a live capture takes. The live scripts
+ * were written at this pace, so a change to it changes how long their videos are.
+ */
+const LIVE_FRAME_MS = 170;
 
 /** A page worker with the Studio clock installed. */
 interface StudioWorker {
@@ -304,27 +327,20 @@ const workerClock = (origin: number): string => `(() => {
 })()`;
 
 /**
- * Counts a worker's animation frames, so a still can wait for the Aether worker to
- * draw. The worker draws on its own frames, which the virtual clock does not reach.
+ * Lets a still wait for animation frames in a worker that draws. The wait asks for the
+ * frames itself, because the Aether worker asks for none while it has nothing to draw.
  */
 const WORKER_FRAMES = `(() => {
   const raf = globalThis.requestAnimationFrame?.bind(globalThis);
   if (raf == null) return;
-  let frames = 0;
-  let last;
-  const waiters = [];
-  globalThis.requestAnimationFrame = (cb) =>
-    raf((t) => {
-      cb(t);
-      if (t === last) return;
-      last = t;
-      frames++;
-      while (waiters.length > 0 && waiters[0].at <= frames) waiters.shift().resolve();
-    });
-  globalThis.__studioFrames = (n) =>
-    frames === 0
-      ? Promise.resolve()
-      : new Promise((resolve) => waiters.push({ at: frames + n, resolve }));
+  let draws = false;
+  globalThis.requestAnimationFrame = (cb) => {
+    draws = true;
+    return raf(cb);
+  };
+  globalThis.__studioFrames = async (n) => {
+    for (let i = 0; draws && i < n; i++) await new Promise((resolve) => raf(resolve));
+  };
 })()`;
 
 /** Edges of the box around a set of rects. */
@@ -358,6 +374,8 @@ export class CaptureSession {
   private readonly tracks: Record<string, number[]> = {};
   private readonly stills: Record<string, Record<string, Rect>> = {};
   private frame = 0;
+  /** When the last tick ended, in real time. */
+  private tickedAt = 0;
   private appMs = 0;
   /** Wall time in epoch milliseconds at which the virtual clock started. */
   private readonly origin0: number;
@@ -407,9 +425,14 @@ export class CaptureSession {
       corePort: 9090,
       desktop: false,
       os: "macOS",
+      rehearsal: false,
+      live: false,
       ...options,
     };
     const browser = await chromium.launch({
+      // Playwright's default headless browser draws in software, which takes three
+      // times as long to read a frame back. This one draws on the GPU.
+      channel: "chromium",
       headless: !opts.headed,
       args: [
         "--force-color-profile=srgb",
@@ -470,6 +493,13 @@ export class CaptureSession {
         document.head.appendChild(style);
       });`);
     await page.goto(opts.url, { timeout: 30_000 });
+    if ((await page.title()) === NO_CONSOLE_TITLE) {
+      await browser.close();
+      throw new Error(
+        `the Core at ${opts.url} was built without the Console: build both as ` +
+          "studio/README.md says, or pass --url with the address of a dev server",
+      );
+    }
     const cdp = await context.newCDPSession(page);
     await mkdir(path.join(opts.outDir, "frames"), { recursive: true });
     const session = new CaptureSession(browser, page, cdp, opts, origin, workers);
@@ -571,18 +601,32 @@ export class CaptureSession {
     this.speed = factor;
   }
 
-  /** tick advances the virtual clock one frame and captures it if recording. */
+  /**
+   * tick advances the virtual clock one frame and captures it if recording. At normal
+   * speed it never outruns real time: the Console times its connections on the virtual
+   * clock, and would drop the Core before the next keep-alive arrives.
+   */
   async tick(): Promise<void> {
+    await this.step();
+    const atLeast = this.opts.live && this.recording ? LIVE_FRAME_MS : this.tickMs;
+    const left = this.tickedAt + atLeast - performance.now();
+    if (left > 0) await sleep.sleep(TimeSpan.milliseconds(left));
+    this.tickedAt = performance.now();
+  }
+
+  private async step(): Promise<void> {
     await this.advance(this.stepMs);
     await this.page.evaluate(
       (dt) => (window as any).__studioStepAnimations?.(dt),
       this.stepMs,
     );
     if (!this.recording) return;
-    const data = await this.grab("png", true);
+    const data = this.opts.rehearsal ? null : await this.grab("png", true);
     for (const [track, sample] of this.samplers) this.tracks[track].push(sample());
-    const name = String(this.frame).padStart(6, "0");
-    await writeFile(path.join(this.opts.outDir, "frames", `${name}.png`), data);
+    if (data != null) {
+      const name = String(this.frame).padStart(6, "0");
+      await writeFile(path.join(this.opts.outDir, "frames", `${name}.png`), data);
+    }
     this.frame++;
   }
 
@@ -659,7 +703,7 @@ export class CaptureSession {
     );
   }
 
-  /** drawn waits for every worker that animates to draw two more frames. */
+  /** drawn waits two animation frames in every worker that draws. */
   private async drawn(): Promise<void> {
     await this.inWorkers("globalThis.__studioFrames?.(2)");
   }
@@ -1094,10 +1138,11 @@ export class CaptureSession {
       origin: this.origin ?? this.cursor,
       tracks: this.tracks,
     };
-    await writeFile(
-      path.join(this.opts.outDir, "timeline.json"),
-      JSON.stringify(timeline, null, 2),
-    );
+    if (!this.opts.rehearsal)
+      await writeFile(
+        path.join(this.opts.outDir, "timeline.json"),
+        JSON.stringify(timeline, null, 2),
+      );
     const unanswered: string[] = this.opts.desktop
       ? await this.page.evaluate(() => (window as any).__studioDesktop.unanswered)
       : [];

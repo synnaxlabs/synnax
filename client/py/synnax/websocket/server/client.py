@@ -114,6 +114,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -130,6 +131,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -146,6 +148,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Server: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -163,6 +183,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -191,11 +212,12 @@ class Client:
     ) -> Server | list[Server]:
         """Retrieves servers. With no arguments, retrieves every server.
 
-        Each filter field takes a value, a list of values, or an operator, and a
-        server must match every field. A plain ``key``, by position or by keyword, or a
-        plain ``name`` returns one server.
+        Each filter field takes a value, a list of values, or an operator, and a server
+        must match every field. A plain ``key``, by position or by keyword, or a plain
+        ``handle`` or ``name`` returns one server.
 
         :param key: Keeps servers with this key.
+        :param handle: Keeps servers with this handle.
         :param name: Keeps servers with this name.
         :param rack: Keeps servers on this rack.
         :param and_: Keeps servers that match every filter in the list.
@@ -210,8 +232,8 @@ class Client:
             name.
         :param include_status: Whether to fill the status of each server.
         :param one: Returns one server for any filter.
-        :returns: One server for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of servers.
+        :returns: One server for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of servers.
         :raises NotFoundError: If one server is wanted and none matches.
         :raises MultipleFoundError: If one server is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one server is wanted

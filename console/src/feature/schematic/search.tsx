@@ -12,14 +12,14 @@ import { Schematic } from "@synnaxlabs/pluto";
 import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { ContextMenu as SchematicContextMenu } from "@/feature/schematic/ContextMenu";
+import { ContextMenu } from "@/feature/schematic/ContextMenu";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Schematic />;
 
 /** What the schematic drives sets it apart from one that only shows values. */
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const { nodes, project } = Schematic.use({ key: resourceKey });
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+  const { nodes } = Schematic.use({ key: resourceKey });
   const controls = nodes
     .flatMap(({ config }) => Schematic.Node.commandChannelsOf(config))
     .filter(primitive.isNonZero);
@@ -42,9 +42,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
           label: "Reads",
           value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -55,7 +52,8 @@ const ListItem = Search.createPanelListItem({
   typeName: "Schematic",
   useRename: Schematic.useRename,
   Fields,
-  ContextMenu: SchematicContextMenu,
+  useProject: Schematic.useProject,
+  ContextMenu,
 });
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { schematic: ListItem };

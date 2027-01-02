@@ -441,6 +441,56 @@ TEST(TestTaskStateHandler, testAckBeforeAnySend) {
     EXPECT_EQ(first.details.running, false);
 }
 
+/// @brief answer should send the current status with the key of the command, and keep
+/// the task running.
+TEST(TestTaskStateHandler, testAnswerSendsCurrentStatus) {
+    const auto ctx = create_context();
+    StatusHandler handler(ctx, TASK);
+    handler.send_start("start");
+    handler.answer("tare", x::errors::NIL, "Failed to tare");
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 2);
+    EXPECT_EQ(statuses[1].details.cmd, "tare");
+    EXPECT_EQ(statuses[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(statuses[1].message, "Started task");
+    EXPECT_TRUE(statuses[1].details.running);
+}
+
+/// @brief answer should send the error of a command that failed, then show the status
+/// of the task again, since the task still runs.
+TEST(TestTaskStateHandler, testAnswerSendsAnErrorAndKeepsTheStatus) {
+    const auto ctx = create_context();
+    StatusHandler handler(ctx, TASK, 1 * x::telem::MILLISECOND);
+    handler.send_start("start");
+    handler.answer(
+        "tare",
+        x::errors::Error(x::errors::VALIDATION, "The channel has no value."),
+        "Failed to tare"
+    );
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    const auto statuses = ctx->snapshot();
+    EXPECT_EQ(statuses[1].details.cmd, "tare");
+    EXPECT_EQ(statuses[1].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[1].message, "Failed to tare");
+    EXPECT_EQ(statuses[1].description, "The channel has no value.");
+    EXPECT_TRUE(statuses[1].details.running);
+    EXPECT_EQ(statuses[2].details.cmd, driver::task::NO_COMMAND);
+    EXPECT_EQ(statuses[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(statuses[2].message, "Started task");
+    EXPECT_TRUE(statuses[2].details.running);
+}
+
+/// @brief answer should send nothing once the handler is closed, since another instance
+/// can already own the status of the task.
+TEST(TestTaskStateHandler, testAnswerSendsNothingAfterClose) {
+    const auto ctx = create_context();
+    StatusHandler handler(ctx, TASK);
+    handler.send_start("start");
+    handler.close();
+    handler.answer("tare", x::errors::NIL, "Failed to tare");
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+}
+
 /// @brief it should send repeated identical warnings inside the window only once.
 TEST(TestStatusWindow, testSuppressesIdenticalWarnings) {
     const auto ctx = create_context();
@@ -1079,7 +1129,7 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
         .type = "ni_analog_read",
         .config_hash = "hash2"
     };
-    ctx->statuses.push_back({
+    synnax::task::Status running{
         .message = "Started task",
         .details =
             {
@@ -1090,7 +1140,8 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
                 .data = x::json::json::object_t{{"rate", 1}},
             },
         .owner = synnax::task::resource_id(task.key),
-    });
+    };
+    ctx->set_status(running);
     auto [tsk, handled] = configure(
         ctx,
         task,
@@ -1145,10 +1196,11 @@ TEST(TestHandleConfigErr, testSendsNoDataForPlainError) {
 /// its failed deploy.
 TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
     const auto ctx = create_context();
-    ctx->statuses.push_back({
+    synnax::task::Status running{
         .details = {.running = true, .data = x::json::json::object_t{{"rate", 1}}},
         .owner = synnax::task::resource_id(TASK.key),
-    });
+    };
+    ctx->set_status(running);
     x::json::Parser parser(x::json::json::object());
     parser.field_err("channels.0.port", "must be positive");
     configure(ctx, TASK, {ConfigureResult{}, parser.error()}, "start_cmd");
@@ -1180,13 +1232,15 @@ TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
 TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const auto owner = synnax::task::resource_id(TASK.key);
-    ctx->statuses.push_back({.details = {.running = true}, .owner = owner});
-    ctx->statuses.push_back({
+    synnax::task::Status running{.details = {.running = true}, .owner = owner};
+    ctx->set_status(running);
+    synnax::task::Status failed{
         .variant = synnax::status::VARIANT_ERROR,
         .message = "Failed to read data",
         .details = {.running = false},
         .owner = owner,
-    });
+    };
+    ctx->set_status(failed);
     configure(
         ctx,
         TASK,
@@ -1474,5 +1528,45 @@ TEST(TestSendRunning, KeepsTheDataThroughAWarningAndDropsItOnAnError) {
     handler.send_error(x::errors::Error(x::errors::INTERNAL, "boom"), "Failed");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
     EXPECT_FALSE(ctx->snapshot()[4].details.data.has_value());
+}
+
+/// @brief it should show a note as the description of a running task, with no warning,
+/// and clear it on a stop.
+TEST(TestSetNote, ShowsWhileTheTaskRunsWell) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "http_read"};
+    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    handler.send_start("start");
+    handler.set_note("Waiting for /a");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    const auto noted = ctx->snapshot()[1];
+    EXPECT_EQ(noted.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(noted.message, "Started task");
+    EXPECT_EQ(noted.description, "Waiting for /a");
+    handler.set_note("");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot()[2].description, "");
+    handler.set_note("Waiting for /b");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    handler.send_stop("stop");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
+    EXPECT_EQ(ctx->snapshot()[4].description, "");
+}
+
+/// @brief it should keep the text of a warning over a note, and show the note once the
+/// warning clears.
+TEST(TestSetNote, HidesBehindAWarning) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "http_read"};
+    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    handler.send_start("start");
+    handler.send_warning("Bad read", "why");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    handler.set_note("Waiting for /a");
+    handler.clear_warning();
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot()[1].description, "why");
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].description, "Waiting for /a");
 }
 }

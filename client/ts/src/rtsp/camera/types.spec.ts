@@ -26,7 +26,6 @@ describe("cameraZ", () => {
     expect(camera.address.port).toBeUndefined();
     expect(camera.transport).toEqual({ type: "plaintext" });
     expect(camera.auth).toEqual({ type: "none" });
-    expect(camera.reads).toEqual([]);
   });
 
   it("should parse a user name auth that names its password by secret", () => {
@@ -43,13 +42,6 @@ describe("cameraZ", () => {
       "a plaintext password",
       { auth: { type: "username", username: "a", password: "x" } },
     ],
-    ["a read path with no leading slash", { reads: [{ path: "live", channel: 2 }] }],
-    ["a read path with a space", { reads: [{ path: "/live 1", channel: 2 }] }],
-    ["a read path with a fragment", { reads: [{ path: "/live#1", channel: 2 }] }],
-    ["a read path with a quote", { reads: [{ path: '/live"', channel: 2 }] }],
-    ["a read path that is not ASCII", { reads: [{ path: "/caméra", channel: 2 }] }],
-    ["a read path with a line break", { reads: [{ path: "/a\r\nb", channel: 2 }] }],
-    ["a read with no channel", { reads: [{ path: "/live", channel: 0 }] }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(rtsp.camera.cameraZ.safeParse({ ...CAMERA, ...change }).success).toBe(false);

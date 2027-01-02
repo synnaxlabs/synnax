@@ -20,6 +20,7 @@
 
 #include "client/cpp/synnax.h"
 
+#include "driver/bus/inputs.h"
 #include "driver/bus/receiver.h"
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
@@ -206,7 +207,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         std::chrono::steady_clock::now
     );
     if (requester_err) return {common::ConfigureResult{}, requester_err};
-    auto bound = resources.inputs_of(entries);
+    auto bound = bus::inputs_of(entries, resources, dev.key);
     if (const auto err = common::bind_inputs(
             ctx->client->channels,
             ctx->client->scales,

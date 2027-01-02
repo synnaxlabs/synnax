@@ -11,26 +11,34 @@
 
 #pragma once
 
-#include <cmath>
 #include <cstdint>
 #include <string>
-#include <variant>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <cmath>
+#include <variant>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/http/auth/json.gen.h"
 #include "client/cpp/http/server/types.gen.h"
-#include "client/cpp/icd/json.gen.h"
 #include "client/cpp/rack/key.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/tls/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
 #include "x/cpp/payload/json.gen.h"
 #include "x/cpp/telem/time_span.h"
-#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http::server {
 
@@ -80,80 +88,6 @@ inline x::json::json HealthCheck::to_json() const {
     return j;
 }
 
-inline Request Request::parse(x::json::Parser parser) {
-    return Request{
-        .method = parser.field<std::string>("method", "POST"),
-        .path = parser.field<::x::http::Path>("path", ""),
-        .query = parser.field<std::vector<::x::http::QueryParam>>(
-            "query",
-            std::vector<::x::http::QueryParam>{}
-        ),
-    };
-}
-
-inline x::json::json Request::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["method"] = this->method;
-    j["path"] = this->path;
-    j["query"] = x::json::to_array(this->query);
-    return j;
-}
-
-inline ReadRequest ReadRequest::parse(x::json::Parser parser) {
-    return ReadRequest{
-        .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<::x::http::Path>("path", ""),
-        .query = parser.field<std::vector<::x::http::QueryParam>>(
-            "query",
-            std::vector<::x::http::QueryParam>{}
-        ),
-    };
-}
-
-inline x::json::json ReadRequest::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["method"] = this->method;
-    j["path"] = this->path;
-    j["query"] = x::json::to_array(this->query);
-    return j;
-}
-
-inline Read Read::parse(x::json::Parser parser) {
-    return Read{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .request = parser.field<ReadRequest>("request"),
-        .pointer = parser.field<::x::payload::Pointer>("pointer", ""),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-    };
-}
-
-inline x::json::json Read::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["request"] = this->request.to_json();
-    j["pointer"] = this->pointer;
-    j["channel"] = this->channel;
-    return j;
-}
-
-inline Write Write::parse(x::json::Parser parser) {
-    return Write{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .request = parser.field<Request>("request"),
-        .channel = parser.required_field<::synnax::channel::Key>("channel"),
-        .field = parser.field<std::optional<::synnax::icd::FieldKey>>("field"),
-    };
-}
-
-inline x::json::json Write::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["request"] = this->request.to_json();
-    j["channel"] = this->channel;
-    if (this->field.has_value()) j["field"] = this->field->to_json();
-    return j;
-}
-
 inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
     return StatusDetails{
         .rack = parser.field<::synnax::rack::Key>("rack"),
@@ -173,8 +107,9 @@ inline x::json::json StatusDetails::to_json() const {
 inline Server Server::parse(x::json::Parser parser) {
     Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .transport = parser.has("transport")
                        ? ::synnax::tls::parse_transport(parser.child("transport"))
                        : ::synnax::tls::Transport{std::in_place_type<
@@ -194,10 +129,15 @@ inline Server Server::parse(x::json::Parser parser) {
                   : ::synnax::http::auth::Auth{std::in_place_type<
                         ::synnax::http::auth::NoneAuth>},
         .health_check = parser.field<HealthCheck>("health_check", HealthCheck{}),
-        .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
-        .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
     if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 10000000)
         parser.field_err("timeout", "must be greater than or equal to 10ms");
     if (!parser.field_has_err("timeout") &&
@@ -212,44 +152,17 @@ inline Server Server::parse(x::json::Parser parser) {
     if (!parser.field_has_err("max_concurrent_requests") &&
         result.max_concurrent_requests > 64)
         parser.field_err("max_concurrent_requests", "must be less than or equal to 64");
-    if (!parser.field_has_err("reads"))
-        x::json::check_unique(
-            parser,
-            "reads",
-            "channel",
-            result.reads,
-            [](const auto &item) { return item.channel; }
-        );
-    if (!parser.field_has_err("reads"))
-        x::json::check_unique(
-            parser,
-            "reads",
-            "key",
-            result.reads,
-            [](const auto &item) { return item.key; }
-        );
-    if (!parser.field_has_err("writes"))
-        x::json::check_unique(
-            parser,
-            "writes",
-            "channel",
-            result.writes,
-            [](const auto &item) { return item.channel; }
-        );
-    if (!parser.field_has_err("writes"))
-        x::json::check_unique(
-            parser,
-            "writes",
-            "key",
-            result.writes,
-            [](const auto &item) { return item.key; }
-        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
 inline x::json::json Server::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["transport"] = ::synnax::tls::to_json(this->transport);
@@ -259,8 +172,6 @@ inline x::json::json Server::to_json() const {
     j["max_concurrent_requests"] = this->max_concurrent_requests;
     j["auth"] = ::synnax::http::auth::to_json(this->auth);
     j["health_check"] = this->health_check.to_json();
-    j["reads"] = x::json::to_array(this->reads);
-    j["writes"] = x::json::to_array(this->writes);
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -271,6 +182,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
@@ -284,6 +196,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
     return j;
@@ -292,7 +205,7 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::optional<std::string>>("name"),
+        .name = parser.field<std::optional<::synnax::resource::Name>>("name"),
     };
 }
 

@@ -163,7 +163,7 @@ func decodeGroupManifest(
 	}
 	var manifest imex.Manifest
 	if err := imex.Codec.Decode(manifestData, &manifest); err != nil {
-		return imex.Manifest{}, nil, errors.Wrap(err, manifestFilename)
+		return imex.Manifest{}, nil, errors.Wrapf(err, "%q", manifestFilename)
 	}
 	if manifest.Type != manifestType {
 		return imex.Manifest{}, nil, errors.Wrapf(
@@ -176,9 +176,10 @@ func decodeGroupManifest(
 			manifestType, imex.Version(manifest.Version), manifestVersion,
 		)
 	}
+	manifest.Name = strings.TrimSpace(manifest.Name)
 	if manifest.Name == "" {
 		return imex.Manifest{}, nil, errors.Wrapf(
-			validate.ErrValidation, "%s names no group", manifestFilename,
+			validate.ErrValidation, "%q names no group", manifestFilename,
 		)
 	}
 	return manifest, manifestData, nil
@@ -224,7 +225,7 @@ func declaredMembers(
 ) ([]string, error) {
 	var legacy legacyGroupManifest
 	if err := imex.Codec.Decode(manifestData, &legacy); err != nil {
-		return nil, errors.Wrap(err, manifestFilename)
+		return nil, errors.Wrapf(err, "%q", manifestFilename)
 	}
 	foldedManifest := filename.Fold(manifestFilename)
 	members := make([]string, 0, len(legacy.Symbols))
@@ -297,11 +298,11 @@ func (s *Service) importMember(
 ) error {
 	var env imex.Envelope
 	if err := imex.Codec.Decode(data, &env); err != nil {
-		return errors.Wrap(err, name)
+		return errors.Wrapf(err, "%q", name)
 	}
 	typ, err := s.cfg.ImEx.ResolveType(env)
 	if err != nil {
-		return errors.Wrap(err, name)
+		return errors.Wrapf(err, "%q", name)
 	}
 	if typ != string(resource.TypeSchematicSymbol) {
 		return errors.Wrapf(
@@ -314,7 +315,7 @@ func (s *Service) importMember(
 		Filename: name,
 		Group:    &g,
 	}); err != nil {
-		return errors.Wrap(err, name)
+		return errors.Wrapf(err, "%q", name)
 	}
 	return nil
 }

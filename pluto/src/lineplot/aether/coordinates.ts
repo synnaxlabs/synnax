@@ -62,14 +62,14 @@ export const join = (
 ): { segments: bounds.Bounds[]; gaps: Gap[] } => {
   const segments = pieces.slice(0, 1);
   const gaps: Gap[] = [];
-  pieces.slice(1).forEach((piece, i) => {
+  for (const [i, piece] of pieces.slice(1).entries()) {
     const gap = { lower: pieces[i].upper, upper: piece.lower };
     const isOpen = open.includes(gap.lower);
     gaps.push({ bounds: gap, open: isOpen });
     const last = segments.length - 1;
     if (isOpen) segments[last] = { ...segments[last], upper: piece.upper };
     else segments.push(piece);
-  });
+  }
   return { segments, gaps };
 };
 
@@ -96,6 +96,9 @@ export class Coordinates {
   private readonly spans: ReadonlyMap<string, bounds.Bounds>;
   /** The gaps between the windows of the axis, in value order. */
   readonly gaps: readonly Gap[];
+  /** The home positions that the segments fill. */
+  readonly extent: bounds.Bounds;
+  private readonly box: box.Box;
 
   /**
    * @param segments - the value bounds of each segment, in value order. None may
@@ -103,21 +106,27 @@ export class Coordinates {
    * @param viewport - the viewport, in decimal space across the home view.
    * @param spans - the span of each line that has one, in axis values.
    * @param gaps - the gaps between the windows of the axis, from join.
+   * @param extent - the home positions that the segments fill. They fill 0 to 1 unless
+   * the segments moved since the plot last reset its viewport.
    */
   constructor(
     segments: bounds.Bounds[],
     viewport: box.Box,
     spans: ReadonlyMap<string, bounds.Bounds> = new Map(),
     gaps: Gap[] = [],
+    extent: bounds.Bounds = bounds.DECIMAL,
   ) {
     this.spans = spans;
     this.gaps = gaps;
+    this.extent = extent;
+    this.box = viewport;
+    const width = bounds.span(extent);
     const total = segments.reduce((sum, b) => sum + bounds.span(b), 0);
     let before = 0;
     this.positions = segments.map((b) => {
-      const lower = before / total;
+      const lower = extent.lower + (before / total) * width;
       before += bounds.span(b);
-      return { lower, upper: before / total };
+      return { lower, upper: extent.lower + (before / total) * width };
     });
     this.homes = segments.map((b, i) =>
       scale.Transform.scale(b).scale(this.positions[i]),
@@ -148,6 +157,26 @@ export class Coordinates {
     };
     this.lowers = segments.map((b) => b.lower);
     this.positionLowers = this.positions.map((b) => b.lower);
+  }
+
+  /**
+   * @returns coordinates of the same segments whose viewport shows values, or these
+   * coordinates when the segments hold no span of values.
+   */
+  fit(values: bounds.Bounds): Coordinates {
+    const lower = this.home(values.lower);
+    const span = this.home(values.upper) - lower;
+    if (span <= 0) return this;
+    const x = box.xBounds(this.box);
+    const factor = bounds.span(x) / span;
+    const start = x.lower + (this.extent.lower - lower) * factor;
+    return new Coordinates(
+      this.segments.map((s) => s.bounds),
+      this.box,
+      this.spans,
+      [...this.gaps],
+      { lower: start, upper: start + bounds.span(this.extent) * factor },
+    );
   }
 
   /** @returns whether the coordinates give the line of key a span. */
@@ -184,15 +213,15 @@ export class Coordinates {
   gapAt(position: number, tolerance: number, closedOnly = false): Gap | null {
     let found: Gap | null = null;
     let distance = tolerance;
-    this.gaps.forEach((g) => {
-      if (closedOnly && g.open) return;
+    for (const g of this.gaps) {
+      if (closedOnly && g.open) continue;
       const mark = this.mark(g);
-      if (mark <= 0 || mark >= 1) return;
+      if (mark <= 0 || mark >= 1) continue;
       const d = Math.abs(mark - position);
-      if (d > distance) return;
+      if (d > distance) continue;
       found = g;
       distance = d;
-    });
+    }
     return found;
   }
 
@@ -281,15 +310,15 @@ export const collapse = (
     .sort((a, b) => a.margined.lower - b.margined.lower);
   if (windows.length === 0) return [];
   const merged: Array<{ window: bounds.Bounds; margined: bounds.Bounds }> = [];
-  windows.forEach((w) => {
+  for (const w of windows) {
     const last = merged.at(-1);
     if (last == null || w.margined.lower > last.margined.upper) {
       merged.push({ window: { ...w.window }, margined: { ...w.margined } });
-      return;
+      continue;
     }
     last.window = bounds.union([last.window, w.window]);
     last.margined = bounds.union([last.margined, w.margined]);
-  });
+  }
   const result = merged.map((m) => m.margined);
   const last = result.length - 1;
   result[0] = { ...result[0], lower: merged[0].window.lower };
@@ -383,15 +412,14 @@ export const spans = (
   const result = new Map<string, bounds.Bounds>();
   if (type === "linear") return result;
   const groups = new Map<string, Trace[]>();
-  finite.forEach((t) => {
+  for (const t of finite) {
     const group = t.group ?? t.key;
     const members = groups.get(group);
     if (members == null) groups.set(group, [t]);
     else members.push(t);
-  });
-  groups.forEach((members) =>
-    split(members, segments).forEach((b, key) => result.set(key, b)),
-  );
+  }
+  for (const members of groups.values())
+    for (const [key, b] of split(members, segments)) result.set(key, b);
   return result;
 };
 
@@ -417,17 +445,17 @@ const split = (
   const result = new Map<string, bounds.Bounds>();
   const owned: Array<[string, bounds.Bounds]> = [];
   const taken: bounds.Bounds[] = [];
-  ordered.forEach(({ key, bounds: b }) => {
+  for (const { key, bounds: b } of ordered) {
     const piece = newestLeft(b, taken);
     if (piece == null) {
       result.set(key, EMPTY);
-      return;
+      continue;
     }
     owned.push([key, piece]);
     taken.push(piece);
-  });
+  }
   owned.sort(([, a], [, b]) => a.lower - b.lower);
-  owned.forEach(([key, piece], i) => {
+  for (const [i, [key, piece]] of owned.entries()) {
     const before = owned[i - 1]?.[1];
     const after = owned[i + 1]?.[1];
     const span = {
@@ -435,7 +463,7 @@ const split = (
       upper: after == null ? Infinity : (piece.upper + after.lower) / 2,
     };
     result.set(key, bounds.intersection([span, extended(segments, piece.lower)]));
-  });
+  }
   return result;
 };
 
@@ -460,14 +488,13 @@ const newestLeft = (b: bounds.Bounds, taken: bounds.Bounds[]): bounds.Bounds | n
   if (b.lower === b.upper)
     return taken.some((t) => t.lower <= b.lower && b.lower <= t.upper) ? null : b;
   let left = [b];
-  taken.forEach((t) => {
+  for (const t of taken)
     left = left.flatMap((l) =>
       [
         { lower: l.lower, upper: Math.min(l.upper, t.lower) },
         { lower: Math.max(l.lower, t.upper), upper: l.upper },
       ].filter((p) => p.lower < p.upper),
     );
-  });
   return left.at(-1) ?? null;
 };
 

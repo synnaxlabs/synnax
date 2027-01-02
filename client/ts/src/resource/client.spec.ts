@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, Series, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -203,6 +204,48 @@ describe("Resource", () => {
     });
   });
 
+  describe("watch a search that sets no limit", () => {
+    // A fake Core that holds more matches than its default limit of 100.
+    const createFakeCore = () => {
+      const matches = Array.from({ length: 150 }, (_, i) => {
+        const target: resource.ID = { type: "label", key: uuid.create() };
+        return { id: target, name: `pump ${i}` };
+      });
+      const send = vi.fn(
+        async (
+          _target: string,
+          req: resource.SearchParams,
+          _reqZ: unknown,
+          resZ: { parse: (value: unknown) => unknown },
+        ) => {
+          const limit = req.limit == null || req.limit === 0 ? 100 : req.limit;
+          return resZ.parse({ resources: matches.slice(0, limit) });
+        },
+      );
+      const { cache } = createStreamedCache();
+      const resources = new resource.Client({
+        unary: { send, use: vi.fn() } as never,
+        cache,
+        channels: {} as Record<resource.Type, resource.Channels | null>,
+      });
+      return { resources, send };
+    };
+
+    it("should fetch more matches past the Core's default limit", async () => {
+      const { resources } = createFakeCore();
+      const list = resources.watch({ searchTerm: "pump" });
+      expect((await list.retrieve()).records).toHaveLength(100);
+      const { records } = await list.more(50);
+      expect(new Set(records.map((r) => r.key)).size).toEqual(150);
+    });
+
+    it("should read a limit of zero as the Core's default limit", async () => {
+      const { resources } = createFakeCore();
+      const list = resources.watch({ searchTerm: "pump", limit: 0 });
+      expect((await list.retrieve()).records).toHaveLength(100);
+    });
+  });
+
   describe("getCached", () => {
     it("should return the window of a search read before", async () => {
       const token = randomToken();
@@ -236,6 +279,32 @@ describe("Resource", () => {
       await waitForStreamLive(client.connection);
       await client.linePlots.rename(plot.key, "renamed");
       await expect.poll(() => latest?.name).toEqual("renamed");
+    });
+
+    it("should read only the key of a change", () => {
+      const { cache } = createStreamedCache();
+      const createTable = vi.spyOn(cache, "createTable");
+      new resource.Client({
+        unary: { send: vi.fn(), use: vi.fn() },
+        cache,
+        channels: { table: { set: "table_set", delete: "table_delete" } } as Record<
+          resource.Type,
+          resource.Channels | null
+        >,
+      });
+      const [{ listen }] = mustAt(createTable.mock.calls, 0);
+      const listener = listen
+        ?.map((spec) => spec.bind(mustAt(createTable.mock.results, 0).value))
+        .find(({ channel }) => channel === "table_set");
+      const readActions = vi.fn(() => []);
+      const sample = {
+        key: "k",
+        get actions() {
+          return readActions();
+        },
+      };
+      expect(listener?.skim?.(sample)).toEqual({ key: "k" });
+      expect(readActions).not.toHaveBeenCalled();
     });
 
     it("should show a rename that arrives during the first read", async () => {

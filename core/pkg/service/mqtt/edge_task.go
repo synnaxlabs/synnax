@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -103,9 +103,8 @@ func newCommandTag(
 	case ChannelEdgeCommand:
 		cmdKey = c.Channel
 	case CreateEdgeCommand:
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"tag %s: command channel %s does not exist. Create it, then set its key",
+		return nil, validate.Errorf(
+			"tag %s: command channel %s does not exist. Create it, then set its key.",
 			cfg.Name, c.Name,
 		)
 	}
@@ -184,17 +183,19 @@ type edgeNode struct {
 	// clock stamps commands in rising order across runs, since two writes at one
 	// timestamp conflict. Only the writeCommands of the open session uses it.
 	clock telem.MonoClock
-	// mu guards the sequence, which continues from one run to the next, and the state
-	// of the current run. A sequenced publish encodes its message and hands it to the
-	// client under mu, so messages leave the client in sequence order. The wait for the
-	// broker happens outside the lock.
+	// turn holds a value while a message is encoded and handed to the client, so
+	// messages leave the client in sequence order. It guards seq and latest. The client
+	// can block a publish, so nothing takes turn while it holds mu.
+	turn chan struct{}
+	// seq continues from one run to the next.
+	seq *sparkplug.Sequence
+	// latest holds the last value of each tag, for the next birth. Every value fits its
+	// tag.
+	latest map[string]sparkplug.Metric
+	// mu guards the state of the current run.
 	mu struct {
 		sync.Mutex
-		seq    *sparkplug.Sequence
-		client paho.Client
-		// latest holds the last value of each tag, for the next birth. Every value fits
-		// its tag.
-		latest map[string]sparkplug.Metric
+		client *session
 		// reported is the state that Health returned last.
 		reported edgeHealth
 		// commandErr is the error of the last command. Nil when the command was
@@ -255,12 +256,14 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 		e.disconnect()
 		return nil, err
 	}
+	n.turn <- struct{}{}
+	n.latest = make(map[string]sparkplug.Metric)
+	<-n.turn
 	n.mu.Lock()
 	n.mu.cfg = cfg
 	n.mu.restart = nil
 	n.mu.commandErr = nil
 	n.mu.sessionErr = nil
-	n.mu.latest = make(map[string]sparkplug.Metric)
 	n.mu.reported = edgeHealth{connected: true}
 	n.mu.Unlock()
 	e.loop = newLoop(e.runAll)
@@ -416,7 +419,7 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 				SetOrderMatters(true).
 				SetDefaultPublishHandler(e.onMessage)
 		},
-		serve: func(ctx context.Context, client paho.Client, lost <-chan error) {
+		serve: func(ctx context.Context, client *session, lost <-chan error) {
 			defer e.endSession()
 			token := client.Subscribe(e.command, 0, nil)
 			err := waitSubscribe(ctx, token, e.operationTimeout)
@@ -457,7 +460,7 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 // serve answers rebirth requests until ctx is cancelled or the connection is lost.
 func (e *edgeSession) serve(
 	ctx context.Context,
-	client paho.Client,
+	client *session,
 	lost <-chan error,
 ) {
 	for {
@@ -555,46 +558,53 @@ func (e *edgeSession) Health(ctx context.Context) error {
 
 // publishBirth publishes the NBIRTH message that starts a new sequence on client, and
 // makes client carry the data that follows it.
-func (e *edgeSession) publishBirth(ctx context.Context, client paho.Client) error {
-	token, err := e.queueBirth(client)
+func (e *edgeSession) publishBirth(ctx context.Context, client *session) error {
+	token, err := e.queueBirth(ctx, client)
 	if err != nil {
 		return err
 	}
 	return wait(ctx, token, e.operationTimeout)
 }
 
-func (e *edgeSession) queueBirth(client paho.Client) (paho.Token, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	pub, err := e.mu.seq.Birth(e.mu.latest, telem.Now())
+func (e *edgeSession) queueBirth(
+	ctx context.Context,
+	client *session,
+) (paho.Token, error) {
+	e.turn <- struct{}{}
+	defer func() { <-e.turn }()
+	pub, err := e.seq.Birth(e.latest, telem.Now())
 	if err != nil {
 		return nil, err
 	}
+	e.mu.Lock()
 	e.mu.client = client
-	return client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload), nil
+	e.mu.Unlock()
+	return client.Publish(ctx, pub.Topic, pub.QoS, pub.Retained, pub.Payload), nil
 }
 
 func (n *edgeNode) death() (sparkplug.Publication, error) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.mu.seq.Death()
+	n.turn <- struct{}{}
+	defer func() { <-n.turn }()
+	return n.seq.Death()
 }
 
 func (n *edgeNode) endSession() {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.mu.seq.EndSession()
+	n.turn <- struct{}{}
+	defer func() { <-n.turn }()
+	n.seq.EndSession()
 }
 
 // publishDeath publishes the NDEATH message through client, and waits up to
 // stateTimeout for the broker to take it.
-func (e *edgeSession) publishDeath(client paho.Client) {
+func (e *edgeSession) publishDeath(client *session) {
 	pub, err := e.death()
 	if err == nil {
-		err = waitTimeout(
-			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
-			stateTimeout,
+		// The session ends stateTimeout after its context, which also ends this
+		// publish.
+		token := client.Publish(
+			context.Background(), pub.Topic, pub.QoS, pub.Retained, pub.Payload,
 		)
+		err = waitTimeout(token, stateTimeout)
 	}
 	if err != nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))
@@ -672,12 +682,15 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if fr.Empty() {
 		return nil
 	}
+	units, unitKeys := task.UnitsOf(e.task, keys)
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name:   e.task.Name,
 			Source: framer.SubjectReference(e.task.ResourceID()),
 		},
 		Keys:              keys,
+		Units:             units,
+		UnitKeys:          unitKeys,
 		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
 		ErrOnUnauthorized: new(true),
@@ -729,7 +742,7 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 	if len(metrics) == 0 {
 		return unfit
 	}
-	token, dataUnfit, err := e.queueData(metrics)
+	token, dataUnfit, err := e.queueData(ctx, metrics)
 	unfit = errors.Join(unfit, dataUnfit)
 	if err != nil {
 		return errors.Join(unfit, err)
@@ -746,24 +759,34 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 // queueData records the metrics that fit their tags as the latest values, and hands an
 // NDATA message that carries them to the client. unfit is the error for the metrics
 // that the message leaves out. The token is nil when no message went to the client.
-// err is errNotConnected when the session has no client.
+// err is errNotConnected when the session has no client, and a temporary error when
+// ctx ends before the message has its turn.
 func (e *edgeSession) queueData(
+	ctx context.Context,
 	metrics []sparkplug.Metric,
 ) (token paho.Token, unfit, err error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	pub, carried, unfit := e.mu.seq.Data(metrics, telem.Now())
-	for _, m := range carried {
-		e.mu.latest[m.Name] = m
+	select {
+	case e.turn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, nil, errors.Mark(ctx.Err(), driver.ErrTemporary)
 	}
-	if e.mu.client == nil {
+	defer func() { <-e.turn }()
+	pub, carried, unfit := e.seq.Data(metrics, telem.Now())
+	for _, m := range carried {
+		e.latest[m.Name] = m
+	}
+	e.mu.Lock()
+	client := e.mu.client
+	e.mu.Unlock()
+	if client == nil {
 		return nil, nil, errNotConnected
 	}
 	unfit = errors.Mark(unfit, driver.ErrTemporary)
 	if pub.Payload == nil {
 		return nil, unfit, nil
 	}
-	return e.mu.client.Publish(
+	return client.Publish(
+		ctx,
 		pub.Topic,
 		pub.QoS,
 		pub.Retained,

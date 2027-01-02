@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package stringer formats long slices as short strings that show only the first and
-// last elements.
+// Package stringer formats values as text: a long slice as its first and last elements,
+// and an error message as a sentence.
 package stringer
 
 import (

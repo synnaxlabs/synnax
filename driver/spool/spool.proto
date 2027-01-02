@@ -47,6 +47,11 @@ message Header {
   // time_groups holds the channels of each time group of the writer. A frame names a
   // group by its position.
   repeated TimeGroup time_groups = 10;
+  // unit_keys holds the key of the unit of each channel, in the order of channels. A
+  // segment from before channels had units holds none.
+  repeated uint32 unit_keys = 11;
+  // unit_texts holds the text of each unit that has no key yet, by channel.
+  map<uint32, string> unit_texts = 12;
 }
 
 // Series holds the samples of one channel. Its data type is in the header.

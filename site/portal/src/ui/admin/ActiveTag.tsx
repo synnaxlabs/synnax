@@ -13,7 +13,11 @@ import type { ReactElement } from "react";
 
 /** ActiveTag marks a daily active user: one active on the UTC day of today. */
 export const ActiveTag = (): ReactElement => (
-  <Tag.Tag icon={<Status.Indicator variant="success" />} size="small">
+  <Tag.Tag
+    icon={<Status.Indicator variant="success" />}
+    size="small"
+    className="portal-list__self-evident"
+  >
     Active today
   </Tag.Tag>
 );

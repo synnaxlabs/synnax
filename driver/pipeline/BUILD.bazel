@@ -7,6 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -24,6 +25,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/control",
         "//client/cpp/errors",
         "//driver/errors",
         "//driver/task",
@@ -46,8 +48,11 @@ cc_test(
         "requires-core",
     ],
     deps = [
+        "//client/cpp/control",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:control_grpc",
         "//driver/pipeline",
+        "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
@@ -74,5 +79,29 @@ cc_test(
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:globals",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "acquisition_bench",
+    srcs = ["acquisition_bench.cpp"],
+    deps = [
+        "//driver/errors",
+        "//driver/pipeline",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark",
+    ],
+)
+
+cc_binary(
+    name = "control_bench",
+    srcs = ["control_bench.cpp"],
+    deps = [
+        "//driver/errors",
+        "//driver/pipeline",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark",
     ],
 )

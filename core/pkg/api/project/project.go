@@ -228,13 +228,12 @@ type (
 	ExportRequest struct {
 		// Key identifies the project to export.
 		Key project.Key `json:"key"`
-		// Encoding names the serialization member files are written in. "JSON" is the
-		// only supported value.
+		// Encoding names the serialization of the files. "JSON" is the only supported
+		// value.
 		Encoding string `json:"encoding"`
 	}
-	// ExportResponse holds the files of the project by their paths. The HTTP transport
-	// encodes it as a zip archive.
-	ExportResponse = zip.Files
+	// ExportResponse holds the files of the project, and the links that they leave out.
+	ExportResponse = imex.ExportedFiles
 )
 
 var _ bind.Named = ExportRequest{}
@@ -253,11 +252,10 @@ func (s *Service) Export(
 	snap bind.Snapshot,
 	req ExportRequest,
 ) (ExportResponse, error) {
-	encoder, err := imex.ResolveEncoding(req.Encoding)
-	if err != nil {
-		return nil, err
+	if _, err := imex.ResolveEncoding(req.Encoding); err != nil {
+		return ExportResponse{}, err
 	}
-	files, err := s.bundle.Export(ctx, snap, req.Key, encoder, snap.Allowed)
+	files, err := s.bundle.Export(ctx, snap, req.Key, snap.Allowed)
 	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
 		err = snap.Enforce(denied.Refused)
 		if denied.Refused != denied.ID {
@@ -265,9 +263,9 @@ func (s *Service) Export(
 		}
 	}
 	if err != nil {
-		return nil, err
+		return ExportResponse{}, err
 	}
-	return files, nil
+	return imex.NewExportedFiles(files)
 }
 
 type (

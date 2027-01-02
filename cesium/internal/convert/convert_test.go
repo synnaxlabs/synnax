@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -611,6 +611,20 @@ var _ = Describe("Read", func() {
 			Expect(s.Channels).To(BeEmpty())
 			Expect(s.Limits).To(Equal(state.Limits{Segments: 1, Alignments: 1}))
 		},
+	)
+
+	DescribeTable("Should raise the version of an old channel to 3",
+		func(version string) {
+			root.write("1/meta.json", []byte(`{"key":1,"data_type":"timestamp",`+
+				`"IsIndex":true`+version+`}`))
+			p := MustSucceed(convert.Read(cfg()))
+			Expect(p.Channels).To(HaveExactElements(
+				HaveField("Version", channel.Version3),
+			))
+		},
+		Entry("from no version", ""),
+		Entry("from version 1", `,"version":1`),
+		Entry("from version 2", `,"version":2`),
 	)
 
 	It("Should list each channel directory that it skips, with the reason, in rising "+
@@ -1851,6 +1865,48 @@ var _ = Describe("Read", func() {
 		})
 
 		It(
+			"Should give a variable-type piece only the bytes of its timed samples, where "+
+				"a lost block took the last stamps of a group of equal stamps",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(7, 7, 0, 0))
+				root.pointers(1, old{7, 8, 1, 0, 32})
+				root.channel(data(telem.StringT))
+				root.file(2, 1, strs("a", "b", "c", "d"))
+				root.pointers(2, old{7, 8, 1, 0, 20})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+					[]state.Pointer{ptr(7, 7, 1, 0, 0, 10, 2)},
+				))
+				Expect(warned(noStamps)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("offset", uint32(10)),
+					HaveKeyWithValue("bytes", uint32(10)),
+				)))
+			},
+		)
+
+		It(
+			"Should give a variable-type piece only the bytes of its timed samples, where "+
+				"the index lost an uncounted number of stamps after its last good one",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(7, 7, 9))
+				root.pointers(1, old{7, 8, 1, 0, 24})
+				root.channel(data(telem.StringT))
+				root.file(2, 1, strs("a", "b", "c"))
+				root.pointers(2, old{7, 8, 1, 0, 15})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+					[]state.Pointer{ptr(7, 7, 1, 0, 0, 10, 2)},
+				))
+				Expect(warned(noStamps)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("offset", uint32(10)),
+					HaveKeyWithValue("bytes", uint32(5)),
+				)))
+			},
+		)
+
+		It(
 			"Should count the samples of a variable-type pointer whose bytes are too few "+
 				"for the stamps of its index pointer",
 			func() {
@@ -1919,6 +1975,122 @@ var _ = Describe("Read", func() {
 			// grew it.
 			Entry("a stale copy", old{20, 21, 1, 24, 8}),
 		)
+
+		It("Should not give a cut variable-type pointer the bytes of samples past its "+
+			"end, where its last sample has a lost stamp", func() {
+			root.channel(idx(1))
+			// A lost block took the last three stamps of the first index pointer.
+			root.file(1, 1, append(stamps(292, 294, 296, 0, 0, 0), stamps(400)...))
+			root.pointers(1, old{292, 303, 1, 0, 48}, old{400, 401, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			// The record crosses the gap, and its bytes hold five samples.
+			text := strs("a", "b", "c", "d", "e")
+			root.file(2, 1, text)
+			root.pointers(2, old{292, 401, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(292, 296, 1, 0, 0, 15, 3)},
+			))
+		})
+
+		It("Should not give a cut variable-type pointer the bytes of samples past its "+
+			"end, where lost stamps can repeat its last good one", func() {
+			root.channel(idx(1))
+			// The lost stamps can only repeat 12.
+			root.file(1, 1, append(stamps(10, 11, 12, 0, 0), stamps(20)...))
+			root.pointers(1, old{10, 13, 1, 0, 40}, old{20, 21, 1, 40, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c", "d")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 21, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(10, 12, 1, 0, 0, 15, 3)},
+			))
+		})
+
+		It("Should not give a cut variable-type pointer the bytes of samples past its "+
+			"end, where good stamps repeat its last one", func() {
+			root.channel(idx(1))
+			root.file(1, 1, append(stamps(10, 11, 12, 12, 12), stamps(20)...))
+			root.pointers(1, old{10, 13, 1, 0, 40}, old{20, 21, 1, 40, 8})
+			root.channel(data(telem.StringT))
+			text := strs("aaaa", "bbbb", "cccc")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 21, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(10, 12, 1, 0, 0, 24, 3)},
+			))
+		})
+
+		It("Should end a cut variable-type pointer at the next good stamp after the "+
+			"lost stamp of its last sample", func() {
+			root.channel(idx(1))
+			// A lost block took two stamps in the middle of the first index pointer.
+			root.file(1, 1, append(stamps(10, 11, 0, 0, 14, 15), stamps(30)...))
+			root.pointers(1, old{10, 16, 1, 0, 48}, old{30, 31, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 31, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(10, 11, 1, 0, 0, 10, 2)},
+			))
+		})
+
+		It("Should end the first side of a variable-type pointer cut by a byte "+
+			"clash at a good stamp of the next index pointer", func() {
+			root.channel(idx(1))
+			// A lost block took the tail of the first index pointer.
+			root.file(1, 1, append(stamps(10, 11, 0, 0, 14, 15), stamps(30)...))
+			root.pointers(1, old{10, 14, 1, 0, 32}, old{14, 16, 1, 32, 16},
+				old{30, 31, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c", "d", "e", "f")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 16, 1, 0, 30}, old{30, 31, 1, 15, 5})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal([]state.Pointer{
+				ptr(10, 11, 1, 0, 0, 10, 2),
+				ptr(14, 15, 2, 0, 20, 10, 2),
+			}))
+		})
+
+		It("Should keep the samples of a byte-clash piece past a time clash, where "+
+			"the stamp after its last sample is good", func() {
+			root.channel(idx(1))
+			root.file(1, 1, append(stamps(10, 11, 12, 13, 14, 15), stamps(30)...))
+			root.pointers(1, old{10, 16, 1, 0, 48}, old{30, 31, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c", "d", "e", "f")
+			root.file(2, 1, text)
+			root.file(2, 2, strs("x"))
+			root.pointers(2, old{10, 16, 1, 0, 30}, old{30, 31, 1, 15, 5},
+				old{11, 12, 2, 0, 5})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal([]state.Pointer{
+				ptr(10, 10, 1, 0, 0, 5, 1),
+				ptr(12, 12, 1, 2, 10, 5, 1),
+				ptr(14, 15, 1, 4, 20, 10, 2),
+			}))
+		})
+
+		It("Should not count a data record from an end that its index does not reach, "+
+			"where a sector edge tore its start", func() {
+			root.channel(idx(1))
+			// The index record is from before the write that added the stamp at 344.
+			root.file(1, 1, stamps(342, 344))
+			root.pointers(1, old{341, 343, 1, 0, 8})
+			root.channel(data(telem.Int64T))
+			root.file(2, 1, telem.NewSeriesV[int64](342, 344).Data)
+			// A sector of zeros holds the first 59 records, and a sector edge splits
+			// the start of the last one.
+			root.pointers(2, append(make([]old, 59), old{341, 345, 1, 0, 16})...)
+			s, _ := read()
+			Expect(s.Channels).To(HaveLen(1))
+		})
 
 		It("Should log each record that a power cut left as zeros", func() {
 			root.channel(idx(1))
@@ -2869,6 +3041,15 @@ var _ = Describe("Skips", func() {
 			r.write("2/meta.json", []byte(`{"key":2,"data_type":"timestamp",`+
 				`"IsIndex":true,"Virtual":false,"version":1}`))
 		}, uint32(2), false),
+		// Before version 2, a data channel could store a rate in place of a clock.
+		Entry("of a data channel with a rate, before version 2", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"uint32","rate":2,`+
+				`"index":0,"version":1}`))
+		}, uint32(2), false),
+		Entry("of a data channel with no clock, at version 2", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"uint32",`+
+				`"index":0,"version":2}`))
+		}, uint32(2), true),
 	)
 
 	It("Should return the error of a meta.json that it cannot read", func() {

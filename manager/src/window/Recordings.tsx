@@ -7,22 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
 import { Activity } from "@/activity";
-import { Group } from "@/window/Group";
+import { CSS } from "@/css";
+import { Card } from "@/window/Card";
 
-export interface RecordingsProps extends Activity.ListProps {
-  title?: string;
-}
-
-/** The group that lists what a stop of the Core interrupts. */
-export const Recordings = ({
-  title,
-  activities,
-  ...rest
-}: RecordingsProps): ReactElement => (
-  <Group title={title} scrolls={activities.length > 1}>
-    <Activity.List activities={activities} {...rest} />
-  </Group>
+/** The card that lists what a stop of the Core interrupts. */
+export const Recordings = (props: Activity.ListProps): ReactElement => (
+  <Card scrolls={props.activities.length > 2}>
+    <div className={CSS.BE("page", "list")}>
+      {props.activities.length > 0 && (
+        <Text.Text
+          level="small"
+          color={9}
+          className={CSS.BE("page", "list-title")}
+          aria-hidden
+        >
+          {props.diskFull ? "Not being saved" : "Recording now"}
+        </Text.Text>
+      )}
+      <Activity.List {...props} />
+    </div>
+  </Card>
 );

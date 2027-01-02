@@ -56,7 +56,7 @@ var _ = Describe("Secret", func() {
 				Key: key, Name: "Password", Value: []byte("hunter2"),
 			}
 			Expect(body(stored)).To(MatchJSON(`{"source":"stored","key":"` +
-				key.String() + `","name":"Password","updated":"0"}`))
+				key.String() + `","handle":"","name":"Password","updated":"0"}`))
 		})
 		It("Should hold the source and the filename of a file secret", func() {
 			Expect(body(file)).To(SatisfyAll(

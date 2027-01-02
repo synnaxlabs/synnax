@@ -100,7 +100,8 @@ export const createModal = ({ header, resourceName, useOnImport }: CreateModalAr
         if (!FS.isFileEntry(entry))
           throw new Error("The dropped item is not a file or folder.");
         const file = await FS.readEntryFile(entry);
-        if (!isZipFile(file.name)) throw new Error(`${file.name} is not a .zip file.`);
+        if (!isZipFile(file.name))
+          throw new Error(`"${file.name}" is not a .zip file.`);
         await importZip(file, file.name);
       }, errorMessage);
 

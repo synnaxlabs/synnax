@@ -681,6 +681,34 @@ describe("TimeStamp", () => {
     });
   });
 
+  describe("toString with now", () => {
+    const ts = new TimeStamp("2025-12-09T10:00:00Z");
+    const YEAR_TESTS: [TimestampFormat, string][] = [
+      ["date", "Dec 9, 2025"],
+      ["dateTime", "Dec 9, 2025 10:00:00"],
+      ["preciseDate", "Dec 9, 2025 10:00:00.000"],
+      ["time", "10:00:00"],
+      ["preciseTime", "10:00:00.000"],
+    ];
+
+    YEAR_TESTS.forEach(([format, expected]) => {
+      test(`should format a timestamp in another year as ${format}`, () => {
+        expect(ts.toString(format, "UTC", new TimeStamp([2026, 1, 1]))).toEqual(
+          expected,
+        );
+        expect(ts.toString(format, "UTC", new TimeStamp([2024, 12, 31]))).toEqual(
+          expected,
+        );
+      });
+    });
+
+    test("should leave out the year of now", () => {
+      expect(ts.toString("dateTime", "UTC", new TimeStamp([2025, 1, 1]))).toEqual(
+        "Dec 9 10:00:00",
+      );
+    });
+  });
+
   describe("toString on a host whose date differs from the UTC date", () => {
     let originalTZ: string | undefined;
     beforeEach(() => {
@@ -707,6 +735,14 @@ describe("TimeStamp", () => {
       expect(ts.toString("dateTime", "UTC")).toEqual("Dec 15 20:00:00");
       expect(ts.toString("date", "local")).toEqual("Dec 16");
       expect(ts.toString("dateTime", "local")).toEqual("Dec 16 05:00:00");
+    });
+
+    test("should compare years in the time zone of the text", () => {
+      process.env.TZ = "America/Denver";
+      const ts = new TimeStamp("2026-01-01T03:00:00Z");
+      const now = new TimeStamp("2026-06-01T00:00:00Z");
+      expect(ts.toString("date", "UTC", now)).toEqual("Jan 1");
+      expect(ts.toString("date", "local", now)).toEqual("Dec 31, 2025");
     });
   });
 

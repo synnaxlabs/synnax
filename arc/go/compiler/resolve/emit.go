@@ -225,6 +225,16 @@ func (r *Resolver) EmitSeriesReverseArithmetic(
 	return nil
 }
 
+// EmitSeriesScale emits a call to series.scale, which multiplies each element of an
+// integer series by an f64 factor that is not whole and truncates it toward zero.
+func (r *Resolver) EmitSeriesScale(w *wasm.Writer, wID int, elemType types.Type) {
+	ct := types.Function(types.FunctionProperties{
+		Inputs:  types.Params{{Type: types.I32()}, {Type: types.F64()}},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(w, wID, "series", "scale", ct, suffixForType(elemType))
+}
+
 var opToCompareName = map[string]string{
 	">":  "gt",
 	"<":  "lt",
@@ -534,11 +544,30 @@ func numericSuffix(t types.Type) (string, error) {
 		return "f64", nil
 	case types.KindInvalid, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
 	return "", errors.Newf("cannot convert %s to str", t)
+}
+
+// EmitArithmetic emits the arithmetic operator op for two scalars of type t.
+func (r *Resolver) EmitArithmetic(
+	w *wasm.Writer,
+	wID int,
+	op string,
+	t types.Type,
+) error {
+	if op != "%" || !t.IsFloat() {
+		return w.WriteArithmetic(op, t)
+	}
+	// WASM has no float remainder.
+	ct := types.Function(types.FunctionProperties{
+		Inputs:  types.Params{{Type: t}, {Type: t}},
+		Outputs: types.Params{{Type: t}},
+	})
+	r.emitImportCallWithSuffix(w, wID, "math", "mod", ct, suffixForType(t))
+	return nil
 }
 
 // EmitMathPow emits a call to math.pow for the given type. The host

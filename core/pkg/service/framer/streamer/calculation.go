@@ -40,6 +40,7 @@ func (t *calculationUpdaterTransform) transform(
 ) (framer.StreamerRequest, bool, error) {
 	v := validate.New()
 	validateUntimed(v, req.Keys, req.UntimedKeys)
+	v.Exec(req.Units.Validate)
 	if err := v.Error(); err != nil {
 		return framer.StreamerRequest{}, false, err
 	}
@@ -54,6 +55,7 @@ func (t *calculationUpdaterTransform) transform(
 		Keys:         req.Keys,
 		UntimedKeys:  req.UntimedKeys,
 		AckRequested: req.AckRequested,
+		Units:        req.Units,
 	}, true, nil
 }
 

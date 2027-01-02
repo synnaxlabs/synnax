@@ -25,15 +25,23 @@ import { Secret } from "@/platform/secret";
 
 const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
 
-interface ControlProps extends Input.Control<certificate.Key> {
+interface SelectProps extends Input.Control<certificate.Key> {
+  /** The name a created certificate starts with. */
   defaultName: string;
+  /** The rack of the device. The select lists only the file items of this rack. */
   rack: rack.Key;
   preview?: boolean;
+  /** Whether the user may clear the selection. */
   allowNone: boolean;
+  /** Whether the certificate must have a private key, as a client certificate does. */
   privateKeyRequired: boolean;
 }
 
-const Control = ({
+/**
+ * Selects a certificate, or creates one that starts with the default name and selects
+ * it, and shows its details. With allowNone, a cleared selection is the zero key.
+ */
+const Select = ({
   value,
   onChange,
   defaultName,
@@ -41,7 +49,7 @@ const Control = ({
   allowNone,
   privateKeyRequired,
   preview,
-}: ControlProps): ReactElement => {
+}: SelectProps): ReactElement => {
   const onRack = Secret.whereOnRack(rack);
   const list = Certificate.useList({
     query: { where: privateKeyRequired ? { ...onRack, keyed: true } : onRack },
@@ -65,6 +73,10 @@ const Control = ({
         allowNone: true as const,
       }
     : { value, onChange, allowNone: false as const };
+  const onOtherRack =
+    result.variant === "success" &&
+    result.data.source === "file" &&
+    result.data.rack !== rack;
   return (
     <Flex.Box y gap="small" grow>
       <Picker.Select<certificate.Certificate>
@@ -78,13 +90,14 @@ const Control = ({
           canCreate
             ? (name) =>
                 openCreate({
-                  name: name === "" ? defaultName : name,
+                  name: name === "" ? defaultName.trim() : name,
                   rack,
                   privateKeyRequired,
                 })
             : undefined
         }
         preview={preview}
+        status={onOtherRack ? Secret.OTHER_RACK_DESCRIPTION.status : undefined}
         {...selection}
       />
       {result.variant === "success" && (
@@ -94,12 +107,15 @@ const Control = ({
   );
 };
 
-export interface FieldProps extends Omit<Form.FieldProps<certificate.Key>, "children"> {
+export interface FieldProps extends Omit<
+  Form.FieldProps<certificate.Key | undefined>,
+  "children"
+> {
   /** The name a created certificate starts with, such as "Plant CA certificate". */
   defaultName: string;
   /** The rack of the device. The field lists only the file items of this rack. */
   rack: rack.Key;
-  /** Whether the user may clear the field, which then holds no certificate. */
+  /** Whether the user may clear the field, which removes its value from the form. */
   allowNone?: boolean;
   /** Whether the certificate must have a private key, as a client certificate does. */
   privateKeyRequired?: boolean;
@@ -110,23 +126,27 @@ export interface FieldProps extends Omit<Form.FieldProps<certificate.Key>, "chil
  * certificate, or creates one that starts with the default name and selects it.
  */
 export const Field = ({
+  path,
   defaultName,
   rack,
   allowNone = false,
   privateKeyRequired = false,
   ...rest
-}: FieldProps): ReactElement => (
-  <Form.Field<certificate.Key> {...rest}>
-    {({ value, onChange, preview }) => (
-      <Control
-        value={value}
-        onChange={onChange}
-        defaultName={defaultName}
-        rack={rack}
-        preview={preview}
-        allowNone={allowNone}
-        privateKeyRequired={privateKeyRequired}
-      />
-    )}
-  </Form.Field>
-);
+}: FieldProps): ReactElement => {
+  const { remove } = Form.useContext();
+  return (
+    <Form.Field<certificate.Key | undefined> path={path} {...rest}>
+      {({ value, onChange, preview }) => (
+        <Select
+          value={value ?? ""}
+          onChange={(key) => (primitive.isZero(key) ? remove(path) : onChange(key))}
+          defaultName={defaultName}
+          rack={rack}
+          preview={preview}
+          allowNone={allowNone}
+          privateKeyRequired={privateKeyRequired}
+        />
+      )}
+    </Form.Field>
+  );
+};

@@ -27,6 +27,8 @@ import {
 import type { Snapshot, Store } from "@/telem/control/parts/store";
 import { usePointing } from "@/telem/control/parts/usePointing";
 
+export const ICON_CLASS = CSS.B("control-icon");
+
 const point = (store: Store, parts: string[] | null): void =>
   store.setPointed(parts?.[0] ?? null);
 
@@ -86,7 +88,7 @@ const Shown = ({
         ref={setAnchor}
         holder={holder}
         className={CSS.cls(
-          CSS.B("control-icon"),
+          ICON_CLASS,
           lost && CSS.BM("control-icon", "lost"),
           noticed && CSS.BM("control-icon", "noticed"),
           (idle || locked) && CSS.BM("control-icon", "inert"),

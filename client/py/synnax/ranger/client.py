@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,13 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-
 from __future__ import annotations
 
 import functools
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 import numpy as np
 from pydantic import JsonValue, PrivateAttr
@@ -27,7 +27,8 @@ from synnax.exceptions import (
     ValidationError,
 )
 from synnax.framer.frame import K
-from synnax.ranger import actions_gen, kv
+from synnax.ranger import actions_gen
+from synnax.ranger.metadata import Client as MetadataClient
 from synnax.ranger.retrieve import Retriever
 from synnax.ranger.types_gen import (
     AttachWarning,
@@ -58,7 +59,7 @@ from synnax.telem import (
     TimeSpan,
     Timestamp,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import key_of, request_where, returns_one, sole
 from x import filter
 from x.interop import ArrayOperators
 from x.lists import normalize
@@ -256,7 +257,7 @@ class _Clients:
 
     _cached_frame_client: framer.Client | None
     _channels: channel.Retriever | None
-    _kv: kv.Client | None
+    _metadata: MetadataClient | None
     _cache: dict[channel.Key, _InternalScopedChannel]
     _scoped: dict[channel.Key | str, ScopedChannel]
     _cached_client: Client | None
@@ -287,7 +288,7 @@ class Range(Payload, _Clients):
         configuration: Configuration | None = None,
         _frame_client: framer.Client | None = None,
         _channel_retriever: channel.Retriever | None = None,
-        _kv: kv.Client | None = None,
+        _metadata: MetadataClient | None = None,
         _client: Client | None = None,
         _label_client: label.Client | None = None,
     ):
@@ -322,13 +323,13 @@ class Range(Payload, _Clients):
             key=key,
             color=None if color is None else color_.to_ref(color),
             labels=list(labels),
-            parent=parent.key if isinstance(parent, Payload) else parent,
+            parent=key_of("range", parent) if isinstance(parent, Payload) else parent,
             has_children=has_children,
             configuration=configuration,
         )
         self._cached_frame_client = _frame_client
         self._channels = _channel_retriever
-        self._kv = _kv
+        self._metadata = _metadata
         self._cached_client = _client
         self._cached_label_client = _label_client
         self._cache = {}
@@ -379,14 +380,14 @@ class Range(Payload, _Clients):
         return resource_id(self.key)
 
     @property
-    def metadata(self) -> kv.Client:
-        """The key-value metadata of the range."""
-        if self._kv is None:
+    def metadata(self) -> MetadataClient:
+        """The metadata of the range."""
+        if self._metadata is None:
             raise _RANGE_NOT_CREATED
-        return self._kv
+        return self._metadata
 
     @property
-    def meta_data(self) -> kv.Client:
+    def meta_data(self) -> MetadataClient:
         """Deprecated: use metadata. The next minor release removes it."""
         warnings.warn(
             "Range.meta_data is deprecated. Use Range.metadata.",
@@ -439,11 +440,16 @@ class Range(Payload, _Clients):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     @overload
     def write(
-        self, channels: framer.CrudeFrame[K], *, arrival_timed: bool = False
+        self,
+        channels: framer.CrudeFrame[K],
+        *,
+        arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     @overload
@@ -452,6 +458,7 @@ class Range(Payload, _Clients):
         channels: Mapping[channel.Key | str, CrudeSeries],
         *,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     def write(
@@ -461,6 +468,7 @@ class Range(Payload, _Clients):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None:
         """Writes telemetry to the channels, starting at the start of the range. The
         parameters are those of Client.write.
@@ -476,12 +484,19 @@ class Range(Payload, _Clients):
                 raise ValidationError(
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
-            self._frame_client.write(start, channels, arrival_timed=arrival_timed)
+            self._frame_client.write(
+                start, channels, arrival_timed=arrival_timed, unit=unit
+            )
             return
         if series is None:
             raise ValidationError(f"No series provided for channels {channels}")
         self._frame_client.write(
-            start, channels, series, time=time, arrival_timed=arrival_timed
+            start,
+            channels,
+            series,
+            time=time,
+            arrival_timed=arrival_timed,
+            unit=unit,
         )
 
     def create_child_range(
@@ -496,8 +511,15 @@ class Range(Payload, _Clients):
             Range(name=name, time_range=time_range, color=color, key=key, parent=self)
         )
 
-    @property
-    def children(self) -> list[Range]:
+    def retrieve_parent(self) -> Range | None:
+        """Retrieves the parent of the range from the Core.
+
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If the range does not exist in the Core.
+        """
+        return self._client.retrieve_parent(self.key)
+
+    def retrieve_children(self) -> list[Range]:
         """Retrieves the ranges whose parent is this range from the Core."""
         return self._client.retrieve(parents=[self.key])
 
@@ -937,13 +959,33 @@ class Client:
         :param parent: The parent range, or its key.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If the parent is the range itself or a range nested
-            in it.
+            in it, or if it is a range that was not created.
         """
         if parent is None:
             self.dispatch(key, _remove("parent"))
             return
-        parent_key = parent.key if isinstance(parent, Payload) else parent
+        parent_key = key_of("range", parent) if isinstance(parent, Payload) else parent
         self.dispatch(key, _set(["parent"], str(parent_key)))
+
+    def get_metadata(self, key: Key | str) -> MetadataClient:
+        """Returns a client for the metadata of the range with the given key. It
+        does not check that the range exists.
+
+        :raises ValueError: If key is a string that is not a UUID.
+        """
+        return MetadataClient(rng=UUID(str(key)), client=self._unary_client)
+
+    def retrieve_parent(self, key: Key) -> Range | None:
+        """Retrieves the parent of a range.
+
+        :param key: The key of the range.
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If no range has the given key.
+        """
+        parent = self.retrieve(key=key).parent
+        if parent is None:
+            return None
+        return self.retrieve(key=parent)
 
     def attach_configuration(self, key: Key) -> list[AttachWarning]:
         """Attaches the configuration of the Core to a range: the commit that each unit
@@ -973,7 +1015,7 @@ class Client:
                 **dict(r),
                 _frame_client=self._frame_client,
                 _channel_retriever=self._channels,
-                _kv=kv.Client(rng=r.key, client=self._unary_client),
+                _metadata=self.get_metadata(r.key),
                 _client=self,
                 _label_client=self._labels,
             )

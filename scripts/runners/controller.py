@@ -82,6 +82,9 @@ a stop from the scaler, such as by a spot interruption, reruns the failed jobs o
 run once it completes, on its first attempt only and never for a merge group run. Logs
 to runner_scaler_history.
 
+Fail fast (fail_fast.py): cancels a merge group's CI run on its first failed job, and
+starts Merge - Rerun on the first attempt. Logs to runner_scaler_history.
+
 Seats (seats.py): starts a stopped agent, review, or issue seat when a job that asks for
 its labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
@@ -108,7 +111,9 @@ Manager.
 
 import argparse
 import os
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait as futures_wait
+from pathlib import Path
 from typing import Protocol
 
 import synnax as sy
@@ -121,6 +126,8 @@ from common import (
     OFFLINE,
     ChannelCreateError,
     Channels,
+    Creator,
+    ReadsLatest,
     Streams,
     Writes,
     add_connection_args,
@@ -131,13 +138,15 @@ from common import (
     gh_channels,
     instance_for,
     instance_status,
+    matching_instances,
     parameter_store,
     seconds,
     secret,
     shield,
 )
-from cost import QUERY_TIME, Cost
+from cost import QUERY_TIME, Cost, Lister
 from events import Events
+from fail_fast import FailFast
 from gate import (
     DRAIN_TIMEOUT,
     GATE_CMD,
@@ -146,7 +155,7 @@ from gate import (
     GATE_LOG,
     Gate,
 )
-from github import GitHub
+from github import GitHub, Send, send
 from heartbeat import Heartbeat
 from jobs import Jobs
 from log import Log
@@ -163,7 +172,7 @@ from pools import (
     wait_channels,
 )
 from publisher import Publisher, Stamped, on_change
-from registry import RunnerRegistry
+from registry import STATE_FILE, RunnerRegistry
 from reruns import STATE_FILE as RERUNS_FILE, Reruns
 from scaler import (
     SCALER_CMD,
@@ -246,6 +255,7 @@ class Controller:
         log: Log,
         webhook: Webhook,
         reruns: Reruns,
+        fail_fast: FailFast,
     ) -> None:
         self.channels = channels
         self.github = github
@@ -259,8 +269,11 @@ class Controller:
         self.log = log
         self.webhook = webhook
         self.reruns = reruns
+        self.fail_fast = fail_fast
         self.pool = ThreadPoolExecutor(8)
         self.known: set[str] = set()
+        # Runners whose short name matches more than one instance.
+        self.clashing: set[str] = set()
         # What the writer carries, so a fetch that adds a type retargets first.
         self.cost_channels: set[str] = set()
         self.uptime = Uptime(client=client, channels=channels, report=log.error)
@@ -291,12 +304,25 @@ class Controller:
             connected=self.gate.enabled,
         )
 
+    def report_clashes(self, found: dict[str, dict]) -> None:
+        """Logs each runner that starts to match more than one instance. Such a runner
+        is not started or stopped until one instance is left."""
+        clashing = {
+            r
+            for r in self.runners.snapshot()
+            if len(matching_instances(r, found=found)) > 1
+        }
+        for r in sorted(clashing - self.clashing):
+            self.log(f"[ERROR] {r} matches more than one EC2 instance, not scaling it")
+        self.clashing = clashing
+
     def cycle(self, timer: sy.Timer) -> None:
         # An instance the read finds running still ran at the start of the read.
         found_at = sy.TimeStamp.now()
         (listed, labels), found = self.fetch()
-        self.runners.add(labels)
+        self.runners.add(labels, found=found)
         labels = self.runners.labels()
+        self.report_clashes(found)
         status = fleet_status(listed, labels=labels, found=found)
         cost = self.cost.step(
             sy.TimeStamp.now(), known=self.runners.snapshot(), found=found
@@ -306,8 +332,22 @@ class Controller:
             or not cost.keys() <= self.cost_channels
         ):
             self.refresh_channels(found)
-        events = self.jobs.apply(self.webhook.drain())
+        deliveries = self.webhook.drain()
+        events = self.jobs.apply(deliveries)
         self.jobs.resync(sy.TimeStamp.now())
+        # Ahead of the steps that can raise, because the next cycle does not get these
+        # jobs again.
+        self.fail_fast.step(
+            [
+                *(
+                    d["workflow_job"]
+                    for d in deliveries
+                    if d.get("action") == "completed"
+                ),
+                *self.jobs.drain_unsuccessful(),
+            ],
+            now=sy.TimeStamp.now(),
+        )
         for runner, lines in self.jobs.poll().items():
             events.setdefault(runner, []).extend(lines)
         events = {r: lines for r, lines in events.items() if r in self.known}
@@ -510,10 +550,32 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def main() -> None:
+class Store(Creator, Lister, Protocol):
+    """The channel calls that main() and what it builds make."""
+
+
+class Connection(Core, ReadsLatest, Protocol):
+    """The part of the Core that main() and what it builds use."""
+
+    @property
+    def channels(self) -> Store: ...
+
+    def close(self) -> object: ...
+
+
+def main(
+    *,
+    connect: Callable[..., Connection] = connect,
+    create_aws: Callable[[], AWS] = AWS,
+    send: Send = send,
+    registry: Path = STATE_FILE,
+    reruns: Path = RERUNS_FILE,
+) -> None:
     args = parse_args()
     store = parameter_store()
-    github = GitHub(secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store))
+    github = GitHub(
+        secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store), send=send
+    )
     client = connect(args, store=store)
     channels = Channels(client=client, enabled=args.create_channels)
     log = Log(client=client, channels=channels, channel=LOG)
@@ -572,9 +634,9 @@ def main() -> None:
         port=args.webhook_port,
         report=log.error,
     )
-    aws = AWS()
-    runners = RunnerRegistry()
-    runners.add(github.runner_status()[1])
+    aws = create_aws()
+    runners = RunnerRegistry(registry)
+    runners.add(github.runner_status()[1], found=aws.instances())
     cost = Cost(log=log, aws=aws)
     cost.create_state(client, known=runners.snapshot())
     resync_pool = ThreadPoolExecutor(1)
@@ -598,7 +660,8 @@ def main() -> None:
         gate=gate,
         log=log,
         webhook=webhook,
-        reruns=Reruns(github=github, log=scaler_log, path=RERUNS_FILE),
+        reruns=Reruns(github=github, log=scaler_log, path=reruns),
+        fail_fast=FailFast(github=github, log=scaler_log),
     )
     try:
         while True:

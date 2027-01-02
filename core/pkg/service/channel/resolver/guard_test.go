@@ -58,9 +58,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			Virtual:  true,
 			Group:    g,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch.Key()
 	}
 	// namesakes creates a channel at the top and one of the same name in a folder.

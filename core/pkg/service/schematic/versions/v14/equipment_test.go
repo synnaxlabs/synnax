@@ -36,13 +36,14 @@ var _ = Describe("SymbolNode", func() {
 		return n
 	}
 
-	// expected returns a node of the named built-in with no bindings and the defaults
-	// of a stored node.
+	// expected returns a node of the named built-in with no bindings, the defaults of a
+	// stored node, and a label in the look it had.
 	expected := func(name string) v14.SymbolNodeConfig {
 		n := defaults.Fill(v14.SymbolNodeConfig{})
 		n.Spec = symbol.Ref{Variant: symbol.BuiltinRef{Name: name}}
 		n.States, n.Commands = []v14.StateBinding{}, []v14.CommandBinding{}
 		n.Places = unplaced
+		n.Label.TextStyle = fixedText(14, 450)
 		return n
 	}
 

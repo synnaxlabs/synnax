@@ -17,8 +17,8 @@ The legend uses the same icons. Point at a line to see its symbols, and click it
 to take or return all of them.
 
 Before, a click on the control chip took absolute control. That is now a separate
-choice: right-click the symbol and select **Take absolute control**. Nobody can take
-control from a writer that has absolute control. Arc automations and scripts that do not
-set an authority have it, so set a lower authority on each channel that an operator must
-be able to take. See
+choice: right-click the symbol and select **Take absolute control**. Do not use it on a
+valve that an abort must move. Arc automations and scripts that do not set an authority
+have absolute control, so set a lower authority on each channel that an operator must be
+able to take. See
 [manual control](/reference/control/manual#take-control-of-one-symbol).

@@ -104,19 +104,20 @@
         padding-left: calc(var(--console-depth, 0) * 3rem + 1.5rem);
     }
 
+    /* Each part of the pane takes the bar's width from its own right space. */
     .console-icd-picker__pane {
         min-width: 0;
-        overflow: auto;
+        overflow: auto var(--pluto-scrollbar-overflow);
     }
 
     .console-icd-picker__pane-header {
         flex-shrink: 0;
-        padding: 2.5rem 3rem 0;
+        padding: 2.5rem calc(3rem - var(--pluto-scrollbar-width)) 0 3rem;
     }
 
     .console-icd-picker__hint {
         flex-shrink: 0;
-        padding: 0.5rem 3rem 2rem;
+        padding: 0.5rem calc(3rem - var(--pluto-scrollbar-width)) 2rem 3rem;
     }
 
     .console-icd-picker__values.console--defaults {
@@ -130,7 +131,7 @@
             var(--console-type-column);
 
         flex-shrink: 0;
-        margin: 0 3rem;
+        margin: 0 calc(3rem - var(--pluto-scrollbar-width)) 0 3rem;
         border: var(--console-divider);
         border-radius: var(--pluto-border-radius-large);
         background: var(--pluto-gray-l1);
@@ -166,8 +167,10 @@
         border-bottom: var(--console-divider);
     }
 
+    /* As tall as its values, so the pane scrolls and the list never does. */
     .console-icd-picker__value-list {
         padding: 1rem;
+        overflow-y: auto;
     }
 
     .console-icd-picker__value-skeleton {

@@ -28,6 +28,7 @@ import { Palette } from "@/app/palette";
 import { Tree } from "@/app/tree";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
+import { createTestRange } from "@/platform/range/testutil";
 import {
   createConsoleWrapper,
   getBySelector,
@@ -132,7 +133,30 @@ describe("Palette", () => {
   it("should open in search mode from its keyboard trigger", async () => {
     await renderAppPalette();
     const input = await pressChord("p");
+    expect(screen.getByRole("dialog", { name: "Command palette" })).toContainElement(
+      input,
+    );
     expect(input.value).toBe("");
+  });
+
+  it("should search for the text of a command pasted into the search", async () => {
+    await renderAppPalette();
+    fireEvent.change(await pressChord("p"), { target: { value: ">color theme" } });
+    await waitFor(() =>
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "Change color theme",
+      ]),
+    );
+  });
+
+  it("should search for the text that stays when the prefix goes", async () => {
+    const { client } = await renderAppPalette();
+    const name = uniqueName("palette_prefix");
+    await createTestRange(client, { name });
+    fireEvent.change(await pressChord("P", true), { target: { value: `>${name}` } });
+    fireEvent.change(await paletteInput(), { target: { value: name } });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(screen.getByRole("option").textContent).toContain(name);
   });
 
   it(
@@ -183,6 +207,17 @@ describe("Palette", () => {
       fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
     });
     expect(document.querySelector(".console-palette__input")).toBeNull();
+  });
+
+  it("should open empty from its button after a query", async () => {
+    await renderAppPalette();
+    fireEvent.change(await openPalette(), { target: { value: READ_DOCS } });
+    const input = await paletteInput();
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+    });
+    expect(document.querySelector(".console-palette__input")).toBeNull();
+    expect((await openPalette()).value).toBe("");
   });
 
   it("should run a command selected through the command palette", async () => {
@@ -357,10 +392,11 @@ describe("Palette", () => {
     await findResult(name);
     const { height, width } = list().getBoundingClientRect();
     await setSize(800, 900);
-    await waitFor(() =>
-      expect(list().getBoundingClientRect().width).toBeGreaterThan(width),
-    );
-    expect(list().getBoundingClientRect().height).toBeCloseTo(height, 0);
+    await waitFor(() => {
+      const narrow = list().getBoundingClientRect();
+      expect(narrow.width).toBeGreaterThan(width);
+      expect(narrow.height).toBeCloseTo(height, 0);
+    });
   });
 
   it("should be as tall for every command as for results, and fit fewer", async () => {

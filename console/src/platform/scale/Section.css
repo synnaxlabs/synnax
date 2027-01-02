@@ -14,8 +14,10 @@
     contain: inline-size;
 }
 
-/* The name of the channel shows and hides with no change of height. */
-.console-scale-section__raw {
+/* What stands beside the control shows and hides with no change of height. */
+.console-scale-section__raw,
+.console-scale-section__tare,
+.console-scale-section__unit {
     min-height: var(--pluto-height-medium);
 }
 

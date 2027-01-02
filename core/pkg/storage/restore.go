@@ -511,7 +511,7 @@ func (b *Backups) restoreTS(src xfs.FS, opts ...cesium.UndoOption) (string, erro
 			break
 		}
 	}
-	if err := ts.Rename(cesium.OrphansDir, dir); err != nil {
+	if err := xfs.Replace(ts, cesium.OrphansDir, dir); err != nil {
 		return "", err
 	}
 	if err := ts.SyncDir(""); err != nil {
@@ -615,7 +615,7 @@ func (b *Backups) recoverRetiredKV() error {
 	}
 	if !exists {
 		// There was no store to move when a person removed it before that Restore.
-		err = errors.Skip(b.fs.Rename(oldRetiredDir, kvDir), os.ErrNotExist)
+		err = errors.Skip(xfs.Replace(b.fs, oldRetiredDir, kvDir), os.ErrNotExist)
 		if err != nil {
 			return err
 		}

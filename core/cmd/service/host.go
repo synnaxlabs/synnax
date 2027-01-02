@@ -30,14 +30,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const flagAnswer = "answer"
 
-// AnswerTool makes execute the work of c, and lets the management tool ask for c with
-// the rights of an administrator. The tool then gets the error of execute as the
-// answer, and execute gets the content that the tool sends, such as a file or a
-// password. For a person, tool is nil.
+// AnswerTool makes execute the work of c, and lets the management tool ask for c. The
+// tool then gets the error of execute as the answer, and execute gets the content that
+// the tool sends, such as a file or a password. For a person, tool is nil.
 func AnswerTool(
 	c *cobra.Command,
 	execute func(c *cobra.Command, args []string, tool io.Reader) error,
@@ -49,6 +49,26 @@ func AnswerTool(
 		}
 		return answerRequest(c, *id, func(tool io.Reader) ([]byte, error) {
 			return nil, execute(c, args, tool)
+		})
+	}
+}
+
+// answerData gives c a hidden flag that sends what read returns to the management tool,
+// and nowhere else. The tool saves the bytes itself, as its own user.
+func answerData(c *cobra.Command, read func() ([]byte, error)) {
+	id := answerFlag(c)
+	printData := c.RunE
+	c.RunE = func(c *cobra.Command, args []string) error {
+		if *id == "" {
+			return printData(c, args)
+		}
+		return answerRequest(c, *id, func(io.Reader) ([]byte, error) {
+			if len(args) > 0 {
+				return nil, validate.Errorf(
+					"a command that answers the tool takes no path",
+				)
+			}
+			return read()
 		})
 	}
 }
@@ -87,31 +107,37 @@ func startAndWait(ctx context.Context, w io.Writer) error {
 }
 
 // restart stops the service, starts it, and waits until the Core serves. It changes
-// nothing while a hold is on, and leaves none.
+// nothing while a hold is on, and leaves none. A user who may not stop the service asks
+// for the restart instead.
 func restart(ctx context.Context, w io.Writer) error {
-	if err := requireAdministrator(); err != nil {
-		return err
+	if requireAdministrator() != nil {
+		return requestRestart(ctx, w)
 	}
 	return launch.Restart(ctx, w, Stop, launchConfig())
 }
 
-// changeSetting changes the setting key to value in the config file, and restarts the
-// Core with it when the setting needs that. When the Core cannot start with the value,
-// changeSetting puts the old one back. While a hold is on, it changes only a setting
-// that needs no restart.
-func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
-	if err := requireAdministrator(); err != nil {
-		return err
-	}
-	change, err := setting.Parse(key, value)
-	if err != nil {
+// changeSettings makes the changes in the config file, and restarts the Core once when
+// one of them needs that, which ends a hold. When the Core cannot start with them,
+// changeSettings undoes them all. A hold that begins during the restart stays.
+func changeSettings(
+	ctx context.Context,
+	w io.Writer,
+	changes setting.Changes,
+) (err error) {
+	if err = requireAdministrator(); err != nil {
 		return err
 	}
 	if err = requireInstalled(); err != nil {
 		return err
 	}
-	if change.Restarts() {
-		if err = launch.CheckStart(StateDir(), core()); err != nil {
+	lock, err := installation.Lock(StateDir())
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, lock.Close()) }()
+	var held *installation.Hold
+	if changes.Restarts() {
+		if held, err = launch.CheckRelaunch(StateDir(), core()); err != nil {
 			return err
 		}
 	}
@@ -120,16 +146,19 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err = prepareConfig(w, ConfigPath()); err != nil {
 		return err
 	}
-	return change.Apply(ctx, setting.Config{
+	return changes.Apply(ctx, setting.Config{
 		Path:         ConfigPath(),
 		OpenFirewall: firewallSetter(),
 		Save:         saveConfig,
-		Restart:      func() error { return restart(ctx, w) },
-		Follow: func() {
+		Restart: func() error {
+			return launch.Relaunch(ctx, w, held, Stop, launchConfig())
+		},
+		Follow: func() error {
 			on := installation.ConsoleUpdates(ConfigPath())
 			launch.Await(ctx, StateDir(), func(s installation.State) bool {
 				return s.ConsoleUpdates == on
 			})
+			return installation.WriteConsoleUpdates(StateDir(), on)
 		},
 	})
 }
@@ -229,13 +258,29 @@ func launchConfig() launch.Config {
 	}
 }
 
-// readLog returns the end of the log in the file at path, up to limit bytes.
-func readLog(path string, limit int) ([]byte, error) {
-	return installation.ReadLog(path, limit)
+// supportFileNote says who can run the support-file command.
+const supportFileNote = " Every user can run the command, and only an administrator " +
+	"gets the list of backups."
+
+// supportSources returns where the support file finds the files of the Core. They are
+// the copies that each user can read, so the command needs no administrator.
+func supportSources(info StatusInfo) (installation.SupportFileConfig, error) {
+	copies, err := installation.FindCopies(StateDir())
+	if err != nil {
+		return installation.SupportFileConfig{}, err
+	}
+	return installation.SupportFileConfig{
+		ConfigPath: copies.Config,
+		Data:       info.readableConfig().DataDir,
+		ReadLog: func(limit int) ([]byte, error) {
+			return installation.ReadLog(copies.Log, limit)
+		},
+		CrashLogPath: copies.CrashLog,
+	}, nil
 }
 
 // hold stops the Core service for the given administrator, and blocks each start until
-// startAndWait ends the hold.
+// startAndWait or changeSettings ends the hold.
 func hold(administrator string) error {
 	if err := requireAdministrator(); err != nil {
 		return err
@@ -276,6 +321,6 @@ func CertsDir() (string, error) {
 	if _, installed, err := Lookup(); err != nil || !installed {
 		return "", err
 	}
-	info := readConfigInfo()
+	info := readConfigInfo(ConfigPath())
 	return info.CertsDir, info.ConfigError
 }

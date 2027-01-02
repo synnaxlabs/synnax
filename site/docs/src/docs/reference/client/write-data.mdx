@@ -9,9 +9,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Diagram } from "@/components/diagram";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Write samples that you already have in one call. To write samples as they arrive, open a
@@ -409,7 +409,7 @@ code. Each file becomes available to reads when its commit returns.
 Do not commit after each small write: each `commit` waits for a round trip to the Core.
 Commit every few seconds, or keep auto-commit on.
 
-With auto-commit on, the Core saves its index of the samples to disk at most once per
+With auto-commit on, the Core saves the committed samples to disk at most once per
 interval. The <Client.Var py="auto_index_persist_interval" ts="autoIndexPersistInterval"
 /> option sets the interval, which is one second by default. When the Core stops without
 warning, it can lose the samples of the last interval.
@@ -625,7 +625,7 @@ await writer.write({
   type="TimeSpan"
   default="1 s"
 >
-  With auto-commit on, how often the Core saves its index of the samples to disk.
+  With auto-commit on, how often the Core saves the committed samples to disk.
 </Field.Item>
 
 <Field.Item name="arrival_timed" id="python-arrival-timed" type="bool" default="False">
@@ -682,8 +682,8 @@ await writer.write({
   type="bool"
   default="True"
 >
-  When false, the writer prints a warning each time it converts samples to the data type
-  of the channel.
+  When false, the writer issues a Python warning when it converts samples to the data
+  type of the channel.
 </Field.Item>
 
 <Field.Item
@@ -695,6 +695,20 @@ await writer.write({
   Raise a `ValidationError` when a write holds a channel that the writer is not open on.
   When false, a write of a `Frame` or a DataFrame leaves out a channel name that the
   writer is not open on. Other writes still raise.
+</Field.Item>
+
+<Field.Item name="unit" id="python-unit" type="str | dict">
+  The unit of the samples, such as `psi`, or one for each channel. It wins over the unit
+  of a series. With no unit, the samples are in the unit of their channel, and a write
+  of a series that you read in another unit fails. A read converts the samples to the
+  unit of the channel, which stays as it is.
+</Field.Item>
+
+<Field.Item name="project" id="python-project" type="str | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>
@@ -741,7 +755,7 @@ await writer.write({
   type="TimeSpan"
   default="1 s"
 >
-  With auto-commit on, how often the Core saves its index of the samples to disk.
+  With auto-commit on, how often the Core saves the committed samples to disk.
 </Field.Item>
 
 <Field.Item
@@ -792,6 +806,20 @@ await writer.write({
   Fail to open when another writer controls one of the channels. When false, the writer
   opens, and the Core drops its writes to channels that it does not control, with no
   error. To check for control, see [auto-commit](#auto-commit).
+</Field.Item>
+
+<Field.Item name="unit" id="typescript-unit" type="string | Record<string, string>">
+  The unit of the samples, such as `psi`, or one for each channel. It wins over the unit
+  of a series. With no unit, the samples are in the unit of their channel, and a write
+  of a series that you read in another unit fails. A read converts the samples to the
+  unit of the channel, which stays as it is.
+</Field.Item>
+
+<Field.Item name="project" id="typescript-project" type="string | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>

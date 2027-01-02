@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -52,7 +53,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the cluster outside any cluster write, so the
+		// The delete of a folder rewrites the cluster outside any cluster write, so the
 		// service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, c *Cluster) error {
 			s.state.Dispatcher().
@@ -89,8 +90,28 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		racks:      s.cfg.Rack,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.handled(),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// An upgrade fills them in the order of what each one connects to.
+func (s *Service) handled() group.HandledTable[Key, *Cluster] {
+	t := s.indexes.handled(s.table)
+	t.OrderOf = func(c *Cluster) string {
+		var place string
+		if len(c.Brokers) > 0 {
+			place = hardware.AddressText(c.Brokers[0])
+		}
+		return hardware.HandleOrder(c.Rack, place)
+	}
+	return t
+}
+
+// FillHandles gives each stored cluster with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
 }
 
 // Observe returns an observable that notifies callers of changes to clusters.

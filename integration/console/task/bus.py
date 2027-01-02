@@ -61,7 +61,7 @@ class BusTask(PanesTask):
         self._source().wait_for(state="visible", timeout=5000)
         item = self.layout.input_item(self._details(), "Message format").first
         item.get_by_role("button").first.click()
-        option = self.layout.dialog.get_by_role("option", name="New text message")
+        option = self.layout.dialog.get_by_role("option", name="Create text message")
         option.first.click()
         expect(self._source()).to_contain_text(_TEXT_KIND, timeout=5000)
 

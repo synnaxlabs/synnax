@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/ranger"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/color"
 import "schemas/x/filter"
@@ -76,7 +77,7 @@ View union on type Type extends Base {
         where status.Where? {
             @doc value "selects the statuses the view shows. An absent where shows all."
         }
-        sort  StatusSort = newest {
+        sort  StatusSort = severity {
             @doc value "is the order of the statuses."
         }
 
@@ -88,6 +89,9 @@ View union on type Type extends Base {
         }
         grouping ChannelGrouping = folder {
             @doc value "is how the view groups the channels."
+        }
+        sort     ChannelSort = name {
+            @doc value "is the order of the channels, and of the groups that hold them."
         }
 
         @doc value "is a saved view of channels."
@@ -127,18 +131,18 @@ Base struct {
         @doc value "is the unique identifier for this view."
         @key
     }
-    name  string       {
+    name  resource.Name {
         @doc value    "is a human-readable name for the view."
         @index sorted
         @search
     }
-    icon  string?      {
+    icon  string?       {
         @doc value """
             is the key of the icon that marks the view in lists. When null, the Console
             draws its default view icon.
         """
     }
-    color color.Color? {
+    color color.Color?  {
         @doc value "is the color of the view's icon. When null, the theme picks it."
     }
 
@@ -173,15 +177,32 @@ ChannelGrouping enum {
 }
 
 StatusSort enum {
-    newest = "newest" {
+    severity = "severity" {
+        @doc value """
+            puts the most severe variant first: error, warning, loading, info, success,
+            then disabled. Statuses with the same variant are in order of name.
+        """
+    }
+    newest   = "newest" {
         @doc value "puts the status with the latest time first."
     }
-    oldest = "oldest" {
+    oldest   = "oldest" {
         @doc value "puts the status with the earliest time first."
     }
-    name   = "name" {
+    name     = "name" {
         @doc value "puts the statuses in order of name."
     }
 
     @doc value "is the order of the statuses in a status view."
+}
+
+ChannelSort enum {
+    name    = "name" {
+        @doc value "puts the channels in order of name."
+    }
+    largest = "largest" {
+        @doc value "puts the channel with the most saved data first."
+    }
+
+    @doc value "is the order of the channels in a channel view."
 }

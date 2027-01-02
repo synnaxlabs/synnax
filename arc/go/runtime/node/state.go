@@ -29,8 +29,7 @@ type value struct {
 	rev uint64
 }
 
-// ProgramState manages runtime data for an arc program.
-// It stores node outputs, channel I/O buffers, and index relationships.
+// ProgramState holds the output values of the nodes of an Arc program.
 type ProgramState struct {
 	ir      ir.IR
 	outputs map[ir.Handle]*value
@@ -40,10 +39,9 @@ type ProgramState struct {
 	rev uint64
 }
 
-// New creates a state manager for the given program IR.
-// It initializes output storage for all node outputs and maps channel keys
-// to their indexes. It fails when a node output has a type that holds no data type,
-// such as a flow over a bytes channel.
+// New creates a state manager for the given program IR, with the storage of every node
+// output. It fails when a node output has a type that holds no data type, such as the
+// type of a flow over a bytes channel.
 func New(inter ir.IR) (*ProgramState, error) {
 	s := &ProgramState{
 		ir:      inter,
@@ -70,9 +68,7 @@ func New(inter ir.IR) (*ProgramState, error) {
 	return s, nil
 }
 
-// Node creates a node-specific state accessor for the given node key.
-// It initializes alignment buffers and watermark tracking for the node's
-// inputs.
+// Node returns the State of the node at key, with its inputs bound to their sources.
 func (s *ProgramState) Node(key string) *State {
 	n := s.ir.Nodes.Get(key)
 	nd := &State{
@@ -117,6 +113,7 @@ func (s *ProgramState) bindInput(key string, p types.Param) input {
 		src := ir.Handle{Node: p.Type.Name, Param: ir.DefaultOutputParam}
 		return input{
 			reference: true,
+			computed:  !s.isVariable(src.Node),
 			source:    s.outputs[src],
 			rearm:     s.rearmRule(key, src.Node),
 		}
@@ -177,11 +174,10 @@ func (s *ProgramState) appendTriggerInputs(nd *State, n ir.Node) {
 // Register reads re-arm on fresh values; deref reads on post-entry values; self-write
 // feeders on Reset only.
 func (s *ProgramState) rearmRule(key, source string) rearmRule {
-	srcNode, found := s.ir.Nodes.Find(source)
-	if !found ||
-		(srcNode.Type != "variable" && srcNode.Type != "stateful_variable") {
+	if !s.isVariable(source) {
 		return rearmAlways
 	}
+	srcNode := s.ir.Nodes.Get(source)
 	if s.hasEdge(key, srcNode.Key) {
 		return rearmOnReset
 	}
@@ -189,6 +185,12 @@ func (s *ProgramState) rearmRule(key, source string) rearmRule {
 		return rearmOnArrival
 	}
 	return rearmOnFresh
+}
+
+// isVariable reports whether the node at key holds a variable.
+func (s *ProgramState) isVariable(key string) bool {
+	n, found := s.ir.Nodes.Find(key)
+	return found && (n.Type == "variable" || n.Type == "stateful_variable")
 }
 
 // writesVarRef reports whether the node feeds a variable it reads by var ref.
@@ -217,6 +219,9 @@ type input struct {
 	// reference marks a channel or variable reference. It carries no data series and
 	// never gates execution.
 	reference bool
+	// computed marks a reference to a node that computes the argument of a call, not to
+	// a variable.
+	computed bool
 	// literal marks an input fed by a configured value rather than an edge. A
 	// configured value has no time of its own.
 	literal bool
@@ -263,15 +268,15 @@ const (
 	rearmOnArrival
 )
 
-// State provides node-specific access to state, handling input alignment and
-// output storage.
+// State gives one node its inputs and outputs, and tracks which input values the node
+// consumed.
 type State struct {
 	// inputs are the declared inputs in order, then the trigger edges that gate a node
 	// with no edge-fed input.
 	inputs []input
 	// params are the declared inputs with their configured values.
 	params types.Params
-	// edgeFed is true when an edge feeds at least one data input. Reset leaves the
+	// edgeFed is true when an edge feeds an input or gates the node. Reset leaves the
 	// literals of such a node consumed, so only fresh edge data re-runs it.
 	edgeFed bool
 	outputs []*value
@@ -374,6 +379,18 @@ func (s *State) InputStale(paramIndex int) bool {
 	return paramIndex >= 0 && paramIndex < len(s.inputs) && s.inputs[paramIndex].stale
 }
 
+// computedArguments returns the outputs of the nodes that compute the arguments of this
+// node.
+func (s *State) computedArguments() []*value {
+	var arguments []*value
+	for i := range s.inputs {
+		if in := &s.inputs[i]; in.computed && in.source != nil {
+			arguments = append(arguments, in.source)
+		}
+	}
+	return arguments
+}
+
 // RefSourced reports whether the reference input at paramIndex is edge-fed.
 func (s *State) RefSourced(paramIndex int) bool {
 	return paramIndex >= 0 && paramIndex < len(s.inputs) &&
@@ -381,7 +398,7 @@ func (s *State) RefSourced(paramIndex int) bool {
 }
 
 // RefInput returns the current data of an edge-fed reference input, or an
-// empty series when the input is unedged.
+// empty series when the input has no edge.
 func (s *State) RefInput(paramIndex int) telem.Series {
 	if !s.RefSourced(paramIndex) {
 		return telem.Series{}
@@ -429,8 +446,9 @@ func (s *State) NumericInput[T telem.NumericSample](name string) T {
 	return 0
 }
 
-// scaleInput multiplies v by up, or divides it by down. A whole factor keeps an integer
-// exact.
+// scaleInput multiplies v by up, or divides it by down. A whole factor that T holds
+// keeps an integer exact, and a product that does not fit T wraps. For another factor,
+// an integer stops at the bounds of T.
 func scaleInput[T telem.NumericSample](v T, up, down float64) T {
 	if whole := T(up); float64(whole) == up {
 		return v * whole
@@ -438,7 +456,14 @@ func scaleInput[T telem.NumericSample](v T, up, down float64) T {
 	if whole := T(down); float64(whole) == down {
 		return v / whole
 	}
-	return T(float64(v) * up)
+	product := float64(v) * up
+	switch any(v).(type) {
+	case float32, float64:
+		return T(product)
+	}
+	dt := telem.InferDataType[T]()
+	data, _ := telem.AppendSaturated(nil, dt, product)
+	return telem.Series{DataType: dt, Data: data}.ValueAt[T](0)
 }
 
 // periodInput returns the period of the rate v, which an integer rounds, or 0 for 0.
@@ -454,7 +479,7 @@ func periodInput[T telem.NumericSample](v T, factor float64) T {
 	return T(math.RoundToEven(period))
 }
 
-// AbsorbInputs marks every data input consumed at its current source timestamp,
+// AbsorbInputs marks every data input consumed at its current source revision,
 // so only writes after this call re-fire the node.
 func (s *State) AbsorbInputs() {
 	for i := range s.inputs {
@@ -485,20 +510,24 @@ func (s *State) InputFresh(i int) bool {
 	return i >= 0 && i < len(s.inputs) && s.inputs[i].pending()
 }
 
-// LastChanged returns the series of the most-recently-changed input, marking it
-// consumed for last-write-wins. ok is false when no input has new data.
+// LastChanged returns the series of the most-recently-changed input and marks every
+// input consumed, so an older write never follows a newer one. ok is false when no
+// input has new data.
 func (s *State) LastChanged() (telem.Series, bool) {
 	var best *input
 	for i := range s.inputs {
 		in := &s.inputs[i]
-		if in.pending() && (best == nil || in.source.rev > best.source.rev) {
+		if !in.pending() {
+			continue
+		}
+		in.consume()
+		if best == nil || in.taken.rev > best.taken.rev {
 			best = in
 		}
 	}
 	if best == nil {
 		return telem.Series{}, false
 	}
-	best.consume()
 	return best.taken.data, true
 }
 
@@ -632,14 +661,15 @@ func isSeriesTruthy(s telem.Series) bool {
 }
 
 // slotDataType returns the data type of the series that a value slot of type t holds,
-// and false when t holds none. A channel slot holds channel keys, and a series slot
-// holds samples of its element.
+// and false when t holds none. A channel slot holds channel keys. Each sample of a
+// series slot holds one whole series, as the bytes of its elements.
 func slotDataType(t types.Type) (telem.DataType, bool) {
 	switch {
 	case t.Kind == types.KindChan:
 		return telem.Uint32T, true
 	case t.Kind == types.KindSeries && t.Elem != nil:
-		return slotDataType(*t.Elem)
+		_, ok := t.Elem.ToTelem()
+		return telem.BytesT, ok
 	}
 	return t.ToTelem()
 }

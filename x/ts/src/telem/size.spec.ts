@@ -38,9 +38,8 @@ describe("Size", () => {
   ];
 
   test("toString", () => {
-    TO_STRING_TESTS.forEach(([size, expected]) => {
+    for (const [size, expected] of TO_STRING_TESTS)
       expect(size.toString()).toEqual(expected);
-    });
   });
 
   it.each([
@@ -72,9 +71,8 @@ describe("Size", () => {
   ];
 
   test("truncate", () => {
-    TRUNCATE_TESTS.forEach(([size, unit, expected]) => {
+    for (const [size, unit, expected] of TRUNCATE_TESTS)
       expect(size.truncate(unit).valueOf()).toEqual(expected.valueOf());
-    });
   });
 
   describe("schema", () => {
@@ -105,13 +103,12 @@ describe("Size", () => {
       { input: 1073741824, expected: 1073741824 },
     ];
 
-    testCases.forEach(({ input, expected }) => {
+    for (const { input, expected } of testCases)
       it(`should parse ${input} to Size with value ${expected}`, () => {
         const size = Size.z.parse(input);
         expect(size).toBeInstanceOf(Size);
         expect(size.valueOf()).toBe(expected);
       });
-    });
   });
 
   describe("arithmetic operations", () => {

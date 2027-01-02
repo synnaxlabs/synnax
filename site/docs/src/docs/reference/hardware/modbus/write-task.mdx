@@ -7,11 +7,11 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Channel } from "@/components/channel";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Modbus write task writes the values of command channels to the coils and holding
@@ -55,7 +55,7 @@ The register map shows a lane for coils and a lane for holding registers, on one
 scale. A hatched band marks an address that two channels use. See
 [create a Modbus read task](/reference/hardware/modbus/read-task#create-a-modbus-read-task).
 
-The Console creates a command channel for each output. For the server `Pump skid PLC`, a
+The Core creates a command channel for each output. For the server `Pump skid PLC`, a
 coil at address 3 gives `Pump_skid_PLC_coil_output_3_cmd`. To use a different name,
 right-click the channel and select **Rename** before you start the task.
 
@@ -64,7 +64,8 @@ right-click the channel and select **Rename** before you start the task.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -85,7 +86,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { modbus } from "@synnaxlabs/client";
@@ -96,7 +98,7 @@ const pumpCmd = await client.channels.create({
   dataType: "uint8",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Pump control",
   rack: dev.rack,
   type: "modbus_write",

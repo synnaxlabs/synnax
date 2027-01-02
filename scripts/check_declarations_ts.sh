@@ -27,7 +27,12 @@ versions=(5.8.3 5.9.3 6.0.3 7.0.2 7.1.2)
 
 if [ "${1:-}" = --window ]; then
     # The window of a minor starts at its first stable release.
-    curl -fsS https://registry.npmjs.org/typescript | node -e '
+    # curl can empty a file before a retry, but not a pipe.
+    releases=$(mktemp)
+    trap 'rm -f "$releases"' EXIT
+    curl -fsS --retry 5 --retry-all-errors -o "$releases" \
+        https://registry.npmjs.org/typescript
+    node -e '
 const time = JSON.parse(require("fs").readFileSync(0)).time;
 const start = new Date();
 start.setUTCFullYear(start.getUTCFullYear() - 2);
@@ -46,7 +51,7 @@ if (versions !== want) {
   console.error(`The check uses TypeScript ${versions}: change versions to ${want}`);
   process.exit(1);
 }
-' "${versions[@]}"
+' "${versions[@]}" < "$releases"
     exit
 fi
 

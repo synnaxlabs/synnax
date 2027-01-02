@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,7 +71,7 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
 
 // read adapts frame as a read of keys.
 const read = async (keys: channel.Key[] | channel.Name[], frame: Frame) =>
-  (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
+  await (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
 
 it("should throw NotFoundError for a time that the read did not bring", async () => {
   const fr = await read([3], new Frame([3], [values([1, 2], 0n, 1)]));
@@ -332,7 +332,7 @@ describe("Frame.time", () => {
     const joined = async (...steps: Frame[]): Promise<Frame> => {
       const adapter = await ReadAdapter.open(retrieveChannels, [1, 3]);
       const out = new Frame();
-      steps.forEach((step) => out.push(adapter.adapt(step)));
+      for (const step of steps) out.push(await adapter.adapt(step));
       return out;
     };
 
@@ -398,7 +398,7 @@ describe("Frame.time", () => {
         if (times != null) joined.push(clock, time);
         return data;
       });
-      const frame = adapter.adapt(joined);
+      const frame = await adapter.adapt(joined);
       lookups.forEach(({ frame: i, start, end, times }) => {
         const cut = reads[i].slice(start, end);
         if (times === "missing")
@@ -433,7 +433,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
       "The frame holds no time for the series. The read marked it untimed, or its " +
-        "stamps are in another frame of the read",
+        "stamps are in another frame of the read.",
     );
   });
 
@@ -442,7 +442,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
       "The frame holds no time for 3. The read marked it untimed, or its " +
-        "stamps are in another frame of the read",
+        "stamps are in another frame of the read.",
     );
   });
 

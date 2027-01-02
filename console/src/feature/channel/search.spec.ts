@@ -90,7 +90,7 @@ describe("channel/search", () => {
     );
   });
 
-  it("opens the channel on a click", async () => {
+  it("opens the page of the channel on a click", async () => {
     const ch = await newStoredChannel(client);
     const proj = await client.projects.create({ name: uniqueName("proj") });
     const store = await renderRows({
@@ -102,9 +102,7 @@ describe("channel/search", () => {
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     const tab = await resolveFocusedTab(store, client);
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
-    expect(tab.resource.type).toBe("lineplot");
-    const plot = await client.linePlots.retrieve(tab.resource.key);
-    expect(plot.channels.y1).toContain(ch.key);
+    expect(tab.resource).toEqual(channel.resourceID(ch.key));
   });
 });
 
@@ -117,25 +115,25 @@ describe("channel/search pane", () => {
       item: createResource(channel.resourceID(ch.key), ch.name),
     });
 
-  it("should log a virtual channel with no expression", async () => {
+  it("should offer the page and a new log for a virtual channel", async () => {
     await renderChannelPane(await createChannel({ virtual: true }));
-    expect(await screen.findByText("Log")).toBeTruthy();
-    expect(screen.getByText("New log")).toBeTruthy();
+    expect(await screen.findByText("Create log")).toBeTruthy();
+    expect(screen.getByText("Open")).toBeTruthy();
   });
 
-  it("should offer a new video view for a video channel, even with a log in focus", async () => {
+  it("should offer the page of a video channel, even with a log in focus", async () => {
     const ch = await createChannel({
       dataType: DataType.VIDEO,
       virtual: true,
     });
     const store = await renderChannelPane(ch);
     await focusLog(store);
-    expect(await screen.findByText("Video")).toBeTruthy();
-    expect(screen.getByText("New video")).toBeTruthy();
+    expect(await screen.findByText("Create video")).toBeTruthy();
+    expect(screen.getByText("Open")).toBeTruthy();
     expect(screen.queryByText("Add to log")).toBeNull();
   });
 
-  it("should open a new log for a string channel when the focused log is read-only", async () => {
+  it("should open the page of the channel when the focused log is read-only", async () => {
     const ch = await newStoredChannel(client, DataType.STRING);
     const EDITED = [panel.TYPE_RESOURCE_ID, project.TYPE_RESOURCE_ID];
     const viewer = await createTestClientWithGrants(client, {
@@ -145,17 +143,14 @@ describe("channel/search pane", () => {
     });
     const store = await renderChannelPane(ch, viewer);
     const focused = await focusLog(store);
-    fireEvent.click(await screen.findByText("Log"));
+    fireEvent.click(await screen.findByText("Open"));
     const tab = await resolveFocusedTab(
       store,
       client,
-      (t) =>
-        t.variant === "resource" &&
-        t.resource.type === "log" &&
-        t.resource.key !== focused,
+      (t) => t.variant === "resource" && t.resource.type === "channel",
     );
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
-    expect(await channelsOf(tab.resource.key)).toContain(ch.key);
+    expect(tab.resource.key).toBe(ch.key.toString());
     expect(await channelsOf(focused)).toEqual([]);
   });
 });

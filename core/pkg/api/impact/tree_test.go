@@ -10,6 +10,7 @@
 package impact_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"uuid"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -88,6 +90,8 @@ var _ = Describe("ExportTree", func() {
 			return layer.Arc.NewWriter(tx).Create(ctx, &program)
 		})).To(Succeed())
 	})
+	// reader makes a user who can read objects and, as each built-in role can, the text
+	// styles.
 	reader := func(ctx SpecContext, objects ...resource.ID) user.User {
 		GinkgoHelper()
 		u := MustSucceed(rbactestutil.CreateUser(
@@ -100,7 +104,7 @@ var _ = Describe("ExportTree", func() {
 			layer.User,
 			u.Key,
 			[]access.Action{access.ActionRetrieve},
-			objects...,
+			append(objects, resource.ID{Type: resource.TypeTextStyle})...,
 		))
 		return u
 	}
@@ -249,5 +253,21 @@ var _ = Describe("ExportTree", func() {
 		Expect(export(ctx, u, apiimpact.TreeExportRequest{
 			Projects: []project.Key{uuid.New()},
 		})).Error().To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("TreeSchema", func() {
+	It("Should return the text of the schema that the session package makes", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		svc, _ := openRoutes(node.DB, layer)
+		res := MustSucceed(svc.TreeSchema(ctx, struct{}{}))
+		Expect(res.Text).To(SatisfyAll(
+			HavePrefix("{\n  \"$schema\": "), HaveSuffix("\n}\n"),
+		))
+		want := MustSucceed(json.Marshal(MustSucceed(session.Schema(layer.ImEx))))
+		Expect(res.Text).To(MatchJSON(want))
 	})
 })

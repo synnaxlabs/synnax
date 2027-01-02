@@ -53,7 +53,7 @@ const toMode = (prev: opcua.server.Security, mode: Mode): opcua.server.Security 
 };
 
 const ModeField = ({ value, onChange }: Input.Control<opcua.server.Security>) => (
-  <Flex.Box x justify="between" align="start" grow>
+  <Flex.Box x wrap justify="between" align="start" grow>
     <Select.Buttons<Mode>
       value={value.mode}
       onChange={(mode: Mode) => onChange(toMode(value, mode))}
@@ -91,7 +91,7 @@ type TrustType = opcua.server.Trust["type"];
 
 const TRUST_DEFAULTS: Record<TrustType, opcua.server.Trust> = {
   first_use: { type: "first_use" },
-  pinned: { type: "pinned", certificate: "" },
+  pinned: { type: "pinned", certificate: "", unconfirmed: false },
   validation_disabled: { type: "validation_disabled" },
 };
 
@@ -113,6 +113,8 @@ export interface SecurityProps {
   offer: CertificateInfo | null;
   /** Pins the offered certificate and saves the server. */
   onTrust: (offer: CertificateInfo) => void;
+  /** Confirms the pinned certificate and saves the server. */
+  onConfirm: () => void;
   /** Why the server rejected the client certificate on the last test. */
   rejection: string | null;
 }
@@ -121,6 +123,7 @@ export interface SecurityProps {
 export const Security = ({
   offer,
   onTrust,
+  onConfirm,
   rejection,
 }: SecurityProps): ReactElement => {
   const security = Form.useFieldValue(SECURITY);
@@ -129,7 +132,7 @@ export const Security = ({
   const { set } = Form.useContext();
   if (security.mode === "none")
     return (
-      <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
+      <Form.Field path={SECURITY} label="Message security" padHelpText={false}>
         {renderMode}
       </Form.Field>
     );
@@ -139,7 +142,7 @@ export const Security = ({
   const trust = security.serverTrust;
   return (
     <>
-      <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
+      <Form.Field path={SECURITY} label="Message security" padHelpText={false}>
         {renderMode}
       </Form.Field>
       <Form.Field path={SECURED.policy} label="Policy" padHelpText={false}>
@@ -179,8 +182,15 @@ export const Security = ({
             defaultName={`${name} server certificate`}
             rack={rack}
             padHelpText={false}
+            // A person who picks a certificate vouches for it.
+            onChange={() => set(PINNED.unconfirmed, false)}
           />
-          <PinnedThumbprint certificate={trust.certificate} />
+          <PinnedThumbprint
+            certificate={trust.certificate}
+            // An offer replaces the pinned certificate, so only it asks for trust.
+            unconfirmed={trust.unconfirmed && offer == null}
+            onTrust={onConfirm}
+          />
         </>
       )}
       {trust.type !== "validation_disabled" && (

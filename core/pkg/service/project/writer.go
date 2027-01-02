@@ -22,6 +22,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Project]
 	named      group.NamedTable[Key, *Project]
+	handled    group.HandledTable[Key, *Project]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -46,6 +47,9 @@ func (w Writer) Create(ctx context.Context, p *Project) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
 	}
+	if err := w.handled.Take(ctx, w.tx, p, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	if err := p.Validate(); err != nil {
 		return err
 	}
@@ -67,6 +71,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, p *Project) (*Project, error) {
 			next, err := Reduce(*p, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(p, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

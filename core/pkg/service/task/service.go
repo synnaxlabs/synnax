@@ -54,7 +54,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel creates the channels that tasks use.
+	// Channel creates the channels that tasks use, and gives the data types and the
+	// units that the config hash of a task covers. With none, the hash covers neither.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
@@ -91,7 +92,7 @@ type ServiceConfig struct {
 	) ([]resource.ID, error)
 	// Holders names the tables whose records stand for a task.
 	//
-	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	// [OPTIONAL] - A retrieve that filters by ICD or by device fails without it.
 	Holders *config.Holders
 	// RackOf returns the rack that a record a config uses sits on, and false when it
 	// sits on none. A task whose config uses records on a rack goes on that rack.
@@ -177,6 +178,7 @@ func OpenService(
 			Status:  cfg.Status,
 			Configs: cfg.Configs,
 		}),
+		OnRewrite:       s.sendRewrite,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -202,8 +204,15 @@ func OpenService(
 				return s.NewWriter(tx).syncConfig(ctx, key)
 			},
 			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-				_, err := s.NewWriter(tx).targetSet(ctx, key)
-				return err
+				// SyncConfigs does this for every task after the migrations, and says
+				// on a status what it removed.
+				if gorp.IsMigrating(tx) {
+					return nil
+				}
+				return gorp.Derive(tx, func() error {
+					_, err := s.NewWriter(tx).targetSet(ctx, key)
+					return err
+				})
 			},
 		})
 	}
@@ -213,6 +222,15 @@ func OpenService(
 		}
 	}
 	return s, nil
+}
+
+// sendRewrite attaches to tx the tares of t, because the delete of a channel rewrites
+// them outside any task write.
+func (s *Service) sendRewrite(_ context.Context, tx gorp.Tx, t *Task) error {
+	s.state.Dispatcher().Attach(tx, t.Key, NewSetAction(
+		SetPayload{Path: []string{"tares"}, Value: t.Tares},
+	))
+	return nil
 }
 
 // SyncConfigs brings the config of each task in step with the records that it
@@ -356,11 +374,13 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		configs:    s.cfg.Configs,
 		dispatcher: s.state.Dispatcher(),
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
 		rackOf:     s.cfg.RackOf,
+		channels:   s.cfg.Channel,
 	}
 }
 
@@ -373,6 +393,11 @@ func (s *Service) NumberDuplicateNames(
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
+// FillHandles gives each stored task with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
+}
+
 // Idempotency returns the idempotency index of tasks.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
@@ -383,6 +408,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		configs:   s.cfg.Configs,
 		matchArcs: s.cfg.MatchArcs,
 		icdUses:   s.cfg.ICDUses,
+		uses:      s.cfg.DB.Uses,
 		holders:   s.cfg.Holders,
 	}
 }

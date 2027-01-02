@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,7 +73,9 @@ func (s *Service) Modified(
 	if err != nil {
 		return false, err
 	}
-	compared, err := s.cfg.Applier.Compare(ctx, files, last.Path, stored.in(last.Path))
+	compared, err := s.cfg.Applier.Compare(
+		ctx, snap, files, last.Path, stored.in(last.Path),
+	)
 	if err != nil {
 		return false, err
 	}

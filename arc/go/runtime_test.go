@@ -96,6 +96,12 @@ func compileWithModules(
 	channelSyms []symbol.Symbol,
 ) arc.Program {
 	GinkgoHelper()
+	root := moduleRoot(modules, channelSyms)
+	return MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+}
+
+// moduleRoot returns a root with the STL, channelSyms, and the user modules in modules.
+func moduleRoot(modules map[string]string, channelSyms []symbol.Symbol) *symbol.Symbol {
 	ambient := func() []*symbol.Symbol {
 		stlSyms := stl.NewSymbols()
 		syms := make([]*symbol.Symbol, 0, len(stlSyms)+len(channelSyms))
@@ -107,17 +113,16 @@ func compileWithModules(
 		return syms
 	}
 	loader := text.NewLoader(text.LoaderConfig{
-		Source: func(_ context.Context, path string) (text.Text, error) {
+		Source: func(_ context.Context, path string) (text.Module, error) {
 			src, ok := modules[path]
 			if !ok {
-				return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+				return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 			}
-			return text.Text{Raw: src}, nil
+			return text.Module{Text: text.Text{Raw: src}}, nil
 		},
 		Ambient: ambient,
 	})
-	root := symbol.NewRoot(nil, ambient(), symbol.WithModules(loader))
-	return MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+	return symbol.NewRoot(nil, ambient(), symbol.WithModules(loader))
 }
 
 func createNodes(
@@ -210,7 +215,7 @@ func newGroupsHarness(
 	))
 	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
+	MustSucceed(series.NewHost(ctx, wasmRT, seriesState, stringsState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
@@ -234,6 +239,7 @@ func newGroupsHarness(
 			Module:        guest,
 			Memory:        guest.Memory(),
 			Strings:       stringsState,
+			Series:        seriesState,
 			Channels:      channelState,
 			NodeKeySetter: statefulMod,
 			BatchCapacity: wasm.DefaultBatchCapacity,

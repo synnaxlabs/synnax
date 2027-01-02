@@ -9,7 +9,11 @@
 
 package api
 
-import "github.com/synnaxlabs/synnax/pkg/api/batch"
+import (
+	"maps"
+
+	"github.com/synnaxlabs/synnax/pkg/api/batch"
+)
 
 // Paths of the endpoints that a batch accepts. A transport serves each one under its
 // API root, and a batch request names one as its endpoint.
@@ -18,13 +22,13 @@ const (
 	PathGroupDelete             = "/group/delete"
 	PathStatusSet               = "/status/set"
 	PathStatusDispatch          = "/status/dispatch"
-	PathArcDirectoryCreate      = "/arc/directory/create"
+	PathArcFolderCreate         = "/arc/folder/create"
 	PathUserDispatch            = "/user/dispatch"
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
 	PathRangeDispatch           = "/range/dispatch"
-	PathRangeKVCreate           = "/range/kv/create"
-	PathRangeKVDispatch         = "/range/kv/dispatch"
+	PathRangeMetadataCreate     = "/range/metadata/create"
+	PathRangeMetadataDispatch   = "/range/metadata/dispatch"
 	PathProjectDispatch         = "/project/dispatch"
 	PathSchematicDispatch       = "/schematic/dispatch"
 	PathSchematicSymbolDispatch = "/schematic/symbol/dispatch"
@@ -36,17 +40,20 @@ const (
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
 	PathColorDispatch           = "/color/dispatch"
-	PathCleanupRuleDispatch     = "/cleanup/rule/dispatch"
+	PathRetentionRuleDispatch   = "/retention/rule/dispatch"
 	PathEnumerationCreate       = "/enumeration/create"
 	PathEnumerationDelete       = "/enumeration/delete"
 	PathEnumerationDispatch     = "/enumeration/dispatch"
 	PathScaleCreate             = "/scale/create"
 	PathScaleDelete             = "/scale/delete"
 	PathScaleDispatch           = "/scale/dispatch"
+	PathTextStyleCreate         = "/text/style/create"
+	PathTextStyleDelete         = "/text/style/delete"
+	PathTextStyleDispatch       = "/text/style/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
-	PathArcDirectoryDispatch    = "/arc/directory/dispatch"
+	PathArcFolderDispatch       = "/arc/folder/dispatch"
 	PathViewDispatch            = "/view/dispatch"
 	PathSecretDispatch          = "/secret/dispatch"
 	PathCertificateDispatch     = "/certificate/dispatch"
@@ -77,18 +84,18 @@ const (
 // its own route. Channel create and delete stay out: they write Cesium, outside the
 // transaction.
 func (l *Layer) batchRoutes() batch.Routes {
-	return batch.Routes{
+	routes := batch.Routes{
 		PathGroupCreate:             batch.Route(l.Group.Create),
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
 		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
-		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
+		PathArcFolderCreate:         batch.Route(l.Arc.CreateFolder),
 		PathUserDispatch:            batch.Route(l.User.Dispatch),
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
-		PathRangeKVCreate:           batch.Route(l.KV.Create),
-		PathRangeKVDispatch:         batch.Route(l.KV.Dispatch),
+		PathRangeMetadataCreate:     batch.Route(l.RangeMetadata.Create),
+		PathRangeMetadataDispatch:   batch.Route(l.RangeMetadata.Dispatch),
 		PathProjectDispatch:         batch.Route(l.Project.Dispatch),
 		PathSchematicDispatch:       batch.Route(l.Schematic.Dispatch),
 		PathSchematicSymbolDispatch: batch.Route(l.Symbol.Dispatch),
@@ -100,22 +107,34 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
 		PathColorDispatch:           batch.Route(l.Color.Dispatch),
-		PathCleanupRuleDispatch:     batch.Route(l.Cleanup.Dispatch),
+		PathRetentionRuleDispatch:   batch.Route(l.Retention.Dispatch),
 		PathEnumerationCreate:       batch.Route(l.Enumeration.Create),
 		PathEnumerationDelete:       batch.Route(l.Enumeration.Delete),
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
 		PathScaleCreate:             batch.Route(l.Scale.Create),
 		PathScaleDelete:             batch.Route(l.Scale.Delete),
 		PathScaleDispatch:           batch.Route(l.Scale.Dispatch),
+		PathTextStyleCreate:         batch.Route(l.Text.Create),
+		PathTextStyleDelete:         batch.Route(l.Text.Delete),
+		PathTextStyleDispatch:       batch.Route(l.Text.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
-		PathArcDirectoryDispatch:    batch.Route(l.Arc.DispatchDirectory),
+		PathArcFolderDispatch:       batch.Route(l.Arc.DispatchFolder),
 		PathViewDispatch:            batch.Route(l.View.Dispatch),
 		PathSecretDispatch:          batch.Route(l.Secret.Dispatch),
 		PathCertificateDispatch:     batch.Route(l.Certificate.Dispatch),
 		PathICDCreate:               batch.Route(l.ICD.Create),
 		PathICDDispatch:             batch.Route(l.ICD.Dispatch),
+		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
+	}
+	maps.Copy(routes, l.deviceRoutes())
+	return routes
+}
+
+// deviceRoutes returns the part of batchRoutes for the records that tasks connect to.
+func (l *Layer) deviceRoutes() batch.Routes {
+	return batch.Routes{
 		PathLabJackDeviceDispatch:   batch.Route(l.LabJackDevice.Dispatch),
 		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
 		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
@@ -127,7 +146,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEtherCATSlaveDispatch:   batch.Route(l.EtherCATSlave.Dispatch),
 		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
 		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
-		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
 		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),

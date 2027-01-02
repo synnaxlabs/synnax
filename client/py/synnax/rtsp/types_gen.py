@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from typing import override as _override
 
-from synnax import task
+from pydantic import Field
+
+from synnax import channel as channel_, task
 from synnax.rtsp import camera
 
 
@@ -31,12 +33,18 @@ class ReadConfig(task.PersistConfig):
 
     Attributes:
         device: Is the key of the RTSP camera to read from, if any.
-        path: Is the path of the stream to read. The camera binds it to the channel that
-            receives the video.
+        path: Is the path of one stream of the camera, with its query, such as
+            /Streaming/Channels/101.
+        channel: Is the channel that holds the frames of the stream.
+        channel_name: Is the path of the channel that a deploy creates, such as
+            pad.camera_1: its folders, then its name. Empty, or a path that ends in a
+            dot, gives the channel its default name.
     """
 
     device: camera.Key | None = None
-    path: str = ""
+    path: str = Field(pattern="^(/[!$-~]*)?$", default="")
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    channel_name: str = ""
 
     @_override
     def __hash__(self) -> int:

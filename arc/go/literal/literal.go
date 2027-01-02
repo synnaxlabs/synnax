@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,12 +49,12 @@ func Parse(
 	targetType types.Type,
 ) (ParsedValue, error) {
 	if num := literal.NumericLiteral(); num != nil {
-		return ParseNumeric(num, targetType)
+		return ParseNumericSigned(num, num.MINUS() != nil, targetType)
 	}
 	if str := parser.StringTerminal(literal); str != nil {
 		return ParseString(str.GetText(), targetType)
 	}
-	if series := literal.SeriesLiteral(); series != nil {
+	if literal.SeriesLiteral() != nil {
 		return ParsedValue{}, codes.InvalidLiteral.Errorf(
 			"series literals not supported for default values",
 		)
@@ -142,26 +142,27 @@ func IsConstant(expr parser.IExpressionContext) bool {
 	return err == nil && !FmtStrHasPlaceholder(segments)
 }
 
-// ParseNumeric parses a numeric literal (integer or float, with optional unit suffix)
-// and returns its value and type.
-// It validates that the value fits within the target type's range and rejects lossy
-// conversions.
-// If a unit suffix is present (e.g., "300ms"), unit conversion is applied.
-func ParseNumeric(
-	numLit parser.INumericLiteralContext,
-	targetType types.Type,
-) (ParsedValue, error) {
-	return ParseNumericSigned(numLit, numLit.MINUS() != nil, targetType)
-}
-
-// ParseNumericSigned parses numLit's magnitude and applies negate before the range
-// check and unit scaling, so type minimums like -128 for i8 fit and negated units keep
-// sign.
+// ParseNumericSigned parses the magnitude of a numeric literal (integer or float, with
+// an optional unit suffix), and applies negate before the range check and unit scaling,
+// so type minimums like -128 for i8 fit and negated units keep their sign. It rejects a
+// value outside the range of targetType, a lossy conversion, and a series, channel,
+// string, or bool target.
 func ParseNumericSigned(
 	numLit parser.INumericLiteralContext,
 	negate bool,
 	targetType types.Type,
 ) (ParsedValue, error) {
+	if !takesNumber(targetType) {
+		source := "integer"
+		if numLit.FLOAT_LITERAL() != nil {
+			source = "float"
+		}
+		return ParsedValue{}, codes.TypeMismatch.Errorf(
+			"cannot assign %s to %s",
+			source,
+			targetType,
+		)
+	}
 	if intLit := numLit.INTEGER_LITERAL(); intLit != nil {
 		return parseIntegerMagnitude(numLit, intLit.GetText(), negate, targetType)
 	}
@@ -169,6 +170,12 @@ func ParseNumericSigned(
 		return parseFloatMagnitude(numLit, floatLit.GetText(), negate, targetType)
 	}
 	return ParsedValue{}, codes.InvalidLiteral.Errorf("unknown numeric literal")
+}
+
+// takesNumber reports whether a numeric literal can be a value of t.
+func takesNumber(t types.Type) bool {
+	return t.Kind != types.KindSeries && t.Kind != types.KindChan &&
+		t.Kind != types.KindString && t.Kind != types.KindBool
 }
 
 func parseIntegerMagnitude(
@@ -372,6 +379,82 @@ func Convert(
 	return convertFloat(telem.CastNumeric[float64](value), from, targetType)
 }
 
+// Coerce returns value, the configured value of a param of type t, as the Go value that
+// a literal of t parses to. A number is in the unit of t, and a channel takes its key.
+// Coerce returns an error for a value of another kind, a number out of the range of t,
+// and a fraction for an integer. As in the C++ runtime, a bool takes a number. A float
+// type rounds to its precision, and a float that is not finite becomes its text, as in
+// types.EncodeFloat. A value of a type with no such literal, such as a series, stays as
+// it is.
+func Coerce(value any, t types.Type) (any, error) {
+	switch {
+	case t.Kind == types.KindChan:
+		t = types.U32()
+	case t.IsFloat():
+		value = types.DecodeValue(value, t)
+	}
+	v := reflect.ValueOf(value)
+	f, isNumber := asFloat64(v)
+	switch {
+	case t.IsInteger():
+		if isNumber {
+			parsed, err := coerceInteger(value, f, t)
+			return parsed.Value, err
+		}
+	case t.IsFloat():
+		if !xmath.Finite(f) {
+			return types.EncodeFloat(f), nil
+		}
+		if isNumber {
+			parsed, err := parseFloatLiteral(f, t)
+			return parsed.Value, err
+		}
+	case t.Kind == types.KindBool:
+		if isNumber {
+			return f != 0, nil
+		}
+		if v.Kind() == reflect.Bool {
+			return v.Bool(), nil
+		}
+	case t.Kind == types.KindString:
+		if v.Kind() == reflect.String {
+			return v.String(), nil
+		}
+	default:
+		return value, nil
+	}
+	return nil, codes.TypeMismatch.Errorf("cannot use %#v as %s", value, t)
+}
+
+// coerceInteger is Coerce for a number and an integer type. f is value as a float64.
+func coerceInteger(value any, f float64, t types.Type) (ParsedValue, error) {
+	if u, ok := value.(uint64); ok && t.Kind == types.KindU64 {
+		return ParsedValue{Value: u, Type: t}, nil
+	}
+	i, ok := asInt64(value)
+	if !ok && f == math.Trunc(f) && f >= math.MinInt64 && f < math.MaxInt64 {
+		i, ok = int64(f), true
+	}
+	if !ok {
+		return parseFloatLiteral(f, t)
+	}
+	return parseIntegerLiteral(i, t)
+}
+
+// asFloat64 returns v as a float64. It returns false when v is no number.
+func asFloat64(v reflect.Value) (float64, bool) {
+	switch {
+	case v.CanInt():
+		return float64(v.Int()), true
+	case v.CanUint():
+		return float64(v.Uint()), true
+	case v.CanFloat():
+		return v.Float(), true
+	default:
+		return 0, false
+	}
+}
+
 // asInt64 returns value as an int64 when it is an integer that fits.
 func asInt64(value any) (int64, bool) {
 	v := reflect.ValueOf(value)
@@ -470,7 +553,7 @@ func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, er
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -537,7 +620,7 @@ func parseFloatLiteral(value float64, targetType types.Type) (ParsedValue, error
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -589,7 +672,7 @@ func convertToTargetKind(
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + targetType.Kind.String())
 	}
@@ -629,7 +712,7 @@ func toIntegerKind(value float64, t types.Type) (ParsedValue, bool) {
 		types.KindChan, types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 		fallthrough
 	default:
 		panic(t.String() + " is not an integer type")
