@@ -1553,8 +1553,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Builds a batch request that creates the docs, as {@link createDocs} does. Dispatches
-   * to the docs wait for the batch.
+   * Builds a batch request that creates the docs, as {@link createDocs} does.
+   * Dispatches to the docs wait for the batch.
    * @param payload - Returns the payload of the endpoint for the dispatch key.
    * @param docsOf - Returns the created docs from the response, as in {@link create}.
    */
