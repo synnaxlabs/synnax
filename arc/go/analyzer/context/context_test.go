@@ -48,6 +48,20 @@ var _ = Describe("Context", func() {
 		})
 	})
 
+	DescribeTable("WithConfig",
+		func(ctx SpecContext, cfg parser.Config, lateUnits bool) {
+			root := analyzerContext.NewRoot(ctx, testutil.NewMockAST(1), nil)
+			child := root.WithConfig(cfg)
+			Expect(child.Config).To(Equal(cfg))
+			Expect(child.Constraints).To(BeIdenticalTo(root.Constraints))
+			Expect(root.Constraints.LateUnits).To(Equal(lateUnits))
+		},
+		Entry("Should fix the unit of a literal at once by default",
+			parser.Config{}, false),
+		Entry("Should leave the unit of a literal open with the unit rules of 0.62",
+			parser.Config{UnitlessProducts: true}, true),
+	)
+
 	Describe("ResolveName", func() {
 		It("Should resolve a name in the scope", func(specCtx SpecContext) {
 			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
