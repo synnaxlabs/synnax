@@ -88,6 +88,11 @@ const configureStoreInternal = async <
     middleware: configureMiddleware(middleware, runtime, debug),
   });
 
+  // A window whose page failed before it made a store cannot report its own close.
+  if (runtime.isMain())
+    await runtime.onWindowDestroyed((label) =>
+      store?.dispatch(closeWindow({ key: label })),
+    );
   await syncInitial(store.getState().drift, store.dispatch, runtime, debug);
   const label = runtime.label();
   store.dispatch(

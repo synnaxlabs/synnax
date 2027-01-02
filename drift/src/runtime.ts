@@ -61,6 +61,11 @@ export interface Properties {
   label: () => string;
   /** Calls the provided function when the current window is closing. */
   onCloseRequested: (cb: () => void) => void;
+  /**
+   * Calls the provided function with the label of each other window that goes away
+   * without a call to close on this runtime.
+   */
+  onWindowDestroyed: (cb: (label: string) => void) => Promise<void>;
   listLabels: () => Promise<string[]>;
   getProps: () => Promise<Omit<WindowProps, "key">>;
 }

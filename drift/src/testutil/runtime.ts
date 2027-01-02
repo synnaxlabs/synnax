@@ -57,6 +57,8 @@ export class MockRuntime<
     this.requestClosure = cb;
   }
 
+  async onWindowDestroyed(): Promise<void> {}
+
   async listLabels(): Promise<string[]> {
     return [];
   }
