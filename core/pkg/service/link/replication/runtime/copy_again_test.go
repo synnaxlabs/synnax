@@ -43,7 +43,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		keys  channel.Keys
 
 		all = detail{
-			Samples: replication.Samples{Variant: replication.AllSamples{}},
+			Variant: replication.AllSamples{},
 			values:  []int64{1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24},
 		}
 		eachFourth = detail{

@@ -97,7 +97,7 @@ func within(ranges []telem.TimeRange, tr telem.TimeRange) []telem.TimeRange {
 
 // overlap returns the parts of ranges in others. Both are in time order.
 func overlap(ranges, others []telem.TimeRange) []telem.TimeRange {
-	parts := []telem.TimeRange{}
+	parts := make([]telem.TimeRange, 0, len(others))
 	for _, tr := range others {
 		parts = append(parts, within(ranges, tr)...)
 	}

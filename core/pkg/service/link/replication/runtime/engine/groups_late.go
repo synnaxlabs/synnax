@@ -109,37 +109,45 @@ func (s *groupSender) missing(
 	return missing, nil
 }
 
-// wholeGroups returns r, a part of stretch, without the groups that go on outside r. A
-// stretch here holds no part of a group from outside it.
+// wholeGroups returns r, a part of stretch, without the groups that go on outside r, or
+// an empty range when no group starts in r. A stretch here holds no part of a group
+// from outside it.
 func (s *groupSender) wholeGroups(
 	ctx context.Context, key channel.Key, r, stretch telem.TimeRange,
 ) (telem.TimeRange, error) {
-	keys := channel.Keys{key}
+	var err error
 	if r.Start > stretch.Start {
-		before, err := s.parts(ctx, keys, r.Start)
-		if err != nil {
+		if r.Start, err = s.firstStart(ctx, key, r); err != nil || r.Start >= r.End {
 			return r, err
-		}
-		if !before[key].whole {
-			first, err := s.findStarts(ctx, keys, r, false)
-			if err != nil {
-				return r, err
-			}
-			next, ok := first[key]
-			if !ok {
-				return telem.TimeRange{}, nil
-			}
-			r.Start = next.at
 		}
 	}
 	if r.End < stretch.End {
-		last, err := s.parts(ctx, keys, r.End)
+		last, err := s.parts(ctx, channel.Keys{key}, r.End)
 		if err != nil {
 			return r, err
 		}
 		r.End = last[key].from(r.End)
 	}
 	return r, nil
+}
+
+// firstStart returns where the first group in r starts, or the end of r when none does.
+func (s *groupSender) firstStart(
+	ctx context.Context, key channel.Key, r telem.TimeRange,
+) (telem.TimeStamp, error) {
+	keys := channel.Keys{key}
+	before, err := s.parts(ctx, keys, r.Start)
+	if err != nil || before[key].whole {
+		return r.Start, err
+	}
+	starts, err := s.findStarts(ctx, keys, r, false)
+	if err != nil {
+		return r.Start, err
+	}
+	if first, ok := starts[key]; ok {
+		return first.at, nil
+	}
+	return r.End, nil
 }
 
 // replace makes the values of groups again on the copies. It returns false when the
