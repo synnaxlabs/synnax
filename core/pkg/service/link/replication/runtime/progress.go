@@ -947,6 +947,15 @@ func (p *progress) details() Details {
 	return d
 }
 
+// owes reports whether the other Core misses older samples now.
+func (p *progress) owes() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return lo.SomeBy(p.fills.All(), func(f late.Fill) bool {
+		return p.copiesLocked(f.Channel)
+	})
+}
+
 // copiesLocked reports whether the other Core has a copy of the channel with key that
 // the worker keeps up to date. p.mu must be held.
 func (p *progress) copiesLocked(key channel.Key) bool {

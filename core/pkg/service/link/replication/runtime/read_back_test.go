@@ -842,7 +842,7 @@ var _ = Describe("Read back", func() {
 		) {
 			to := missed(ctx, true)
 			here.runtime.StopReadBack(ctx, to)
-			isCopied := HaveField("Message", "Every sample is copied")
+			isCopied := HaveField("Message", "Nothing waits to be copied")
 			says(ctx, to, isCopied)
 			here.reopen(ctx)
 			here.awaitPolicies(ctx)
@@ -879,7 +879,7 @@ var _ = Describe("Read back", func() {
 			here.store(ctx, keys, 4)
 			here.arrive(ctx, other, keys, 1, 2, 3, 4)
 			says(ctx, next, SatisfyAll(
-				HaveField("Message", "Every sample is copied"),
+				HaveField("Message", "Nothing waits to be copied"),
 				HaveField("Description", Not(ContainSubstring("back"))),
 			))
 		})

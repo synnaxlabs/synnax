@@ -235,6 +235,9 @@ Destination struct {
 - **Hold**: A retention rule keeps what a copy still has to send, also when nothing of
   the channel crossed yet. The status names the hold and its reason. A full disk does
   not hold, and the status names the time that the copy lacks.
+- **Status**: It says what waits to be copied, and not what a copy holds. A copy keeps
+  what the policy said when the samples crossed. While a copy starts, and after a change
+  of what it covers, the status says that this Core still compares.
 - **Averages and extremes** (Phase 17): A rule can send the average, or the minimum and
   maximum, of each N samples. They come from stored samples, in whole groups, so they
   arrive some seconds later. A group is made again when its samples change. The copy
