@@ -241,8 +241,8 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue("X-API-Key");
-    fireEvent.click(screen.getByText("Query parameter"));
-    fireEvent.change(await screen.findByLabelText(/^Name \*/), {
+    fireEvent.click(screen.getByText("API key (query)"));
+    fireEvent.change(await screen.findByLabelText(/^Parameter \*/), {
       target: { value: "api_key" },
     });
     await submitAndPass(server.rack);
@@ -327,6 +327,45 @@ describe("HTTP.Server.useConnectModal", () => {
     created.push(key);
     const server = await client.http.servers.retrieve({ key });
     expect(server.auth).toEqual({ type: "basic", username: "ops" });
+  });
+
+  it("should keep the username and password when the login changes to Digest", async () => {
+    const password = await createSecret(client, secrets);
+    const server = await createServer({
+      auth: { type: "basic", username: "ops", password: password.key },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByText(password.name);
+    fireEvent.click(screen.getByText("Username (Digest)"));
+    expect(await screen.findByDisplayValue("ops")).toBeTruthy();
+    expect(await screen.findByText(password.name)).toBeTruthy();
+    await submitAndPass(server.rack);
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({
+      type: "digest",
+      username: "ops",
+      password: password.key,
+    });
+  });
+
+  it("should show the Digest login of a server and change it to basic", async () => {
+    const server = await createServer({ auth: { type: "digest", username: "ops" } });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByDisplayValue("ops")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Username" }));
+    await submitAndPass(server.rack);
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({ type: "basic", username: "ops" });
   });
 
   it("should save no password once the user clears it", async () => {

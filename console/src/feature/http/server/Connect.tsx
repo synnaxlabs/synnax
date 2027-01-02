@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,7 +47,12 @@ const SecurityFields = (): ReactElement => {
   const rack = Form.useFieldValue(formPath.rack);
   return (
     <>
-      <HTTP.AuthenticationField path={formPath.auth} rack={rack} name={name} />
+      <HTTP.AuthenticationField
+        path={formPath.auth}
+        rack={rack}
+        name={name}
+        allowDigest
+      />
       <TLS.EncryptionField path={formPath.transport} rack={rack} name={name} />
     </>
   );
