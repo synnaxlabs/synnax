@@ -19,16 +19,25 @@ import {
   appliedZ,
   type Destination,
   destinationZ,
-  type New,
   type PolicyKey,
   type Preview,
   previewZ,
+  type ProjectPair,
+  projectPairZ,
+  type ProjectPreview,
+  projectPreviewZ,
+  type Rule,
   ruleZ,
 } from "@/replication/types.gen";
 
 const appliedReqZ = z.object({ keys: channel.keyZ.array() });
 const appliedResZ = z.object({ applied: appliedZ.array() });
 const previewReqZ = z.object({ rule: ruleZ });
+const previewProjectsReqZ = z.object({
+  rule: ruleZ,
+  projects: projectPairZ.array().optional(),
+});
+const previewProjectsResZ = z.object({ projects: projectPreviewZ.array() });
 const retrieveDestinationsReqZ = z.object({
   links: link.keyZ.array().optional(),
   cluster: z.uuid().optional(),
@@ -44,10 +53,13 @@ const stopReadBackReqZ = z.object({ link: link.keyZ });
 const emptyResZ = z.object({});
 
 /** What a rule would copy. It needs `everything`, or at least one of `targets`. */
-export interface PreviewInput extends Omit<New, "policy"> {
+export interface PreviewInput extends Omit<z.input<typeof ruleZ>, "policy"> {
   /** The policy whose saved rule this one replaces. Absent for a new policy. */
   policy?: PolicyKey;
 }
+
+const parseRule = ({ policy = uuid.create(), ...rule }: PreviewInput): Rule =>
+  zod.parse(ruleZ, { ...rule, policy }, { label: "replication rule" });
 
 /** Selects the links whose destinations to read. */
 export type RetrieveDestinationsParams = z.input<typeof retrieveDestinationsReqZ>;
@@ -87,13 +99,40 @@ export class Client {
    * @throws {AccessDeniedError} if the caller may not read the link, or the samples
    * that the rule copies.
    */
-  async preview({ policy = uuid.create(), ...rule }: PreviewInput): Promise<Preview> {
+  async preview(rule: PreviewInput): Promise<Preview> {
     return await this.cfg.unary.send(
       "/link/replication/rule/preview",
-      { rule: zod.parse(ruleZ, { ...rule, policy }, { label: "replication rule" }) },
+      { rule: parseRule(rule) },
       previewReqZ,
       previewZ,
     );
+  }
+
+  /**
+   * Returns where on the other Core the copies of a rule would go: one entry for each
+   * project of this Core with a channel that the rule copies, and how many paths there
+   * are taken. It asks the other Core. Saves and copies nothing.
+   * @param rule - The rule, as for {@link preview}.
+   * @param projects - Takes the place of the projects picked for the link. Absent for
+   * the picked ones.
+   * @throws {PathError} if the rule is not valid, or if two entries of projects hold
+   * the same project.
+   * @throws {LinkDownError} if the link is down.
+   * @throws {ValidationError} if the link leads back to this Core.
+   * @throws {AccessDeniedError} if the caller may not read the link, or the samples
+   * that the rule copies.
+   */
+  async previewProjects(
+    rule: PreviewInput,
+    projects?: ProjectPair[],
+  ): Promise<ProjectPreview[]> {
+    const res = await this.cfg.unary.send(
+      "/link/replication/rule/preview_projects",
+      { rule: parseRule(rule), projects },
+      previewProjectsReqZ,
+      previewProjectsResZ,
+    );
+    return res.projects;
   }
 
   /**

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
@@ -25,6 +26,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 	"reflect"
 	"strconv"
+	"uuid"
 )
 
 // Key is the key of a replication rule.
@@ -424,6 +426,215 @@ func (p Preview) Validate() error {
 	return v.Error()
 }
 
+// ProjectTargetType is the "type" value that selects a variant of ProjectTarget.
+type ProjectTargetType string
+
+const (
+	// GlobalProjectTargetType is the Global tier.
+	GlobalProjectTargetType ProjectTargetType = "global"
+	// MadeProjectTargetType is a project that the copies create.
+	MadeProjectTargetType ProjectTargetType = "made"
+	// ExistingProjectTargetType is a project that the other Core has.
+	ExistingProjectTargetType ProjectTargetType = "existing"
+	// GoneProjectTargetType is a project that the other Core does not have any more, or
+	// that the user of the link cannot see. Nothing is copied until a person picks
+	// another one.
+	GoneProjectTargetType ProjectTargetType = "gone"
+)
+
+// ProjectTargetVariant is implemented by every ProjectTarget variant.
+type ProjectTargetVariant interface {
+	isProjectTargetVariant()
+}
+
+// GlobalProjectTarget is the Global tier.
+type GlobalProjectTarget struct {
+}
+
+func (GlobalProjectTarget) isProjectTargetVariant() {}
+
+// MadeProjectTarget is a project that the copies create.
+type MadeProjectTarget struct {
+	// Name is the name of the project.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (MadeProjectTarget) isProjectTargetVariant() {}
+
+// ExistingProjectTarget is a project that the other Core has.
+type ExistingProjectTarget struct {
+	// Key is the key of the project on the other Core.
+	Key uuid.UUID `json:"key" msgpack:"key"`
+	// Name is the name of the project on the other Core.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (ExistingProjectTarget) isProjectTargetVariant() {}
+
+// GoneProjectTarget is a project that the other Core does not have any more, or that
+// the user of the link cannot see. Nothing is copied until a person picks another one.
+type GoneProjectTarget struct {
+}
+
+func (GoneProjectTarget) isProjectTargetVariant() {}
+
+// ProjectTarget is where on the other Core the copies of the channels of a project go.
+type ProjectTarget struct {
+	Variant ProjectTargetVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u ProjectTarget) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case GlobalProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			GlobalProjectTarget
+		}{Type: GlobalProjectTargetType, GlobalProjectTarget: v})
+	case MadeProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			MadeProjectTarget
+		}{Type: MadeProjectTargetType, MadeProjectTarget: v})
+	case ExistingProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			ExistingProjectTarget
+		}{Type: ExistingProjectTargetType, ExistingProjectTarget: v})
+	case GoneProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			GoneProjectTarget
+		}{Type: GoneProjectTargetType, GoneProjectTarget: v})
+	default:
+		return errors.Newf("ProjectTarget: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *ProjectTarget) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type ProjectTargetType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case GlobalProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			GlobalProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GlobalProjectTarget
+	case MadeProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			MadeProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MadeProjectTarget
+	case ExistingProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			ExistingProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ExistingProjectTarget
+	case GoneProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			GoneProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GoneProjectTarget
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"ProjectTarget: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u ProjectTarget) Type() ProjectTargetType {
+	switch u.Variant.(type) {
+	case GlobalProjectTarget:
+		return GlobalProjectTargetType
+	case MadeProjectTarget:
+		return MadeProjectTargetType
+	case ExistingProjectTarget:
+		return ExistingProjectTargetType
+	case GoneProjectTarget:
+		return GoneProjectTargetType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u ProjectTarget) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
+// TakenPath is a path on the other Core that a copy needs and cannot have.
+type TakenPath struct {
+	// Path is the path on the other Core. The name of its project comes first.
+	Path string `json:"path" msgpack:"path"`
+	// Reason says what has the path, and what a person can do.
+	Reason string `json:"reason" msgpack:"reason"`
+}
+
+// ProjectPreview is what a rule does on the other Core with the channels of one project
+// of this Core.
+type ProjectPreview struct {
+	// Project is the project on this Core. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Name is the name of the project on this Core.
+	Name string `json:"name" msgpack:"name"`
+	// Channels is how many channels of the project the rule copies.
+	Channels uint32 `json:"channels" msgpack:"channels"`
+	// To is where the copies go.
+	To ProjectTarget `json:"to" msgpack:"to"`
+	// Taken is how many of the channels cannot have their path there.
+	Taken uint32 `json:"taken" msgpack:"taken"`
+	// First is the first path that is taken. Absent when each one is free.
+	First *TakenPath `json:"first,omitzero" msgpack:"first,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p ProjectPreview) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(p.To.Validate(), "to") })
+	return v.Error()
+}
+
 // OutcomeType is the "type" value that selects a variant of Outcome.
 type OutcomeType string
 
@@ -629,8 +840,8 @@ type Where struct {
 	Links []link.Key `json:"links,omitzero" msgpack:"links,omitempty"`
 	// Targets matches the rules of the given projects, folders, and channels.
 	Targets []resource.ID `json:"targets,omitzero" msgpack:"targets,omitempty"`
-	// Everything matches the rules that copy everything, or the others when false.
-	Everything *bool `json:"everything,omitzero" msgpack:"everything,omitempty"`
+	// Everything selects by everything.
+	Everything *filter.Bool `json:"everything,omitzero" msgpack:"everything,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

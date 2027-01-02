@@ -217,6 +217,20 @@ func (p *placement) nameOf(here project.Key) string {
 // newPlacement returns a placement of what the policies of the link with key copy,
 // which plans nothing yet.
 func (c Config) newPlacement(ctx context.Context, key link.Key) (*placement, error) {
+	return c.newPlacementOf(ctx, key, func(
+		snap gorp.Snapshot,
+	) (replication.Resolution, error) {
+		return c.Replication.Resolve(ctx, snap, key)
+	})
+}
+
+// newPlacementOf returns a placement of what resolve returns, for the link with key,
+// which plans nothing yet.
+func (c Config) newPlacementOf(
+	ctx context.Context,
+	key link.Key,
+	resolve func(snap gorp.Snapshot) (replication.Resolution, error),
+) (*placement, error) {
 	p := &placement{core: c.ClusterKey, takenAt: make(map[string]int)}
 	var projects []project.Project
 	if err := c.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
@@ -231,7 +245,7 @@ func (c Config) newPlacement(ctx context.Context, key link.Key) (*placement, err
 		if p.destination, err = c.Replication.Destination(ctx, snap, key); err != nil {
 			return err
 		}
-		res, err := c.Replication.Resolve(ctx, snap, key)
+		res, err := resolve(snap)
 		if err != nil {
 			return err
 		}

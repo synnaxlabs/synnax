@@ -15,5 +15,4 @@ export const LINES: Lines = {
   links: ({ link }, links) => links.includes(link),
   targets: ({ targets: held }, targets) =>
     targets.some((t) => held.some((h) => resource.idsEqual(t, h))),
-  everything: (rule, everything) => rule.everything === everything,
 };

@@ -247,19 +247,55 @@ func (s *Service) Preview(
 	ctx context.Context,
 	req PreviewRequest,
 ) (PreviewResponse, error) {
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if err := s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
-			Subject: auth.GetSubject(ctx),
-			Action:  access.ActionRetrieve,
-			Objects: []resource.ID{link.ResourceID(req.Rule.Link)},
-		}); err != nil {
-			return err
-		}
-		return s.enforceRead(ctx, snap, req.Rule)
-	}); err != nil {
+	if err := s.enforcePreview(ctx, req.Rule); err != nil {
 		return PreviewResponse{}, err
 	}
 	return s.cfg.Runtime.Preview(ctx, req.Rule)
+}
+
+// enforcePreview returns an error that wraps access.ErrDenied when the subject of ctx
+// cannot retrieve the link of r or the samples that r copies.
+func (s *Service) enforcePreview(ctx context.Context, r replication.Rule) error {
+	return s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if err := s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{link.ResourceID(r.Link)},
+		}); err != nil {
+			return err
+		}
+		return s.enforceRead(ctx, snap, r)
+	})
+}
+
+// PreviewProjectsRequest is a request for where the copies of a rule would go.
+type PreviewProjectsRequest struct {
+	// Rule is the rule to preview, as in PreviewRequest.
+	Rule replication.Rule `json:"rule"`
+	// Projects take the place of the projects that a person picked for the link. Absent
+	// for the picked ones.
+	Projects []replication.ProjectPair `json:"projects,omitzero"`
+}
+
+// PreviewProjectsResponse is a response to a PreviewProjectsRequest.
+type PreviewProjectsResponse struct {
+	// Projects holds one entry for each project of this Core with a channel that the
+	// rule copies.
+	Projects []replication.ProjectPreview `json:"projects"`
+}
+
+// PreviewProjects returns where on the other Core the copies of the rule of req would
+// go. It reads that Core as the user of the link, and changes nothing. The subject
+// needs the rights of Preview.
+func (s *Service) PreviewProjects(
+	ctx context.Context,
+	req PreviewProjectsRequest,
+) (PreviewProjectsResponse, error) {
+	if err := s.enforcePreview(ctx, req.Rule); err != nil {
+		return PreviewProjectsResponse{}, err
+	}
+	projects, err := s.cfg.Runtime.PreviewProjects(ctx, req.Rule, req.Projects)
+	return PreviewProjectsResponse{Projects: projects}, err
 }
 
 var _ bind.Named = RetrieveRequest{}

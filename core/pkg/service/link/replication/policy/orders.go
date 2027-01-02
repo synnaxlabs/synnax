@@ -53,7 +53,7 @@ func (s *Service) Orders(
 	if err := s.NewRetrieve().Entries(&policies).Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	if err := gorp.BindSlice(s.gone.NewRetrieve(), &gone).Exec(ctx, snap); err != nil {
+	if err := gorp.BindValues(s.gone.NewRetrieve(), &gone).Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	orders := make([]replication.Order, 0, len(policies)+len(gone))

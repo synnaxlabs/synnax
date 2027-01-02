@@ -512,6 +512,8 @@ type Transport struct {
 	ReplicationPolicyDispatch freighter.UnaryServer[replicationpolicy.DispatchRequest, struct{}]
 	// ReplicationRulePreview returns what a replication rule would change.
 	ReplicationRulePreview freighter.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]
+	// ReplicationRulePreviewProjects returns where the copies of a rule would go.
+	ReplicationRulePreviewProjects freighter.UnaryServer[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse]
 	// ReplicationRuleApplied returns what the rules of each link do with channels.
 	ReplicationRuleApplied freighter.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]
 	// ReplicationDestinationRetrieve returns what holds for other Cores as a whole.
@@ -1190,6 +1192,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ReplicationPolicyDelete,
 		t.ReplicationPolicyDispatch,
 		t.ReplicationRulePreview,
+		t.ReplicationRulePreviewProjects,
 		t.ReplicationRuleApplied,
 		t.ReplicationDestinationRetrieve,
 		t.ReplicationDestinationSet,
@@ -1801,6 +1804,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.ReplicationRuleRetrieve, l.Replication.Retrieve)
 	t.ReplicationRuleDelete.BindHandler(bind.Write(l.binder, l.Replication.Delete))
 	t.ReplicationRulePreview.BindHandler(l.Replication.Preview)
+	t.ReplicationRulePreviewProjects.BindHandler(l.Replication.PreviewProjects)
 	bind.Retrieve(l.binder, t.ReplicationRuleApplied, l.Replication.Applied)
 	bind.Retrieve(
 		l.binder,

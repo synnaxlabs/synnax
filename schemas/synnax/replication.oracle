@@ -75,6 +75,7 @@ Rule struct {
             is true when the rule copies every channel of this Core that no nearer rule
             of the link covers. A link has at most one such rule.
         """
+        @filter
     }
     targets    resource.ID[] {
         @doc value     """
@@ -332,6 +333,74 @@ Preview struct {
     @doc value "is what a replication rule changes."
 }
 
+ProjectTarget union on type {
+    global {
+        @doc value "is the Global tier."
+    }
+    made {
+        name string {
+            @doc value "is the name of the project."
+        }
+
+        @doc value "is a project that the copies create."
+    }
+    existing {
+        key  uuid   {
+            @doc value "is the key of the project on the other Core."
+        }
+        name string {
+            @doc value "is the name of the project on the other Core."
+        }
+
+        @doc value "is a project that the other Core has."
+    }
+    gone {
+        @doc value """
+            is a project that the other Core does not have any more, or that the user of
+            the link cannot see. Nothing is copied until a person picks another one.
+        """
+    }
+
+    @doc value "is where on the other Core the copies of the channels of a project go."
+}
+
+TakenPath struct {
+    path   string {
+        @doc value "is the path on the other Core. The name of its project comes first."
+    }
+    reason string {
+        @doc value "says what has the path, and what a person can do."
+    }
+
+    @doc value "is a path on the other Core that a copy needs and cannot have."
+}
+
+ProjectPreview struct {
+    project  project.Key?  {
+        @doc value "is the project on this Core. Absent for the Global tier."
+    }
+    name     string        {
+        @doc value "is the name of the project on this Core."
+    }
+    channels uint32        {
+        @doc value "is how many channels of the project the rule copies."
+    }
+    to       ProjectTarget {
+        @doc value "is where the copies go."
+    }
+    taken    uint32        {
+        @doc value "is how many of the channels cannot have their path there."
+    }
+    first    TakenPath?    {
+        @doc value "is the first path that is taken. Absent when each one is free."
+    }
+
+    @doc value """
+        is what a rule does on the other Core with the channels of one project of this
+        Core.
+    """
+}
+
 Outcome union on type {
     copied {
         rule Key {
@@ -383,9 +452,7 @@ Where filter Rule {
     targets    resource.ID[] {
         @doc value "matches the rules of the given projects, folders, and channels."
     }
-    everything bool          {
-        @doc value "matches the rules that copy everything, or the others when false."
-    }
+    everything
 
     @doc value         "is a filter that selects replication rules."
     @go request_output "core/pkg/api/link/replication"

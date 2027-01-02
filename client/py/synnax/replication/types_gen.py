@@ -39,6 +39,18 @@ class ProjectPair(BaseModel):
     there: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
 
 
+class TakenPath(BaseModel):
+    """Is a path on the other Core that a copy needs and cannot have.
+
+    Attributes:
+        path: Is the path on the other Core. The name of its project comes first.
+        reason: Says what has the path, and what a person can do.
+    """
+
+    path: str
+    reason: str
+
+
 class AllSamples(BaseModel):
     """Is every sample."""
 
@@ -103,6 +115,42 @@ Result = Annotated[
 ]
 
 
+class GlobalProjectTarget(BaseModel):
+    """Is the Global tier."""
+
+    type: Literal["global"] = "global"
+
+
+class MadeProjectTarget(BaseModel):
+    """Is a project that the copies create."""
+
+    type: Literal["made"] = "made"
+    name: str
+
+
+class ExistingProjectTarget(BaseModel):
+    """Is a project that the other Core has."""
+
+    type: Literal["existing"] = "existing"
+    key: UUID
+    name: str
+
+
+class GoneProjectTarget(BaseModel):
+    """Is a project that the other Core does not have any more, or that the user of the
+    link cannot see. Nothing is copied until a person picks another one.
+    """
+
+    type: Literal["gone"] = "gone"
+
+
+# Is where on the other Core the copies of the channels of a project go.
+ProjectTarget = Annotated[
+    GlobalProjectTarget | MadeProjectTarget | ExistingProjectTarget | GoneProjectTarget,
+    Field(discriminator="type"),
+]
+
+
 class Where(BaseModel):
     """Is a filter that selects replication rules.
 
@@ -113,7 +161,7 @@ class Where(BaseModel):
         key: Selects by key.
         links: Matches the rules of the given links.
         targets: Matches the rules of the given projects, folders, and channels.
-        everything: Matches the rules that copy everything, or the others when false.
+        everything: Selects by everything.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -124,7 +172,7 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     links: list[link_.Key] | None = None
     targets: list[resource.ID] | None = None
-    everything: bool | None = None
+    everything: filter.Bool | None = None
 
     @field_validator("links", "targets", mode="before")
     @classmethod
@@ -143,7 +191,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "links": link_.Key | list[link_.Key],
         "targets": resource.ID | list[resource.ID],
-        "everything": bool,
+        "everything": filter.BoolInput,
     },
     total=False,
 )
@@ -191,25 +239,6 @@ Outcome = Annotated[
     CopiedOutcome | LeftOutOutcome | RefusedOutcome | UncoveredOutcome,
     Field(discriminator="type"),
 ]
-
-
-class Taken(BaseModel):
-    """Is the newest order of a policy that this Core did. It stays when a person
-    deletes the rule here, so the rule comes back only when the policy is saved again.
-
-    Attributes:
-        policy: Is the key of the policy.
-        link: Is the key of the link to the Core that holds the policy.
-        saved: Is when that Core saved the policy, or deleted it.
-    """
-
-    policy: PolicyKey
-    link: link_.Key
-    saved: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.policy)
 
 
 class Destination(BaseModel):
@@ -327,6 +356,27 @@ class Answer(BaseModel):
 
     policy: PolicyKey
     result: Result
+
+
+class ProjectPreview(BaseModel):
+    """Is what a rule does on the other Core with the channels of one project of this
+    Core.
+
+    Attributes:
+        project: Is the project on this Core. Absent for the Global tier.
+        name: Is the name of the project on this Core.
+        channels: Is how many channels of the project the rule copies.
+        to: Is where the copies go.
+        taken: Is how many of the channels cannot have their path there.
+        first: Is the first path that is taken. Absent when each one is free.
+    """
+
+    project: project_.Key | None = None
+    name: str
+    channels: int = Field(ge=0, le=4294967295)
+    to: ProjectTarget
+    taken: int = Field(ge=0, le=4294967295)
+    first: TakenPath | None = None
 
 
 class RetrieveRequest(BaseModel):

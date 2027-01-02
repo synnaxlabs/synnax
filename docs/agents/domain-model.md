@@ -86,7 +86,9 @@ place a new fact, or review such a design. The principles behind it are in
       it goes with its rule. When it is lost, the Core takes the safe side. The status
       tells people what happened, and the Core never reads it back.
     - A rule points at its target: a channel, a folder, a project, or the whole Core.
-      The channel stores nothing, and a target with no rule inherits.
+      The channel stores nothing, and a target with no rule inherits. A replication rule
+      can point at several. A deleted target leaves it, and with none left the rule
+      stays and copies nothing.
     - A kind answers one question for one channel, and the nearest rule answers it
       whole. The fields of two rules never merge.
     - A person can ask which rule applies to a channel and what it does next. The

@@ -61,7 +61,12 @@ func MatchWhere(w Where) (Filter, error) {
 		fs = append(fs, MatchTargets(l...))
 	}
 	if l := w.Everything; l != nil {
-		fs = append(fs, MatchEverything(*l))
+		if l.Eq == nil {
+			return nil, validate.PathedError(filter.ErrNoOperator, "everything")
+		}
+		if l.Eq != nil {
+			fs = append(fs, MatchEverything(*l.Eq))
+		}
 	}
 	return And(fs...), nil
 }

@@ -420,6 +420,27 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("PreviewProjects", func() {
+		It("Should answer an empty rule without the other Core", func(ctx SpecContext) {
+			r := newRule(line)
+			r.Everything = true
+			grant(ctx, access.ActionRetrieve, u.ResourceID(),
+				link.ResourceID(line), allSamples)
+			Expect(apiSvc.PreviewProjects(
+				AuthedCtx(ctx, u), apireplication.PreviewProjectsRequest{Rule: r},
+			)).To(HaveField("Projects", BeEmpty()))
+		})
+
+		It("Should need the link and the samples", func(ctx SpecContext) {
+			req := apireplication.PreviewProjectsRequest{Rule: newRule(line)}
+			Expect(apiSvc.PreviewProjects(AuthedCtx(ctx, u), req)).Error().
+				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), link.ResourceID(line))
+			Expect(apiSvc.PreviewProjects(AuthedCtx(ctx, u), req)).Error().
+				To(Denied(u, access.ActionRetrieve, allSamples))
+		})
+	})
+
 	Describe("Destinations", func() {
 		BeforeEach(func(ctx SpecContext) {
 			grant(ctx, access.ActionRetrieve, u.ResourceID(),

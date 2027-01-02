@@ -426,6 +426,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ReplicationRuleRetrieve = noop.UnaryServer[replication.RetrieveRequest, replication.RetrieveResponse]{}
 	t.ReplicationRuleDelete = noop.UnaryServer[replication.DeleteRequest, struct{}]{}
 	t.ReplicationRulePreview = noop.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]{}
+	t.ReplicationRulePreviewProjects = noop.UnaryServer[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse]{}
 	t.ReplicationRuleApplied = noop.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]{}
 	t.ReplicationDestinationRetrieve = noop.UnaryServer[replication.RetrieveDestinationsRequest, replication.RetrieveDestinationsResponse]{}
 	t.ReplicationDestinationSet = noop.UnaryServer[replication.SetDestinationRequest, struct{}]{}

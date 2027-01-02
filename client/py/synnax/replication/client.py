@@ -22,6 +22,8 @@ from synnax.replication.types_gen import (
     Destination,
     PolicyKey,
     Preview,
+    ProjectPair,
+    ProjectPreview,
     Rule,
     Samples,
 )
@@ -32,6 +34,15 @@ from x.telem import TimeRange
 
 class _PreviewRequest(BaseModel):
     rule: Rule
+
+
+class _PreviewProjectsRequest(BaseModel):
+    rule: Rule
+    projects: list[ProjectPair] | None
+
+
+class _PreviewProjectsResponse(BaseModel):
+    projects: list[ProjectPreview] = Field(default_factory=list)
 
 
 class _AppliedRequest(BaseModel):
@@ -140,6 +151,59 @@ class Client:
         return self._client.send(
             "/link/replication/rule/preview", _PreviewRequest(rule=rule), Preview
         )
+
+    @overload
+    def preview_projects(
+        self, rule: Rule, *, projects: list[ProjectPair] | None = None
+    ) -> list[ProjectPreview]: ...
+
+    @overload
+    def preview_projects(
+        self,
+        *,
+        to: link.Link | link.Key,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
+        except_: list[Target] | None = None,
+        samples: Samples | None = None,
+        policy: PolicyKey | None = None,
+        projects: list[ProjectPair] | None = None,
+    ) -> list[ProjectPreview]: ...
+
+    def preview_projects(
+        self,
+        rule: Rule | None = None,
+        *,
+        to: link.Link | link.Key | None = None,
+        targets: Target | list[Target] | None = None,
+        everything: bool = False,
+        except_: list[Target] | None = None,
+        samples: Samples | None = None,
+        policy: PolicyKey | None = None,
+        projects: list[ProjectPair] | None = None,
+    ) -> list[ProjectPreview]:
+        """Returns where on the other Core the copies of a rule would go: one entry for
+        each project of this Core with a channel that the rule copies, and how many
+        paths there are taken. It asks the other Core. It saves and copies nothing.
+
+        The rule is given as for :meth:`preview`.
+
+        :param projects: Takes the place of the projects picked for the link. None
+            keeps the picked ones.
+        :returns: The entry of the Global tier first, and then the others by name.
+        :raises ValidationError: If the rule is not valid, if two entries of
+            ``projects`` hold the same project, or if the link leads back to this Core.
+        :raises LinkDown: If the link is down.
+        :raises AccessDeniedError: If the caller may not read the link, or the samples
+            that the rule copies.
+        """
+        if rule is None:
+            rule = make_rule(to, targets, everything, except_, samples, policy)
+        return self._client.send(
+            "/link/replication/rule/preview_projects",
+            _PreviewProjectsRequest(rule=rule, projects=projects),
+            _PreviewProjectsResponse,
+        ).projects
 
     def applied(
         self,

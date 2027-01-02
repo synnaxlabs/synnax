@@ -84,12 +84,11 @@ func (c ServiceConfig) Validate() error {
 
 // Service stores the policies, and brings them to the linked Cores while it runs.
 type Service struct {
-	cfg     ServiceConfig
-	closer  xio.MultiCloser
-	table   *gorp.Table[Key, *Policy]
-	gone    *gorp.Table[Key, *Gone]
-	indexes indexes
-	state   *actions.State[Key, Action]
+	cfg    ServiceConfig
+	closer xio.MultiCloser
+	table  *gorp.Table[Key, *Policy]
+	gone   *gorp.Table[Key, *Gone]
+	state  *actions.State[Key, Action]
 }
 
 // OpenService opens a policy service with the given configuration. If error is nil, the
@@ -100,16 +99,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
+		cfg:   cfg,
+		state: actions.NewState[Key, Action](cfg.DB),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Policy]{
 		DB:              cfg.DB,
 		Name:            tableName,
-		Indexes:         s.indexes.all(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -142,7 +139,7 @@ func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] {
 
 // NewRetrieve opens a query for policies.
 func (s *Service) NewRetrieve() Retrieve {
-	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
+	return Retrieve{gorp: s.table.NewRetrieve()}
 }
 
 // NewWriter opens a Writer that creates, changes, and deletes policies in tx.

@@ -24,7 +24,6 @@ import { LINES } from "@/replication/where";
 import {
   compareCursors,
   cursor,
-  LIST_FIELDS,
   matches,
   retrieveInputZ,
   serverComputed,

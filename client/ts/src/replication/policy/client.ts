@@ -24,11 +24,11 @@ import {
   type Key,
   keyZ,
   type New,
+  type Policy,
+  policyZ,
   type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
-  type Policy,
-  policyZ,
 } from "@/replication/policy/types.gen";
 import {
   compareCursors,

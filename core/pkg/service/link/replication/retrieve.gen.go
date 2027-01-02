@@ -231,6 +231,16 @@ func MatchLinks(vals ...link.Key) Filter {
 	}
 }
 
+// MatchEverything returns a filter for rules by their
+// Everything field.
+func MatchEverything(v bool) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Rule] {
+		return gorp.Match(func(_ gorp.Context, e *Rule) (bool, error) {
+			return e.Everything == v, nil
+		})
+	}
+}
+
 // MatchTargets returns a filter for rules
 // whose Targets contains any of the provided
 // values.

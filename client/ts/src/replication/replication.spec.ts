@@ -57,7 +57,9 @@ describe("replication", () => {
   };
 
   /** What a policy of the other Core asks for. */
-  type Order = Partial<Pick<replication.New, "everything" | "targets" | "except">> & {
+  type Order = Partial<
+    Pick<replication.PreviewInput, "everything" | "targets" | "except">
+  > & {
     samples?: replication.ReducedSamples;
   };
 
@@ -74,6 +76,7 @@ describe("replication", () => {
     const { key: link } = await client.links.create({
       name: uniqueName("Core A"),
       route: { type: "answer", user: user.key },
+      secret,
     });
     const { host, port } = testClientParams();
     /** Sends the order of a policy, and returns the rule that it made. */

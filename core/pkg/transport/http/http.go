@@ -1160,6 +1160,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/replication/rule/preview",
 		),
+		ReplicationRulePreviewProjects: unary[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse](
+			router,
+			"/api/v1/link/replication/rule/preview_projects",
+		),
 		ReplicationRuleApplied: unary[replication.AppliedRequest, replication.AppliedResponse](
 			router,
 			"/api/v1/link/replication/rule/applied",

@@ -40,7 +40,13 @@ class Sender:
         owner = client.access.roles.retrieve(name="Owner")
         user, self._caller = create_user_client(client, owner.key)
         self.link = client.links.create(
-            link.Link(name=f"Core A {uuid4()}", route=link.AnswerRoute(user=user.key))
+            link.Link(
+                name=f"Core A {uuid4()}",
+                route=link.AnswerRoute(user=user.key),
+                secret=client.secrets.create(
+                    name=f"Core A API key {uuid4()}", value="key"
+                ).key,
+            )
         )
         self._core = UUID(client.connectivity.state.cluster_key)
 
