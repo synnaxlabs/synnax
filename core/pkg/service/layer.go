@@ -1605,16 +1605,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.GitRemote) {
 		return nil, err
 	}
-	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		Ranger:  l.Ranger,
-		Project: l.Project,
-		Commit:  l.Commit,
-		Git:     l.Git,
-		Remote:  l.GitRemote,
-	}); !ok(err, nil) {
-		return nil, err
-	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
@@ -2442,6 +2432,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			SetName:    unit.SetChannelName,
 		},
 	); !ok(err, closer) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		Instrumentation: cfg.Child("ranger.configuration"),
+		DB:              cfg.Distribution.DB,
+		Ranger:          l.Ranger,
+		Project:         l.Project,
+		Commit:          l.Commit,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Unit:            l.GitUnit,
+		Task:            l.Task,
+		Status:          l.Status,
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	// Every table that links to channels is open now.

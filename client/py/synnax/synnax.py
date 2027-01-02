@@ -446,7 +446,9 @@ class Synnax(framer.Client):
             frame_client=self._frames,
             channel_retriever=self._channel_retriever,
             writer=ranger.Writer(
-                client=self._transport.unary, instrumentation=self._instrumentation
+                client=self._transport.unary,
+                no_read_timeout=self._transport.no_read_timeout,
+                instrumentation=self._instrumentation,
             ),
             retriever=ranger.Retriever(
                 client=self._transport.unary, instrumentation=self._instrumentation
