@@ -398,6 +398,8 @@ type field struct {
 	name   string
 	kind   payload.Kind
 	scaled bool
+	// unit is the unit of the value on the channel, or empty.
+	unit string
 	// identifier is true when the field holds the identifier of its message.
 	identifier bool
 }
@@ -408,6 +410,7 @@ func newField(b icd.BaseField, k payload.Kind) field {
 		name:   b.Name,
 		kind:   k,
 		scaled: b.Scale != 1 || b.Offset != 0,
+		unit:   b.Units,
 	}
 }
 

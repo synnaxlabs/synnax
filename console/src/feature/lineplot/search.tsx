@@ -18,8 +18,8 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.LinePlot />;
 
-/** What tells two plots apart: the lines they draw, the ranges, and the project. */
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+/** What tells two plots apart: the lines they draw and the ranges. */
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const plot = LinePlot.use({ key: resourceKey });
   const values = Color.useValues(plot.lines.map((l) => l.color));
   const ys =
@@ -44,12 +44,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
           value:
             plot.ranges.length > 0 ? <Search.RangeList refs={plot.ranges} /> : null,
         },
-        {
-          value:
-            plot.project != null ? (
-              <Search.ProjectName projectKey={plot.project} />
-            ) : null,
-        },
       ]}
     />
   );
@@ -60,6 +54,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Line plot",
   useRename: LinePlot.useRename,
   Fields,
+  useProject: LinePlot.useProject,
   ContextMenu,
 });
 

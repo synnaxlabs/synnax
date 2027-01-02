@@ -36,7 +36,7 @@ import (
 
 func TestMain(m *testing.M) {
 	versiontest.RunBinary()
-	os.Exit(m.Run())
+	m.Run()
 }
 
 func TestUpdater(t *testing.T) {

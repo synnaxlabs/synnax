@@ -492,6 +492,22 @@ Check the device that the server reads the node from.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Values lose their fraction"}>
+<Problem.Cause>
+
+A `Float` or `Double` node goes to an integer channel, so the task drops the fraction of
+each value. This happens when an entry has no `data_type`, or one that is not the type
+of its node.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `data_type` to the type of the node, and deploy the task again. The Core then
+changes the channel to that type.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Timestamps not increasing"}>
 <Problem.Cause>
 

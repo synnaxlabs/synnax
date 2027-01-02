@@ -37,7 +37,9 @@ var _ = Describe("FormatStatus", func() {
 		service.FormatStatus(cmd, info)
 		return out.String()
 	}
-	updated := telem.NewTimeStamp(time.Date(2026, 12, 23, 9, 30, 0, 0, time.Local))
+	updated := telem.NewTimeStamp(
+		time.Date(2026, time.December, 23, 9, 30, 0, 0, time.Local),
+	)
 	state := func(phase installation.Phase) *installation.State {
 		return &installation.State{
 			Version: "0.64.0",

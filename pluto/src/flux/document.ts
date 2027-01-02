@@ -425,19 +425,19 @@ class DocumentStore<
   /** Sends every valid edit and drops every invalid one. The store stays usable. */
   close(): void {
     void this.takeValid();
-    this.edits.splice(0).forEach((edit) => edit.tx.abort());
+    for (const edit of this.edits.splice(0)) edit.tx.abort();
   }
 
   private setChanged(next: unknown): void {
     const actions = patch.diff(this.params.schema, this.get(), next);
     const failed = this.dropFailed(actions.map(patch.pathOf));
-    actions.forEach((action, i) => {
-      if (failed[i]) return;
+    for (const [i, action] of actions.entries()) {
+      if (failed[i]) continue;
       // A change of union member at the root has no field to write.
       if (action.type === "set" && action.set.path.length > 0)
         this.setPath(action.set.path, action.set.value);
       else this.dispatch(action);
-    });
+    }
   }
 
   /** Writes the value at a path whose segments into a list name entry keys. */
@@ -459,12 +459,12 @@ class DocumentStore<
       if (error == null) continue;
       const writes = [...edit.writes.keys()];
       let affected = false;
-      paths.forEach((path, j) => {
+      for (const [j, path] of paths.entries()) {
         const at = path.join(deep.SEPARATOR);
-        if (!writes.some((p) => overlaps(p, at))) return;
+        if (!writes.some((p) => overlaps(p, at))) continue;
         dropped[j] = true;
         affected = true;
-      });
+      }
       if (!affected) continue;
       const i = this.edits.indexOf(edit);
       if (i === -1) continue;
@@ -472,7 +472,7 @@ class DocumentStore<
       this.edits.splice(i, 1);
       failures.push(error);
     }
-    failures.forEach(this.params.onError);
+    for (const failure of failures) this.params.onError(failure);
     return dropped;
   }
 

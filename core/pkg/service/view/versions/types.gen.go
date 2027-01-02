@@ -98,3 +98,13 @@ const (
 	// StatusSortName puts the statuses in order of name.
 	StatusSortName StatusSort = v4.StatusSortName
 )
+
+// ChannelSort is the order of the channels in a channel view.
+type ChannelSort = v4.ChannelSort
+
+const (
+	// ChannelSortName puts the channels in order of name.
+	ChannelSortName ChannelSort = v4.ChannelSortName
+	// ChannelSortLargest puts the channel with the most saved data first.
+	ChannelSortLargest ChannelSort = v4.ChannelSortLargest
+)

@@ -147,10 +147,12 @@ var _ = Describe("Service", func() {
 	svctestutil.DescribeHandles(func(
 		ctx SpecContext,
 	) svctestutil.Handles[environment.Key, *environment.Environment] {
+		// The specs call New after ctx ends, so New makes no secret.
+		base := newEnvironment(ctx)
 		return svctestutil.Handles[environment.Key, *environment.Environment]{
 			Tx: tx,
 			New: func(name string, h handle.Handle) *environment.Environment {
-				r := newEnvironment(ctx)
+				r := base
 				r.Key, r.Name, r.Handle = uuid.New(), name, h
 				return &r
 			},

@@ -27,6 +27,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 $name = "Synnax Console"
 $program = "synnax-console.exe"
@@ -36,6 +37,7 @@ $other = "C:\Test programs\Another"
 $machineDefault = "$env:ProgramFiles\Synnax"
 $data = "$env:APPDATA\com.synnaxlabs.dev"
 $uninstall = "Microsoft\Windows\CurrentVersion\Uninstall"
+$session = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager"
 $lists = "HKCU:\Software\$uninstall", "HKLM:\SOFTWARE\$uninstall"
 $desktops = [Environment]::GetFolderPath("Desktop"),
     [Environment]::GetFolderPath("CommonDesktopDirectory")
@@ -48,10 +50,44 @@ function Assert([bool]$condition, [string]$message) {
     if (-not $condition) { throw $message }
 }
 
-function Invoke-Program([string]$path, [string]$arguments) {
-    Write-Host "> $(Split-Path $path -Leaf) $arguments"
-    $code = (Start-Process $path $arguments -Wait -PassThru).ExitCode
-    Assert ($code -eq 0) "$(Split-Path $path -Leaf) exited with $code"
+# Returns a process and each one under it, such as the uninstaller that a setup file
+# starts.
+function Get-Tree([int]$id) {
+    $id
+    Get-CimInstance Win32_Process -Filter "ParentProcessId = $id" |
+        ForEach-Object { Get-Tree $_.ProcessId }
+}
+
+# Returns the text in the windows of these processes, such as the question of a dialog.
+function Get-WindowText([int[]]$ids) {
+    $all = [Windows.Automation.Condition]::TrueCondition
+    $root = [Windows.Automation.AutomationElement]::RootElement
+    $texts = foreach ($window in $root.FindAll("Children", $all)) {
+        if ($window.Current.ProcessId -notin $ids) { continue }
+        $window.Current.Name
+        $window.FindAll("Descendants", $all) | ForEach-Object { $_.Current.Name }
+    }
+    $text = ($texts | Where-Object { $_ } | Select-Object -Unique) -join " | "
+    # An error in GitHub Actions shows only its first line.
+    $text -replace "\s+", " "
+}
+
+function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
+    $leaf = Split-Path $path -Leaf
+    Write-Host "> $leaf $arguments"
+    $process = Start-Process $path $arguments -PassThru
+    # Without this read, a process that ended has no exit code.
+    $process.Handle | Out-Null
+    # An install takes seconds, but one that shows a dialog waits for a person forever.
+    if (-not $process.WaitForExit(120000)) {
+        $ids = @(Get-Tree $process.Id)
+        # A window that hangs can fail this read, and the programs must still stop.
+        $text = try { Get-WindowText $ids } catch { "$_" }
+        Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue
+        $process.WaitForExit()
+        throw "$leaf did not end in 2 minutes. Its windows show: $text"
+    }
+    Assert ($process.ExitCode -in $codes) "$leaf exited with $($process.ExitCode)"
 }
 
 function Install-Setup([string]$folder, [string]$arguments) {
@@ -60,7 +96,12 @@ function Install-Setup([string]$folder, [string]$arguments) {
 
 function Install-Msi([string]$folder, [string]$arguments) {
     $msi = (Resolve-Path "$folder\*.msi").Path
-    Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments"
+    $before = @((Get-ItemProperty $session).PendingFileRenameOperations)
+    Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments" (0, 3010)
+    # 3010 is a success, but Windows can wait for a restart to replace a file in use.
+    $waiting = (Get-ItemProperty $session).PendingFileRenameOperations |
+        Where-Object { $_ -like "*Synnax*" -and $_ -notin $before }
+    Assert (-not $waiting) "a restart must replace: $($waiting -join ', ')"
 }
 
 # Returns the Consoles in the list of installed programs.
@@ -166,6 +207,9 @@ function Test-Check([string]$title, [scriptblock]$body) {
             Out-Host
         $script:failed += $title
         try { Uninstall-Consoles } catch { Write-Host "cannot uninstall: $_" }
+        # After a check that passes, one of these that is left fails the next check.
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+            "$env:LOCALAPPDATA\$name", "$env:ProgramFiles\$name"
     }
     Get-Shortcuts ($menus + $desktops) | Remove-Item
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `

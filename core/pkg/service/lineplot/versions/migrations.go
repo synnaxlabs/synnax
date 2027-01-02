@@ -40,4 +40,5 @@ var Migrations = []gorp.Migration{
 	v10.Migration,
 	v10.NameMigration,
 	v11.Migration,
+	v11.NameMigration,
 }

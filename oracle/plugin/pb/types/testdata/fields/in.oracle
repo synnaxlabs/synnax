@@ -1,0 +1,112 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/common"
+
+@go output "core/pkg/service/fields"
+@pb
+
+Ident uuid
+
+Port uint16
+
+Hash uint8[32]
+
+Doc record
+
+Tags = string[]
+
+Ports = map<string, uint32>
+
+Row float64[]
+
+Pair struct {
+    a uint8
+    b uint8
+
+    @doc value "holds two small numbers."
+}
+
+PairList = Pair[]
+
+Scalars struct {
+    id    uuid
+    ident Ident
+    name  string      {
+        @doc value "is the name\nof the record."
+    }
+    on    bool
+    i8    int8
+    i16   int16
+    i32   int32
+    i64   int64
+    u8    uint8
+    u12   uint12
+    u32   uint32
+    u64   uint64
+    f32   float32
+    f64   float64
+    port  Port
+    data  bytes
+    hash  Hash
+    doc   Doc
+    meta  record
+    value any
+    pair  Pair
+    info  common.Info
+    side  common.Side
+}
+
+Optional struct {
+    name  string?
+    port  Port?
+    meta  record?
+    pair  Pair?
+    side  common.Side?
+    words string[]?
+    table Row[]?
+    names map<string, string>?
+    ports Ports?
+}
+
+Lists struct {
+    names  string[]
+    keys   uuid[]
+    pairs  Pair[]
+    list   PairList
+    sides  common.Side[]
+    infos  common.Info[]
+    tags   Tags
+    grid   Row[]
+    sheets Tags[]
+    groups PairList[]
+}
+
+Maps struct {
+    names  map<string, string>
+    counts map<uint16, uint32>
+    keys   map<uuid, uuid>
+    metas  map<string, record>
+    values map<string, any>
+    blobs  map<string, bytes>
+    pairs  map<string, Pair>
+    infos  map<string, common.Info>
+}
+
+Renamed struct {
+    key string
+
+    @pb name "Custom"
+}
+
+Hidden struct {
+    key string
+
+    @pb omit
+}

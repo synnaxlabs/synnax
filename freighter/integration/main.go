@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Command integration serves the Freighter endpoints that the TypeScript and Python
+// clients run their specs against. It listens on port 8080 until an interrupt.
 package main
 
 import (

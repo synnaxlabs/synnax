@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,7 +151,7 @@ func compileStatefulVariable(
 			name,
 		)
 	}
-	if types.WriteConverts(exprType.Unit, varType.Unit) {
+	if types.WriteConverts(exprType.Unwrap().Unit, varType.Unwrap().Unit) {
 		if err = expression.EmitCast(ctx, exprType, varType); err != nil {
 			return err
 		}
@@ -261,15 +261,20 @@ func compileCompoundValue(
 		}
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
-		exprType, err = expression.Compile(ctx.Child(expr).WithHint(elem))
+		exprType, err = expression.CompileWrite(ctx.Child(expr).WithHint(elem), target)
 		if err != nil {
 			return types.Type{}, types.Type{}, err
 		}
 	}
-	if exprType.Kind != types.KindSeries && !types.Equal(elem, exprType) {
-		if err = expression.EmitCast(ctx, exprType, elem); err != nil {
-			return types.Type{}, types.Type{}, err
-		}
+	if types.Equal(elem, exprType) {
+		return exprType, elem, nil
+	}
+	to := elem
+	if exprType.Kind == types.KindSeries {
+		to = types.Series(elem)
+	}
+	if err = expression.EmitCast(ctx, exprType, to); err != nil {
+		return types.Type{}, types.Type{}, err
 	}
 	return exprType, elem, nil
 }
@@ -358,24 +363,7 @@ func compileSeriesCompoundAssignment(
 		return err
 	}
 
-	switch sym.Kind {
-	case symbol.KindVariable, symbol.KindInput:
-		ctx.Writer.WriteLocalSet(scope.ID)
-	case symbol.KindStatefulVariable:
-		ctx.Writer.WriteLocalSet(scope.ID)
-		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
-		ctx.Writer.WriteLocalGet(scope.ID)
-		ctx.Resolver.EmitStateStoreSeries(ctx.Writer, ctx.WriterID, elemType)
-	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock, symbol.KindOutput,
-		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
-		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient, symbol.KindStruct:
-		fallthrough
-	default:
-		return errors.Newf("compound assignment not supported for %v", sym.Kind)
-	}
-
-	return nil
+	return emitCompoundStore(ctx, scope)
 }
 
 func compileCompoundAssignment(

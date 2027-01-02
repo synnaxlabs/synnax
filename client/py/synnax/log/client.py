@@ -54,7 +54,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         rename_if_taken: bool = ...,
     ) -> Log: ...
 
@@ -84,8 +84,8 @@ class Client:
     ) -> Log | list[Log]:
         """Create one or more logs.
 
-        :param logs: A single log or a list of them. Each one belongs to a project.
-            When omitted, a log is created from the ``name`` and ``project`` keyword
+        :param logs: A single log or a list of them. One with no project is global. When
+            omitted, a log is created from the ``name`` and ``project`` keyword
             arguments.
         :param name: The name of the log to create when ``logs`` is omitted.
         :param project: The key of the project that holds the log when ``logs`` is
@@ -94,7 +94,7 @@ class Client:
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created log, or a list of created logs when ``logs`` is a list.
-        :raises ValidationError: If a log does not belong to a project.
+        :raises ValidationError: If the name of a log is taken.
         """
         is_single = not isinstance(logs, list)
         if logs is None:

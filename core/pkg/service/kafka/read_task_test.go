@@ -25,6 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -50,6 +51,9 @@ import (
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Read task", func() {
@@ -75,12 +79,14 @@ var _ = Describe("Read task", func() {
 	configure := func(
 		ctx context.Context,
 		cfg kafka.ReadConfig,
+		slots ...task.ChannelSlot,
 	) (driver.Task, task.Task) {
 		GinkgoHelper()
 		if cfg.StartOffset == "" {
 			cfg.StartOffset = kafka.StartOffsetEarliest
 		}
 		t := newTask(ctx, kafka.ReadTaskType, cfg)
+		t.ChannelSlots = slots
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
@@ -616,6 +622,7 @@ var _ = Describe("Read task", func() {
 			ctx context.Context,
 			partitions int32,
 			records func(context.Context, channel.Channel) []kafka.ReadRecord,
+			slots ...task.ChannelSlot,
 		) reading {
 			GinkgoHelper()
 			r := reading{data: createChannel(ctx, telem.Float64T), topic: uniqueTopic()}
@@ -623,11 +630,14 @@ var _ = Describe("Read task", func() {
 			r.group = "group-" + r.topic
 			dev := createCluster(ctx, clusterProperties())
 			r.cluster = dev.Key
+			for i := range slots {
+				slots[i].Channel = new(r.data.Key())
+			}
 			r.Task, r.task = configure(ctx, kafka.ReadConfig{
 				Device: new(dev.Key),
 				Topics: oneTopic(r.topic, records(ctx, r.data)),
 				Group:  r.group,
-			})
+			}, slots...)
 			r.streamed = openStreamer(ctx, r.data.Key())
 			return r
 		}
@@ -682,6 +692,60 @@ var _ = Describe("Read task", func() {
 			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
 		})
 
+		It("Should fail only the task when the fill of its gaps panics", func(
+			ctx SpecContext,
+		) {
+			// Only the fill writes this log line, once its commit fails.
+			panicked := make(chan struct{})
+			core, _ := observer.New(zap.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
+					if e.Message == "failed to commit that a gap closed" {
+						close(panicked)
+						panic("logger broke")
+					}
+					return nil
+				})),
+			}))
+			f = newFactory(kafka.FactoryConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			})
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			// The fill commits the committed offsets again, so it needs one commit.
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
+			var refused atomic.Bool
+			refused.Store(true)
+			cluster.ControlKey(
+				int16(kmsg.OffsetCommit),
+				func(req kmsg.Request) (kmsg.Response, error, bool) {
+					if !refused.Load() {
+						cluster.DropControl()
+						return nil, nil, false
+					}
+					commit, ok := req.(*kmsg.OffsetCommitRequest)
+					if !ok || commit.Group != r.group {
+						return nil, nil, false
+					}
+					cluster.KeepControl()
+					return nil, errCommit, true
+				},
+			)
+			DeferCleanup(func() { refused.Store(false) })
+			setFull(false)
+			send(ctx, r, 13)
+			Eventually(panicked).WithTimeout(15 * time.Second).Should(BeClosed())
+			refused.Store(false)
+			send(ctx, r, 14)
+			stopTask(ctx, r.Task, r.task)
+			stat := taskStatus(ctx, r.task)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Failed to stop task"))
+			Expect(stat.Description).To(ContainSubstring("task panicked: logger broke"))
+		})
+
 		It("Should scale the records that it streams and the ones it stores later",
 			func(ctx SpecContext) {
 				r := openWith(ctx, 1, scaledRecords)
@@ -699,6 +763,33 @@ var _ = Describe("Read task", func() {
 				sendScaled(13)
 				expectValues(ctx, r, 1250, 1375, 1500, 1625)
 			},
+		)
+
+		DescribeTable("Should write every record in one unit",
+			func(ctx SpecContext, slot task.ChannelSlot) {
+				r := openWith(ctx, 1, stampedRecords, slot)
+				apply := func(act channel.Action) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(ctx, r.data.Key(), act)
+						return err
+					})).To(Succeed())
+				}
+				apply(channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: "bar"}))
+				start(ctx, r.Task, r.task)
+				apply(channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}))
+				// The stream keeps the unit that it started with.
+				send(ctx, r, 10)
+				setFull(true)
+				send(ctx, r, 11, 12)
+				setFull(false)
+				send(ctx, r, 13)
+				expectValues(ctx, r, 1000, 1100, 1200, 1300)
+			},
+			Entry("Should keep the unit that the task states",
+				task.ChannelSlot{Unit: "bar"}),
+			Entry("Should keep the unit that the channel had at the start",
+				task.ChannelSlot{UnitKey: new(channel.UnlabeledUnit)}),
 		)
 
 		It("Should store the records after a restart on the full disk", func(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,6 +39,10 @@ class Synnax;
 namespace driver::spool {
 /// @brief the default encoded frame bytes between two commits of a drain.
 constexpr std::uint64_t DEFAULT_COMMIT_BYTES = 4ULL * 1000 * 1000;
+
+/// @returns the unit that each channel of header was written in, by the key of the
+/// channel. A segment with no units is from before channels had them.
+synnax::framer::Units units_of(const Header &header);
 
 /// @brief counts the frames, segments, and samples of deleted channels that a Drainer
 /// did not deliver.

@@ -3306,6 +3306,54 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			},
 		)
 
+		It(
+			"Should size the groups of a constant by the busiest of its reset channels",
+			func(ctx SpecContext) {
+				createReset := func(name string, count int) channel.Key {
+					GinkgoHelper()
+					reset := &channel.Channel{Name: name, DataType: telem.BooleanT}
+					channeltestutil.Create(ctx, node.DB, channelSvc, reset)
+					stamps := make([]telem.TimeStamp, count)
+					for i := range stamps {
+						stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+					}
+					writeSamples(
+						ctx,
+						node,
+						channel.Keys{reset.Key()},
+						telem.NewSeries(stamps),
+						telem.NewSeriesV(make([]bool, count)...),
+					)
+					return reset.Key()
+				}
+				busy := calculation.Window{
+					Reset: new(createReset("aggregate_reset_busy", 100)),
+				}
+				quiet := calculation.Window{
+					Reset: new(createReset("aggregate_reset_quiet", 20)),
+				}
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "aggregate_constant",
+					Expression: "return 5.0",
+					Operations: []calculation.Operation{
+						{Variant: calculation.MaxOperation{Window: busy}},
+						{Variant: calculation.MinOperation{Window: quiet}},
+					},
+				}))
+				cfg := aggregated(calc.Key())
+				cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
+					Aggregation: telem.AggregationAverage,
+					PointLimit:  10,
+				}}
+				v := read(ctx, iteratorSvc, cfg).Get(calc.Key())
+				Expect(v.Series).To(HaveLen(1))
+				Expect(v.Series[0]).To(MatchSeriesDataV(5.0))
+				// A group holds 10 for the 100 samples of one reset channel, and would
+				// hold 2 for the 20 of the other.
+				Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
+			},
+		)
+
 		Describe("Chunks", func() {
 			// Chunks reads from its own Core, whose storage sends a fixed-span read in
 			// chunks of 7 samples per channel.

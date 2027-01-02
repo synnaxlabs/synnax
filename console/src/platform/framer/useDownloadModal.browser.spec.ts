@@ -492,7 +492,7 @@ describe("useDownloadModal", () => {
       );
       expect(screen.queryByText(name)).toBeNull();
       fails = false;
-      screen.getAllByText("Try again").forEach((button) => fireEvent.click(button));
+      for (const button of screen.getAllByText("Try again")) fireEvent.click(button);
       expect(await screen.findByText("48 B of saved data")).toBeTruthy();
       expect(await screen.findByText(name)).toBeTruthy();
       await waitFor(() =>

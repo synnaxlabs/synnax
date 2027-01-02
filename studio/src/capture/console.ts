@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,7 +51,7 @@ export const startShot = async (
 };
 
 export interface StillWindowOptions {
-  /** wall is how long, in ms, live content draws on wall time, which ticks outrun. */
+  /** wall is how long, in ms, live content draws on wall time, which settle outruns. */
   wall?: number;
   /** settle is how far, in ms, virtual time advances before the still. */
   settle?: number;
