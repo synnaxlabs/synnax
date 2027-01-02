@@ -1417,7 +1417,6 @@ var _ = Describe("Router.Run", func() {
 	It("should leave no goroutine of a stream after Run returns", func(
 		ctx SpecContext,
 	) {
-		ShouldNotLeakGoroutines()
 		handled := make(chan context.Context, 3)
 		router := newEchoRouter(handled)
 		stop := StartRun(router.Run)

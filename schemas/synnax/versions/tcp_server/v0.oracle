@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/net/v0"
@@ -50,8 +51,9 @@ Server struct {
     rack    rack.Key      {
         @doc value "is the key of the rack whose Driver connects to the server."
     }
-    name    string        {
-        @doc value "is a human-readable name for the server."
+    name    resource.Name {
+        @doc value           "is a human-readable name for the server."
+        @validate min_length 1
     }
     address net.Endpoint  {
         @doc value "is the host and port of the server."
@@ -71,6 +73,7 @@ Server struct {
 
     @doc value     "is a TCP server that a rack's Driver connects to."
     @go entry      "tcp_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "tcp_server"

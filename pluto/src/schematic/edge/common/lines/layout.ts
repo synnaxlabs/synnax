@@ -355,8 +355,8 @@ const face = (resolved: Resolved[]): Resolved[] => {
     corner: xy.XY;
   }
   const hooks: Hook[] = [];
-  resolved.forEach(({ pipe, source, target }, index) => {
-    if (pipe.unfinished === true) return;
+  for (const [index, { pipe, source, target }] of resolved.entries()) {
+    if (pipe.unfinished === true) continue;
     const drawn = pipe.bends.length > 0;
     for (const [end, body, first] of [
       [pipe.source, source, true],
@@ -370,7 +370,7 @@ const face = (resolved: Resolved[]): Resolved[] => {
         hooks.push({ index, first, end, center, corner });
       else claim(end.node, end.handle.orientation);
     }
-  });
+  }
   // Hooks turn in key order, so the order of the pipes never changes a side.
   const keyOf = (h: Hook): string => resolved[h.index].pipe.key;
   hooks.sort((a, b) =>
@@ -719,7 +719,7 @@ const joinPipes = (
       const { routing, inline } = bodies.get(node) ?? {};
       const runsOn = routing === "center" || routing === "under";
       const through = inline === true && at === tubes && rest.length === 1;
-      if (runsOn || through) rest.forEach((key) => sets.union(key, first));
+      if (runsOn || through) for (const key of rest) sets.union(key, first);
     }
   return sets;
 };
@@ -749,13 +749,12 @@ export const layout = ({
     if (b.routing === "through") continue;
     if (solid(b.routing) && box.area(b.box) > 0)
       obstacles.push({ key: b.key, box: b.box });
-    b.keepouts.forEach((k, i) =>
+    for (const [i, k] of b.keepouts.entries())
       obstacles.push({
         key: `${b.key}:${i}`,
         box: k.box,
         body: k.drawing ? b.box : null,
-      }),
-    );
+      });
   }
   const resolved = face(
     pipes.flatMap((pipe): Resolved[] => {

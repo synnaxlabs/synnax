@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -153,13 +153,16 @@ export interface CreateRegistryOptions {
 export const createRegistry = ({
   plotChannels = {},
   integrations = [],
-}: CreateRegistryOptions = {}): Registry => ({
-  getIcon: () => TASK_ICON,
-  parseType: (type) => type,
-  getPlotChannels: (type) => plotChannels[type],
-  getIntegration: (type) =>
-    integrations.find(({ prefix }) => prefix === type.split("_")[0]),
-});
+}: CreateRegistryOptions = {}): Registry => {
+  const getIntegration = (type: string): Integration | undefined =>
+    integrations.find(({ prefix }) => prefix === type.split("_")[0]);
+  return {
+    getIcon: (type) => getIntegration(type)?.icon ?? TASK_ICON,
+    parseType: (type) => type,
+    getPlotChannels: (type) => plotChannels[type],
+    getIntegration,
+  };
+};
 
 const DEFAULT_REGISTRY = createRegistry();
 
@@ -373,7 +376,7 @@ interface PanelScopesProps extends PropsWithChildren {
 
 /**
  * Provides the Pluto panel and tab scopes the way the panel mosaic does, so
- * tab-scoped hooks (Session.Panel.useSelectIsFocused, panel view args) resolve.
+ * tab-scoped hooks (Session.Panel.useSelectIsTabFocused, panel view args) resolve.
  */
 const PanelScopes = ({ panelKey, tabKey, children }: PanelScopesProps) => (
   <Panel.Scope.Provider value={panelKey}>
@@ -541,6 +544,8 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
   forward?: Notifications.Rules;
   /** Receives every event the form reports; discards them by default. */
   analytics?: Analytics.Sink;
+  /** The tree items, which give a device select its menu. None by default. */
+  items?: Tree.Items;
 }
 
 export interface RenderTaskFormTabResult extends RenderResult, CreatedPanel {
@@ -608,7 +613,13 @@ const renderTaskFormTabSteps = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
+  const {
+    onStatuses,
+    forward,
+    onCaughtError,
+    analytics = Analytics.NOOP,
+    items = {},
+  } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
@@ -643,7 +654,7 @@ const renderTaskFormTabSteps = async (
     <Analytics.Provider sink={analytics}>
       <RegistryProvider registry={DEFAULT_REGISTRY}>
         <HaulProvider>
-          <Tree.Provider items={{}}>
+          <Tree.Provider items={items}>
             <Modals.Stack />
             <PanelScopes panelKey={created.panelKey} tabKey={tab.key}>
               <Form taskKey={taskKey} />

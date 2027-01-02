@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -252,7 +252,55 @@ var _ = Describe("Constraint System", func() {
 		)
 	})
 
-	Describe("ResolveExpression", func() {
+	Describe("FixUnitOf", func() {
+		var (
+			constraint = types.NumericConstraint()
+			tv         = types.Variable("T", &constraint)
+			output     = types.WithUnitOf(types.F64(), tv)
+			psi        = types.Unit{
+				Dimensions: types.DimPressure,
+				Scale:      6894.757,
+				Name:       "psi",
+			}
+		)
+
+		It("Should take the unit of the variable, not its number type", func() {
+			system.Substitutions["T"] = types.WithUnit(types.I32(), &psi)
+			expected := types.WithUnit(types.F64(), &psi)
+			Expect(system.ApplySubstitutions(output)).To(Equal(expected))
+			Expect(system.FixUnitOf(output)).To(Equal(expected))
+		})
+
+		It("Should have no unit when the variable has none", func() {
+			system.Substitutions["T"] = types.I32()
+			Expect(system.ApplySubstitutions(output)).To(Equal(types.F64()))
+		})
+
+		It("Should stay open until the variable has a type", func() {
+			Expect(system.ApplySubstitutions(output)).To(Equal(output))
+			Expect(system.FixUnitOf(output)).To(Equal(types.F64()))
+		})
+
+		It("Should not change another type", func() {
+			Expect(system.FixUnitOf(tv)).To(Equal(tv))
+			Expect(system.FixUnitOf(types.I32())).To(Equal(types.I32()))
+		})
+
+		It("Should not bind the variable when the output is used", func() {
+			Expect(system.AddEquality(output, types.F64(), nil, "sink")).To(Succeed())
+			Expect(system.AddEquality(tv, types.I32(), nil, "input")).To(Succeed())
+			Expect(system.Unify()).To(Succeed())
+			Expect(system.ApplySubstitutions(tv)).To(Equal(types.I32()))
+			Expect(system.ApplySubstitutions(output)).To(Equal(types.F64()))
+		})
+
+		It("Should refuse a use as another number type", func() {
+			Expect(system.AddEquality(output, types.I32(), nil, "sink")).
+				To(MatchError(ContainSubstring("type mismatch")))
+		})
+	})
+
+	Describe("ApplySubstitutions of a literal", func() {
 		var (
 			constraint = types.IntegerConstraint()
 			bound      = types.I64()
@@ -263,8 +311,8 @@ var _ = Describe("Constraint System", func() {
 			tv := types.Variable("T", &constraint)
 			system.AddLiteral(tv)
 			system.Substitutions["T"] = bound
-			Expect(system.ResolveExpression(tv)).To(Equal(types.I64()))
-			Expect(system.ResolveExpression(types.Series(tv))).
+			Expect(system.ApplySubstitutions(tv)).To(Equal(types.I64()))
+			Expect(system.ApplySubstitutions(types.Series(tv))).
 				To(Equal(types.Series(types.I64())))
 		})
 
@@ -273,14 +321,14 @@ var _ = Describe("Constraint System", func() {
 			tv.Unit = &types.Unit{Name: "s", Scale: 1e9}
 			system.AddLiteral(tv)
 			system.Substitutions["T"] = bound
-			Expect(system.ResolveExpression(tv).Unit).To(Equal(tv.Unit))
+			Expect(system.ApplySubstitutions(tv).Unit).To(Equal(tv.Unit))
 		})
 
 		It("Should give any other variable the unit of its bound type", func() {
 			tv := types.Variable("T", &constraint)
 			system.AddVariable(tv)
 			system.Substitutions["T"] = bound
-			Expect(system.ResolveExpression(tv)).To(Equal(bound))
+			Expect(system.ApplySubstitutions(tv)).To(Equal(bound))
 		})
 	})
 

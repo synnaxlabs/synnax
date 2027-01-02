@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Channel } from "@/channel";
 import { Table } from "@/table";
 import { Drop } from "@/table/drop";
+import { createTable } from "@/table/testutil";
 
 const channelOf = (
   key: number,
@@ -38,18 +39,11 @@ type Content = Partial<Table.Cell.Config> & Pick<Table.Cell.Config, "variant">;
 const TEXT: Content = { variant: "text" };
 const NOTE: Content = { variant: "text", value: "Note" };
 
-// Cells are named by their column letter and row number, such as b2.
 const tableOf = (rows: Content[][]): table.Table =>
-  table.tableZ.parse({
-    key: "00000000-0000-4000-8000-000000000001",
-    name: "t",
-    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: WIDTH })),
-    rows: rows.map((cells, y) => ({
-      key: `r${y}`,
-      size: 40,
-      cells: cells.map((config, x) => ({ key: `${"abcdef"[x]}${y + 1}`, config })),
-    })),
-  });
+  createTable(
+    rows.map((cells) => cells.map((config) => ({ config }))),
+    WIDTH,
+  );
 
 // A plan, with the table after its actions.
 interface Planned extends Drop.Plan {
@@ -79,8 +73,6 @@ const shown = ({ next }: Pick<Planned, "next">): string[][] =>
           return config.value;
         case "readout":
           return `readout ${config.channel}`;
-        case "button":
-          return `button ${config.commandChannel}`;
         default:
           return `${config.variant} ${config.stateChannel} ${config.commandChannel}`;
       }
@@ -348,7 +340,9 @@ describe("a drop of channels on a table", () => {
       it.each<[string, Channel.Dropped[], Content, string]>([
         ["the state", [VALVE_STATE], { variant: "switch" }, "switch 5 0"],
         ["the command", [VALVE_CMD], { variant: "switch" }, "switch 0 4"],
-        ["the command", [VALVE_CMD], { variant: "button", label: "Go" }, "button 4"],
+        ["the command", [VALVE_CMD], { variant: "button", label: "Go" }, "button 0 4"],
+        ["the state", [VALVE_STATE], { variant: "button", label: "Go" }, "button 5 0"],
+        ["both", [VALVE_CMD, VALVE_STATE], { variant: "button" }, "button 5 4"],
         ["both", [VALVE_CMD, VALVE_STATE], { variant: "select" }, "select 5 4"],
         ["the command", [VALVE_CMD], { variant: "readout" }, "readout 4"],
       ])("should set %s of a control", (_, channels, content, expected) => {
@@ -360,18 +354,11 @@ describe("a drop of channels on a table", () => {
       it.each<[string, Channel.Dropped[], Content, string, string[]]>([
         ["text", [PRESSURE], NOTE, "readout 1", ["text"]],
         [
-          "a button that a state does not fit",
-          [VALVE_STATE],
+          "a button that a text channel does not fit",
+          [MESSAGE],
           { variant: "button", label: "Go", commandChannel: 3 },
-          "readout 5",
+          "readout 8",
           ["label", "command channel"],
-        ],
-        [
-          "a button that a pair does not fit",
-          [VALVE_CMD, VALVE_STATE],
-          { variant: "button", label: "Go", commandChannel: 3 },
-          "switch 5 4",
-          ["label"],
         ],
         [
           "a readout that a pair does not fit",
@@ -408,6 +395,27 @@ describe("a drop of channels on a table", () => {
         expect(shown(drop(t, [PRESSURE, FLOW], "c1"))).toEqual([
           ["pressure", "readout 1", ""],
           ["flow", "readout 3", ""],
+        ]);
+      });
+
+      it("should fill down from a wide one that is the whole selection", () => {
+        const t = merged([EMPTY, EMPTY], "b1", "c1");
+        expect(shown(drop(t, [PRESSURE, FLOW], "b1", ["b1", "c1"]))).toEqual([
+          ["pressure", "readout 1", ""],
+          ["flow", "readout 3", ""],
+        ]);
+      });
+
+      it("should fill to the right from tall ones side by side", () => {
+        const t = merged([EMPTY, EMPTY, EMPTY], "b1", "b2");
+        for (const cell of t.rows.flatMap(({ cells }) => cells))
+          if (cell.key === "c1" || cell.key === "c2") cell.merge = "n";
+        expect(
+          shown(drop(t, [PRESSURE, FLOW], "b1", ["b1", "b2", "c1", "c2"])),
+        ).toEqual([
+          ["", "readout 1", "readout 3"],
+          ["", "", ""],
+          ["", "", ""],
         ]);
       });
 

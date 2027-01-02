@@ -84,6 +84,7 @@ import {
   LuChartNoAxesGantt,
   LuCircle,
   LuCopy,
+  LuEthernetPort,
   LuFile,
   LuFileBadge,
   LuFolder,
@@ -114,6 +115,7 @@ import {
   MdAlignVerticalBottom,
   MdAlignVerticalCenter,
   MdAlignVerticalTop,
+  MdAlternateEmail,
   MdAreaChart,
   MdArrowOutward,
   MdAutoAwesome,
@@ -284,6 +286,7 @@ import {
   TbBorderNone,
   TbBorderOuter,
   TbBorderRight,
+  TbBorderSides,
   TbBorderTop,
   TbBorderVertical,
   TbBoxAlignTopLeft,
@@ -315,6 +318,8 @@ import {
   TbRowRemove,
   TbRuler2,
   TbShape,
+  TbSpacingHorizontal,
+  TbSpacingVertical,
   TbStack2,
   TbStack2Filled,
   TbStrokeStraight,
@@ -619,6 +624,7 @@ export const User = wrapSVGIcon(MdPerson, "user");
 export const Role = wrapSVGIcon(MdPeople, "role");
 export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
+export const Handle = wrapSVGIcon(MdAlternateEmail, "handle");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
 export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
@@ -636,6 +642,11 @@ export const Border = {
   Bottom: wrapSVGIcon(TbBorderBottom, "border-bottom"),
   Left: wrapSVGIcon(TbBorderLeft, "border-left"),
   Right: wrapSVGIcon(TbBorderRight, "border-right"),
+};
+export const Padding = {
+  Vertical: wrapSVGIcon(TbSpacingVertical, "padding-vertical"),
+  Horizontal: wrapSVGIcon(TbSpacingHorizontal, "padding-horizontal"),
+  Each: wrapSVGIcon(TbBorderSides, "padding-each"),
 };
 export const Insert = {
   Row: {
@@ -785,6 +796,7 @@ export const Heart = wrapSVGIcon(IoMdHeart, "heart");
 export const StrokeWidth = wrapSVGIcon(BsBorderWidth, "stroke-width");
 export const Downsample = wrapSVGIcon(MdBlurLinear, "downsample");
 export const Waveform = wrapSVGIcon(PiWaveformBold, "waveform");
+export const Port = wrapSVGIcon(LuEthernetPort, "port");
 export const Terminal = wrapSVGIcon(IoTerminal, "terminal");
 export const TerminalOutline = wrapSVGIcon(IoTerminalOutline, "terminal-outline");
 export const Map = wrapSVGIcon(MdOutlineMap, "map");

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,7 +86,7 @@ func (w *Writer) Bool(v bool) {
 }
 
 // String appends a length-prefixed string (4-byte length + raw bytes). It panics with
-// an xmath.ErrOverflow error if the string length exceeds math.MaxUint32.
+// the ErrOverflow of x/go/math if the string length exceeds math.MaxUint32.
 func (w *Writer) String(v string) {
 	w.buf = order.AppendUint32(w.buf, xmath.MustNarrow[uint32](len(v)))
 	w.buf = append(w.buf, v...)
@@ -96,7 +96,7 @@ func (w *Writer) String(v string) {
 func (w *Writer) Write(data []byte) { w.buf = append(w.buf, data...) }
 
 // WriteWithLen appends a length-prefixed byte slice (4-byte length + raw bytes). It
-// panics with an xmath.ErrOverflow error if the slice length exceeds math.MaxUint32.
+// panics with the ErrOverflow of x/go/math if the slice length exceeds math.MaxUint32.
 func (w *Writer) WriteWithLen(data []byte) {
 	w.buf = order.AppendUint32(w.buf, xmath.MustNarrow[uint32](len(data)))
 	w.buf = append(w.buf, data...)

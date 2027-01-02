@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,6 +52,7 @@ var (
 		channel("p", 8, types.WithUnit(types.F64(), psi)),
 		channel("open", 9, types.Bool()),
 		channel("shut", 10, types.Bool()),
+		channel("q", 11, units.In(types.F64(), "bar")),
 	}
 )
 
@@ -189,6 +190,17 @@ v := x * 2.0
 v -> write(channel=b)
 v -> write(channel=a)
 `, []ir.TimeGroup{group(1, 2)}),
+		Entry("the sinks of a number with no unit in channels with different units", `
+sequence main() {
+    v := 1.0
+    stage s {
+        f64(x) -> v
+        v -> p
+        v -> q
+    }
+}
+x > 1.0 => main()
+`, []ir.TimeGroup{group(8, 11)}),
 	)
 
 	DescribeTable("Should keep apart the channels that a program can write alone",

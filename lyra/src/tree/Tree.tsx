@@ -15,7 +15,14 @@ import {
   type state as xstate,
   unique,
 } from "@synnaxlabs/x";
-import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  useState,
+} from "react";
 
 import type { Component } from "@/component";
 import { CSS } from "@/css";
@@ -26,7 +33,7 @@ import { List } from "@/list";
 import { Select } from "@/select";
 import { state } from "@/state";
 import { findNode, flatten, type Node, type Shape } from "@/tree/base";
-import { Context } from "@/tree/Context";
+import { Context, KeyedContext, useKeyedContext } from "@/tree/Context";
 import { RULED_CLASS } from "@/tree/Rules";
 
 export const HAUL_TYPE = "tree_item";
@@ -194,35 +201,78 @@ export interface TreeProps<K extends record.Key, E extends record.Keyed<K>>
 
 const ITEM_HEIGHT = 27;
 
+const MOVE_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+]);
+
+// A key typed into an element inside an item, such as a name under edit, targets that
+// element, not the tree.
+const movesSelection = (e: KeyboardEvent<HTMLDivElement>): boolean =>
+  e.target === e.currentTarget &&
+  MOVE_KEYS.has(e.key) &&
+  !e.altKey &&
+  !e.ctrlKey &&
+  !e.metaKey &&
+  !e.shiftKey;
+
 // A consumer's handlers run first, so its preventDefault keeps a key from the tree.
 const Scroll = ({
   onKeyDown,
   onKeyUp,
   onBlur,
+  onPointerDown,
   ...rest
 }: List.ScrollProps): ReactElement => {
   const keyboard = Select.useKeyboard();
+  const [keyed, setKeyed] = useState(false);
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(e);
     keyboard.onKeyDown(e);
+    if (movesSelection(e)) setKeyed(true);
   };
+  // A Tab that moves focus into the tree lifts its key here.
   const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyUp?.(e);
     keyboard.onKeyUp(e);
+    if (e.target === e.currentTarget && e.key === "Tab") setKeyed(true);
   };
   const handleBlur = (e: FocusEvent<HTMLDivElement>) => {
     onBlur?.(e);
     keyboard.onBlur();
+    setKeyed(false);
+  };
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    onPointerDown?.(e);
+    setKeyed(false);
   };
   return (
-    <List.Scroll
-      tabIndex={0}
-      {...rest}
-      onKeyDown={handleKeyDown}
-      onKeyUp={handleKeyUp}
-      onBlur={handleBlur}
-    />
+    <KeyedContext value={keyed}>
+      <List.Scroll
+        tabIndex={0}
+        {...rest}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        onBlur={handleBlur}
+        onPointerDown={handlePointerDown}
+      />
+    </KeyedContext>
   );
+};
+
+/**
+ * Reports whether the keys of the tree rest on the item: it is the sole selected item,
+ * and the keys of the tree, not the pointer, put the selection there or moved focus to
+ * it.
+ */
+export const useKeyed = <K extends record.Key>(key: K): boolean => {
+  const { sole } = Select.useItemState(key);
+  const keyed = useKeyedContext();
+  return sole && keyed;
 };
 
 /**

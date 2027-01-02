@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -110,13 +110,7 @@ func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, 
 	if len(notFree) == 0 {
 		return nil, nil
 	}
-	rp := s.resolver.Load()
-	if rp == nil || *rp == nil {
-		return nil, errors.New(
-			"cannot delete a time range: no channel resolver configured",
-		)
-	}
-	records, err := (*rp).Resolve(ctx, notFree)
+	records, err := s.resolver.Resolve(ctx, notFree)
 	if err != nil {
 		return nil, err
 	}

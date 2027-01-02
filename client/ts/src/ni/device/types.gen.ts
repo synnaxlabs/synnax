@@ -314,7 +314,7 @@ const cursorZSchema = z.object({
   /** key is the key of the device at the position. */
   key: keyZ,
   /** name is the name of the device at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -376,7 +376,7 @@ const deviceZSchema = z.object({
   /** rack is the key of the rack the device is connected to. */
   rack: rack.keyZ,
   /** name is a human-readable name for the device. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** serial is the serial number of the device. Absent on simulated hardware. */
   serial: zod.nullToUndefined(z.string().min(1, "Serial is required")),
   /**

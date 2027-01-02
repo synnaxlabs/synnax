@@ -32,6 +32,7 @@ const readConfigZSchema = task.persistConfigZ.extend({
     )
     .default(""),
   channel: channel.keyZ.default(0),
+  channelName: z.string().default(""),
 });
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}

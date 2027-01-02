@@ -18,12 +18,15 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies an NI chassis.
 type Key = v0.Key
@@ -49,7 +52,7 @@ type Chassis struct {
 	// Rack is the key of the rack the chassis is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the chassis.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Serial is the serial number of the chassis. Empty on simulated hardware.
 	Serial string `json:"serial" msgpack:"serial"`
 	// ResourceName is the NI-MAX resource name of the chassis, a GUID that survives
@@ -75,6 +78,9 @@ func (c Chassis) Validate() error {
 	v.MaxLength("handle", c.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", c.Name)
+	if c.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(c.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.NotEmptyString("resource_name", c.ResourceName)
 	v.NotEmptyString("model", c.Model)
 	return v.Error()
