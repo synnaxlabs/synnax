@@ -15,6 +15,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { capture } from "@synnaxlabs/site-common/analytics";
 import { EMAIL, send } from "@synnaxlabs/site-common/contact";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, type SubmitEvent, useState } from "react";
 import * as z from "zod";
@@ -44,7 +45,7 @@ export const ContactForm = (): ReactElement => {
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
     const post = async (): Promise<void> => {
-      if (!methods.validate()) return;
+      if (!validate(methods)) return;
       const value = methods.value();
       const data = new FormData();
       data.append("name", value.name);

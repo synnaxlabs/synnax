@@ -10,6 +10,7 @@
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import * as z from "zod";
@@ -52,7 +53,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
   });
 
   const login = useAction(async () => {
-    if (clerk?.client == null || !methods.validate()) return;
+    if (clerk?.client == null || !validate(methods)) return;
     const { email, password } = methods.value();
     const res = await clerk.client.signIn.create({ identifier: email, password });
     await second.proceed(clerk, res);

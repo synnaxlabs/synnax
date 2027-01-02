@@ -16,6 +16,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Steps } from "@synnaxlabs/lyra/steps";
 import { Text } from "@synnaxlabs/lyra/text";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import { deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 import * as z from "zod";
@@ -259,7 +260,7 @@ const Fields = ({
   const held = !editing && machine?.seat === choice.license.key;
   const full = !held && choice.seats >= choice.license.nodes;
   const action = useAction(async () => {
-    if (!methods.validate()) return;
+    if (!validate(methods)) return;
     const { name, fingerprint } = methods.value();
     const res = await post<Activated>(`/api/licenses/${choice.license.key}/activate`, {
       name,

@@ -160,8 +160,13 @@ describe("Licenses.Activate", () => {
   it("should ask for a machine name before posting", async () => {
     const fetch = stubActivate();
     renderActivate({ machine: { ...MACHINE, name: "" } });
-    fireEvent.click(screen.getByText("Activate"));
+    // The empty name has the focus on load, so the button takes it first.
+    const activate = screen.getByText("Activate", { selector: "button" });
+    activate.focus();
+    expect(document.activeElement).toBe(activate);
+    fireEvent.click(activate);
     expect(await screen.findByText("Name the machine")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText(/^Machine name/));
     expect(fetch).not.toHaveBeenCalled();
   });
 

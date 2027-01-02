@@ -10,6 +10,7 @@
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
+import { validate } from "@synnaxlabs/site-common/util/validate";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import * as z from "zod";
@@ -51,7 +52,7 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
   });
 
   const send = useAction(async () => {
-    if (clerk?.client == null || !emailMethods.validate()) return;
+    if (clerk?.client == null || !validate(emailMethods)) return;
     const res = await clerk.client.signIn.create({
       identifier: emailMethods.value().email,
     });
@@ -68,7 +69,7 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
   });
 
   const reset = useAction(async () => {
-    if (clerk?.client == null || !resetMethods.validate()) return;
+    if (clerk?.client == null || !validate(resetMethods)) return;
     const { code, password } = resetMethods.value();
     const res = await clerk.client.signIn.attemptFirstFactor({
       strategy: "reset_password_email_code",

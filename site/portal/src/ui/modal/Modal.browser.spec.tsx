@@ -10,8 +10,12 @@
 import "@/styles/main.css";
 import "@/styles/portal.css";
 
+import { Form } from "@synnaxlabs/lyra/form";
+import { deep } from "@synnaxlabs/x";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { Modal } from "@/ui/modal";
 
@@ -39,5 +43,39 @@ describe("Modal.Confirm", () => {
     run.reject(new Error("Clerk is down"));
     expect(await screen.findByText("Clerk is down")).toBeTruthy();
     expect(button.className).toContain("lyra--status-error");
+  });
+});
+
+const schema = z.object({ name: z.string().min(1, "Enter a name") });
+
+const path = deep.path<z.infer<typeof schema>>();
+
+const Rename = ({ onSubmit }: { onSubmit: () => Promise<void> }): ReactElement => (
+  <Modal.Form
+    methods={Form.use({ values: { name: "" }, schema })}
+    submit="Rename"
+    onSubmit={onSubmit}
+  >
+    <Form.TextField path={path.name} label="Name" />
+  </Modal.Form>
+);
+
+describe("Modal.Form", () => {
+  afterEach(cleanup);
+
+  it("should focus the first field with an error", async () => {
+    const onSubmit = vi.fn(async () => {});
+    render(
+      <Modal.Frame name="License.Rename" visible>
+        <Rename onSubmit={onSubmit} />
+      </Modal.Frame>,
+    );
+    const submit = screen.getByRole("button", { name: /^Rename/ });
+    submit.focus();
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText(/^Name/)),
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
