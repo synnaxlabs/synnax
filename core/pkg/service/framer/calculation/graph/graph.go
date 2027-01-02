@@ -258,7 +258,7 @@ func (g *Graph) reads(source, target channel.Key) bool {
 	if !visit(source) {
 		return false
 	}
-	g.examined.Add(visited.Slice()...)
+	maps.Copy(g.examined, visited)
 	return true
 }
 
