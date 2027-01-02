@@ -440,8 +440,9 @@ func (r *Runtime) cover(ctx context.Context) (err error) {
 	return err
 }
 
-// closeWorker closes the worker of the link with key, if any. r.workersMu must be held.
-func (r *Runtime) closeWorker(key link.Key) {
+// closeWorker closes the worker of the link with key and returns it, or false when
+// there is none. r.workersMu must be held.
+func (r *Runtime) closeWorker(key link.Key) (*worker, bool) {
 	r.mu.Lock()
 	w, ok := r.workers[key]
 	delete(r.workers, key)
@@ -449,6 +450,7 @@ func (r *Runtime) closeWorker(key link.Key) {
 	if ok {
 		w.close()
 	}
+	return w, ok
 }
 
 // links returns the links with a policy, and those that read samples back.
@@ -642,7 +644,10 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	if err = r.checkFree(ctx, there, key); err != nil {
 		return err
 	}
-	r.closeWorker(key)
+	if w, ok := r.closeWorker(key); ok {
+		// The next worker starts later, and a warning can ask for what was just done.
+		w.reporter.stop(ctx, status.VariantSuccess, comparing)
+	}
 	return r.progress.forget(ctx, there)
 }
 

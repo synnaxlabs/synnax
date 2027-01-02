@@ -217,6 +217,7 @@ func (w *worker) copyTo(
 	from *next,
 ) (after *next, err error) {
 	defer from.close()
+	w.reporter.compare(ctx)
 	to, err := w.reach(ctx, there, from)
 	if err != nil || ctx.Err() != nil {
 		return nil, err
@@ -640,6 +641,16 @@ func (w *worker) follow(ctx context.Context, there *there, to *target) bool {
 	return false
 }
 
+// isCurrent reports whether to has what the policies cover now. It reads them only
+// while a change waits for follow.
+func (w *worker) isCurrent(ctx context.Context, to target) bool {
+	if !w.changed.Load() {
+		return true
+	}
+	p, err := w.cfg.newPlacement(ctx, w.link)
+	return err == nil && p.isSame(to.placement)
+}
+
 // retryUnits tries again to give their units to the copies that refused them, and
 // returns true when one took them. The copy must then start again to send its samples.
 func (w *worker) retryUnits(ctx context.Context, there *there, to target) bool {
@@ -687,10 +698,11 @@ func (w *worker) retry(
 	return nil, false
 }
 
-// report saves the progress at each SaveInterval, and when e has counted what the other
-// Core lacks or an attempt of it ended. It shows the problems of e until ctx ends. It
-// returns true when the copy must start again, since the policies do not cover what to
-// holds any more, with what the next start needs when it could find that.
+// report saves the progress at each SaveInterval, when e has counted what the other
+// Core lacks or an attempt of it ended, and when late samples begin or end to wait. It
+// shows the problems of e until ctx ends. It returns true when the copy must start
+// again, since the policies do not cover what to holds any more, with what the next
+// start needs when it could find that.
 func (w *worker) report(
 	ctx context.Context,
 	there *there,
@@ -705,7 +717,7 @@ func (w *worker) report(
 	defer follows.Stop()
 	retries := time.NewTicker(refusalRetries * w.cfg.FollowInterval.Duration())
 	defer retries.Stop()
-	counted := false
+	counted, owed := false, false
 	for {
 		select {
 		case <-ctx.Done():
@@ -717,6 +729,7 @@ func (w *worker) report(
 			if to.failure = nil; !w.follow(ctx, there, &to) {
 				continue
 			}
+			w.reporter.compare(ctx)
 			// This copy goes on until the next one can start at once.
 			after, err := w.ahead(ctx, there, to)
 			if ctx.Err() != nil {
@@ -737,12 +750,14 @@ func (w *worker) report(
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:
-			s := e.State()
-			if s.Counted != counted {
-				counted = s.Counted
+			s, owes := e.State(), to.progress.owes()
+			if s.Counted != counted || owes != owed {
+				counted, owed = s.Counted, owes
 				to.progress.save(ctx)
 			}
-			w.reporter.show(ctx, to, s, w.ranges.State(to.id.ClusterKey))
+			w.reporter.show(
+				ctx, to, s, w.ranges.State(to.id.ClusterKey), w.isCurrent(ctx, to),
+			)
 		}
 	}
 }

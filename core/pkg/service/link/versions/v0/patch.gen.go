@@ -32,6 +32,8 @@ func (b *Backups) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (l *Link) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&l.Handle, c.Next())
 	case "name":
 		return patch.Value(&l.Name, c.Next())
 	case "route":

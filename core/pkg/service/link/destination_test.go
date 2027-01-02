@@ -109,6 +109,7 @@ var _ = Describe("Destination", func() {
 			Expect(got).To(BeEmpty())
 		},
 		Entry("the name", []string{"name"}, func() any { return "Core C" }),
+		Entry("the handle", []string{"handle"}, func() any { return "core_c" }),
 		Entry("the backups", []string{"backups"}, func() any {
 			return map[string]any{"interval": telem.Hour, "keep": 1}
 		}),

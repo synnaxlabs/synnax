@@ -432,22 +432,19 @@ var _ = Describe("Run", func() {
 				if second.Compare(first) < 0 {
 					first, second = second, first
 				}
-				keep(ctx, first, &link.Backups{Interval: telem.Hour, Keep: 2})
+				keep(ctx, first, &link.Backups{Interval: 4 * telem.Hour, Keep: 2})
 				run()
 				settle()
 				Expect(times()).To(HaveExactElements(start))
 				// From here on, only the second link makes backups.
-				half := 30 * time.Minute
-				keep(ctx, second, &link.Backups{
-					Interval: telem.TimeSpan(half), Keep: 2,
-				})
+				keep(ctx, second, &link.Backups{Interval: telem.Hour, Keep: 2})
 				Eventually(clock.Pending).Should(Equal(2))
-				for end := start.Add(2*half + time.Minute); clock.Now().Before(end); {
+				for end := start.Add(2*interval + time.Minute); clock.Now().Before(end); {
 					clock.Advance(time.Minute)
 					Eventually(clock.Pending).Should(Equal(2))
 				}
 				Expect(times()).To(HaveExactElements(
-					start.Add(half), start.Add(2*half),
+					start.Add(interval), start.Add(2*interval),
 				))
 			},
 		)
