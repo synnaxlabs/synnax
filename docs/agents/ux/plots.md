@@ -116,9 +116,10 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
   only its legend entry stays bright.
 - A plot has no edit mode, so the clocks, the count, and the reasons always show.
 - The list names a line by its label. A line whose channel was deleted has no name when
-  nobody typed a label, because the plot stores none, so the list gives its axis:
-  "Deleted channel Y2". Two such lines on one axis read "Deleted channel Y2" with the
-  count 2. Hover on the entry shows which lines.
+  nobody typed a label, because the plot stores none. When the lines use more than one y
+  axis, the list gives its axis, as the legend does: "Deleted channel Y2". With one axis
+  it says only "Deleted channel" and the count, and hover on the entry shows which
+  lines.
 
 ## Video view
 

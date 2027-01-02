@@ -323,6 +323,11 @@ const useLineBase = (params: LineParams): SingleLine => {
 // named color changes.
 export const useLine = Scope.bindHook(useLineBase);
 
+/** Whether the lines of a plot use more than one y axis, so its legend names them. */
+export const useIsMultiAxis = Scope.bindHook(
+  createSelector(({ lines }) => new Set(lines.map(({ yAxis }) => yAxis)).size > 1),
+);
+
 // DerivedRule is a stored rule with its render color resolved for the theme, ready
 // for the chart and toolbar to consume directly.
 export interface DerivedRule extends Omit<lineplot.Rule, "color">, ResolvedColor {}

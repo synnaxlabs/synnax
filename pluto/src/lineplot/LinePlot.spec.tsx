@@ -197,6 +197,17 @@ describe("LinePlot", () => {
     });
   });
 
+  // An axis other than y1 shows only while it holds a channel, and setting its channels
+  // drops the lines of the others, so that comes first.
+  const storeLines = (lines: lineplotClient.Line[]): lineplotClient.Action[] => [
+    ...lines
+      .filter(({ yAxis }) => yAxis !== "y1")
+      .map(({ yAxis, yChannel }) =>
+        lineplotClient.setChannels({ axisKey: yAxis, channels: [yChannel] }),
+      ),
+    ...lines.map((line) => lineplotClient.setLine({ line })),
+  ];
+
   const createPlot = async (lines: lineplotClient.Line[] = []): Promise<string> => {
     const project = await client.projects.create({ name: `lineplot_${uuid.create()}` });
     const { key } = await client.linePlots.create({
@@ -209,7 +220,7 @@ describe("LinePlot", () => {
     await act(async () => {
       await result.current.dispatchAsync({
         key,
-        actions: lines.map((line) => lineplotClient.setLine({ line })),
+        actions: storeLines(lines),
       });
     });
     return key;
@@ -612,10 +623,7 @@ describe("LinePlot", () => {
       await act(async () => {
         await result.current.dispatchAsync({
           key,
-          actions: [
-            lineplotClient.setXChannel(payload),
-            ...lines.map((line) => lineplotClient.setLine({ line })),
-          ],
+          actions: [lineplotClient.setXChannel(payload), ...storeLines(lines)],
         });
       });
     };
@@ -632,12 +640,19 @@ describe("LinePlot", () => {
       relative?: boolean;
       /** The stored label of each line. An undefined one shows its channel name. */
       labels?: (string | undefined)[];
+      /** The y axis of each line. Defaults to y1. */
+      axes?: lineplotClient.YAxisKey[];
       xChannel?: boolean;
     }
 
     const renderTraces = async (
       props: Partial<LinePlot.LinePlotProps> = {},
-      { relative = true, labels = ["pressure"], xChannel = false }: TraceOptions = {},
+      {
+        relative = true,
+        labels = ["pressure"],
+        axes = [],
+        xChannel = false,
+      }: TraceOptions = {},
     ): Promise<{
       key: string;
       x?: channel.Key;
@@ -652,6 +667,7 @@ describe("LinePlot", () => {
           return {
             ...LINE,
             key: `${LINE.key}${i || ""}`,
+            yAxis: axes[i] ?? LINE.yAxis,
             yChannel: data.key,
             label,
             color: { type: "fixed" as const, value: LINE_COLORS[i] },
@@ -1086,19 +1102,22 @@ describe("LinePlot", () => {
       });
 
       it.each([
-        ["absolute", false, ["line", "line1"]],
-        ["relative", true, ["line/r1", "line1/r1"]],
+        ["absolute time", "two y axes", false, ["line", "line1"], "Y1"],
+        ["relative time", "two y axes", true, ["line/r1", "line1/r1"], "Y1"],
+        ["absolute time", "one y axis", false, ["line", "line1"], ""],
+        ["relative time", "one y axis", true, ["line/r1", "line1/r1"], ""],
       ])(
-        "should name the line of a deleted channel by its label or its axis in %s time",
-        async (_, relative, keys) => {
+        "should name the lines of deleted channels as the legend does in %s with %s",
+        async (_, __, relative, keys, unnamed) => {
           const labels = [undefined, "flow"];
-          const { y, problems } = await renderTraces({}, { relative, labels });
+          const axes: lineplotClient.YAxisKey[] = ["y1", unnamed === "" ? "y1" : "y2"];
+          const { y, problems } = await renderTraces({}, { relative, labels, axes });
           await client.channels.delete(y);
           await screen.findAllByText("Deleted channel");
           keys.forEach((key) => lose(key, { y: "deleted" }));
           await waitFor(() =>
             expect(problems.causes[0]?.parts.map(({ name }) => name)).toEqual([
-              "Y1",
+              unnamed,
               "flow",
             ]),
           );

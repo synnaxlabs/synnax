@@ -55,6 +55,7 @@ import type { measure } from "@/lineplot/measure/aether";
 import {
   useAxisRuleKeys,
   useDispatch,
+  useIsMultiAxis,
   useLegend,
   useLine,
   useLineCount,
@@ -319,6 +320,11 @@ const Line = ({
   visible = true,
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
+  const isMultiAxis = useIsMultiAxis({ key: pKey });
+  // A deleted channel with no label has no name to add to its problem. Its axis tells
+  // its line apart, unless every line uses that axis.
+  const axisName = isMultiAxis ? axisLabel(line.yAxis) : "";
+  const problemName = line.unnamed ? axisName : undefined;
   const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
   const units = {
     x: useLineUnits(xChannel, xUnits),
@@ -334,6 +340,7 @@ const Line = ({
           <Trace
             key={i}
             line={line}
+            problemName={problemName}
             xChannel={xChannel}
             units={units}
             window={range.window}
@@ -369,6 +376,7 @@ const Line = ({
           <Trace
             key={key}
             line={line}
+            problemName={problemName}
             xChannel={xChannel}
             units={units}
             window={range.window}
@@ -389,7 +397,7 @@ const Line = ({
   );
 };
 
-interface TraceProps {
+interface TraceProps extends Pick<BaseLineProps, "problemName"> {
   line: ReturnType<typeof useLine>;
   xChannel: channel.Key | undefined;
   units: BaseLineProps["units"];
@@ -409,6 +417,7 @@ interface TraceProps {
 
 const Trace = ({
   line,
+  problemName,
   xChannel,
   units,
   window,
@@ -424,7 +433,7 @@ const Trace = ({
   opacity,
   raised = false,
 }: TraceProps): ReactElement => {
-  const { key, aggregation, detail, unnamed, ...rest } = line;
+  const { key, aggregation, detail, ...rest } = line;
   // JSX takes the rest object, so the compiler counts reads from it as changing later.
   const { yChannel, strokeWidth } = line;
   const telemetry = createTelemetry(window, xChannel, yChannel, aggregation);
@@ -438,7 +447,7 @@ const Trace = ({
       xChannel={xChannel}
       units={units}
       problemGroup={key}
-      problemName={unnamed ? axisLabel(line.yAxis) : undefined}
+      problemName={problemName}
       visible={visible}
       legend={legend}
       groupsPerColumn={GROUPS_PER_COLUMN[detail]}
