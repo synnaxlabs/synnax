@@ -10,6 +10,7 @@
 package arc_test
 
 import (
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -475,14 +476,30 @@ var _ = Describe("Change propagation", Ordered, func() {
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
-		It("Should keep the importer when the module's name changes", func(
+		It("Should compile the importer of a module that takes a new name", func(
+			ctx SpecContext,
+		) {
+			m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
+			a := createArc(ctx, arc.TypeAutomation, "pt_a", importer)
+			Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
+				arc.NewSetAction(
+					arc.SetPayload{Path: []string{"name"}, Value: "Renamed pressure"},
+				),
+			})).To(Succeed())
+			Expect(MustSucceed(svc.CompileProgram(ctx, a.Base().Key)).Program).
+				ToNot(BeNil())
+		})
+
+		It("Should keep the importer when the new name keeps the handle", func(
 			ctx SpecContext,
 		) {
 			m, key := setup(ctx)
 			before := settledHash(ctx, key)
 			Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
 				arc.NewSetAction(
-					arc.SetPayload{Path: []string{"name"}, Value: "Pressure (2)"},
+					arc.SetPayload{
+						Path: []string{"name"}, Value: strings.ToUpper(m.Base().Name),
+					},
 				),
 			})).To(Succeed())
 			Consistently(
@@ -546,7 +563,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 		)
 
 		It(
-			"Should keep the importer when the name of the module's folder changes",
+			"Should compile the importer when the module's folder takes a new name",
 			func(ctx SpecContext) {
 				d := createFolder(ctx, "pt_lib", root)
 				m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
@@ -557,26 +574,11 @@ var _ = Describe("Change propagation", Ordered, func() {
 					"pt_a",
 					"import pt_lib.pt_m\n\npt_trig -> pt_m.f() -> pt_out",
 				)
-				key := deploy(ctx, a)
-				before := settledHash(ctx, key)
 				Expect(write(ctx, func(w arc.Writer) error {
 					return renameFolder(ctx, w, d.Key, "Pressure library")
 				})).To(Succeed())
-				// The new name of the importer reaches its task with a new compile.
-				Expect(dispatch(ctx, a.Base().Key, "", []arc.Action{
-					arc.NewSetAction(
-						arc.SetPayload{Path: []string{"name"}, Value: "Importer"},
-					),
-				})).To(Succeed())
-				resynced(func(g Gomega) {
-					var t task.Task
-					g.Expect(taskSvc.NewRetrieve().
-						Where(task.MatchKeys(key)).
-						Entry(&t).
-						Exec(ctx, db)).To(Succeed())
-					g.Expect(t.Name).To(Equal("Importer"))
-				}).Should(Succeed())
-				Expect(taskConfigHash(ctx, key)()).To(Equal(before))
+				Expect(MustSucceed(svc.CompileProgram(ctx, a.Base().Key)).Program).
+					ToNot(BeNil())
 			},
 		)
 
@@ -942,17 +944,15 @@ var _ = Describe("Change propagation", Ordered, func() {
 			Expect(taskConfigHash(ctx, key)()).To(Equal(before))
 		})
 
-		It("Should drop a module that left its path from a broken automation", func(
+		It("Should drop a deleted module from a broken automation", func(
 			ctx SpecContext,
 		) {
 			m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
 			a := createArc(ctx, arc.TypeAutomation, "pt_a", importer)
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
-			Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
-				arc.NewSetAction(
-					arc.SetPayload{Path: []string{"handle"}, Value: "pt_gone"},
-				),
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Delete(ctx, m.Base().Key)
 			})).To(Succeed())
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 			Expect(record(ctx, a).Stored.Modules).To(BeEmpty())

@@ -94,7 +94,7 @@ var _ = Describe("Folder dispatch", func() {
 		Expect(retrieve(ctx)).To(Equal(folder.Folder{
 			Key:    lib.Key,
 			Name:   "core",
-			Handle: "lib",
+			Handle: "core",
 			Parent: &b.Key,
 		}))
 	})

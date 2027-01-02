@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,9 +26,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Move moves the Arcs and folders with ids from folder from to folder to, and
-// into the project of to unless to is the root. An entry not in from is a validation
-// error.
+// Move moves the Arcs and folders with ids from folder from to folder to, and into the
+// project of to unless to is the root. Each import of a module that moves takes the new
+// path, in the text of every Arc that sees the module before and after the whole move.
+// An entry not in from is a validation error.
 func (w Writer) Move(
 	ctx context.Context,
 	from, to folder.Key,
@@ -66,8 +67,22 @@ func (w Writer) Move(
 	if err := checkMoved(entries, from); err != nil {
 		return err
 	}
+	// An importer can move with its module, so what each importer saw is read before
+	// anything moves, and its imports change after everything has.
+	moves, err := w.importMovesTo(ctx, entries, to)
+	if err != nil {
+		return err
+	}
+	importers := make([][]Key, len(moves))
+	for i, m := range moves {
+		if importers[i], err = w.importersOf(ctx, m); err != nil {
+			return err
+		}
+	}
+	mover := w
+	mover.holdImports = true
 	for _, key := range folderKeys {
-		if err := w.ApplyFolder(ctx, key, folder.NewSetAction(
+		if err := mover.ApplyFolder(ctx, key, folder.NewSetAction(
 			folder.SetPayload{Path: []string{"parent"}, Value: to},
 		)); err != nil {
 			return err
@@ -75,11 +90,47 @@ func (w Writer) Move(
 	}
 	set := NewSetFolderAction(SetFolderPayload{Folder: to})
 	for _, key := range arcKeys {
-		if err := w.Apply(ctx, key, set); err != nil {
+		if err := mover.Apply(ctx, key, set); err != nil {
 			return err
 		}
 	}
-	return nil
+	return gorp.Derive(w.tx, func() error {
+		for i, m := range moves {
+			if err := w.followImports(ctx, m, importers[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// importMovesTo returns the move of each module and folder of entries into the folder
+// to.
+func (w Writer) importMovesTo(
+	ctx context.Context,
+	entries []entry,
+	to folder.Key,
+) ([]importMove, error) {
+	moves := make([]importMove, 0, len(entries))
+	for _, e := range entries {
+		if e.automation {
+			continue
+		}
+		at, err := w.place(
+			ctx, e.placement(), placement{folder: to, project: e.project},
+		)
+		if err != nil {
+			return nil, err
+		}
+		move, err := w.importMoveOf(ctx, e, entry{
+			id: e.id, handle: e.handle, parent: &at.folder, project: at.project,
+		})
+		if err != nil {
+			return nil, err
+		}
+		moves = append(moves, move)
+	}
+	return moves, nil
 }
 
 // checkMoved returns a validation error when two entries share a name or a handle, or
@@ -110,6 +161,8 @@ type entry struct {
 	handle  string
 	parent  *folder.Key
 	project *project.Key
+	// automation is true for an Arc that no import can name.
+	automation bool
 }
 
 // foldedHandle returns the handle of e as a disk that ignores case compares it. An
@@ -154,7 +207,11 @@ func (w Writer) retrieveEntries(
 	return entries, nil
 }
 
-func arcEntry(a Arc) entry { return baseEntry(a.Base()) }
+func arcEntry(a Arc) entry {
+	e := baseEntry(a.Base())
+	e.automation = a.Type() != TypeModule
+	return e
+}
 
 func baseEntry(b Base) entry {
 	return entry{
@@ -210,39 +267,51 @@ func (w Writer) place(ctx context.Context, prev, next placement) (placement, err
 }
 
 // placeEntry returns where an edit that turns the entry prev into next leaves it
-// (Writer.place), and checks its name and handle there. A change of the project alone,
-// below the root, needs no check: the whole folder changed project.
-func (w Writer) placeEntry(ctx context.Context, prev, next entry) (placement, error) {
+// (Writer.place) and its handle there, and checks its name and handle. The handle
+// follows a new name, as handle.Followed says, and takes the first number that is free
+// there. set reports whether the edit sets the handle, which then stays as it is set. A
+// change of the project alone, below the root, needs no check: the whole folder changed
+// project.
+func (w Writer) placeEntry(
+	ctx context.Context,
+	prev, next entry,
+	set bool,
+) (placement, handle.Handle, error) {
 	from, to := prev.placement(), next.placement()
 	at, err := w.place(ctx, from, to)
 	if err != nil {
-		return placement{}, err
+		return placement{}, "", err
 	}
 	if err := validate.PathedError(
 		handle.CheckChange(prev.handle, next.handle), "handle",
 	); err != nil {
-		return placement{}, err
+		return placement{}, "", err
 	}
 	moved := at.folder != from.folder ||
 		at.folder == w.root && !sameProject(at.project, from.project)
 	renamed := next.name != prev.name
 	changed := next.handle != prev.handle
 	if !moved && !renamed && !changed {
-		return at, nil
+		return at, next.handle, nil
 	}
 	near, err := w.neighbors(ctx, at, next.id)
 	if err != nil {
-		return placement{}, err
+		return placement{}, "", err
 	}
 	if moved || renamed {
 		if err := near.checkName(next.name); err != nil {
-			return placement{}, err
+			return placement{}, "", err
 		}
 	}
-	if moved || changed {
-		return at, near.checkHandle(next.handle)
+	if !set && handle.Followed(
+		prev.handle, prev.name, next.name, string(next.id.Type),
+	) != "" {
+		return at, near.freeHandle(next), nil
 	}
-	return at, nil
+	if moved || changed {
+		return at, next.handle, near.checkHandle(next.handle)
+	}
+	return at, next.handle, nil
 }
 
 // placement returns the place of e. A folder of zero stands for none.
@@ -384,6 +453,18 @@ func (n neighbors) freeHandle(e entry) string {
 			return h
 		}
 		h = handle.Numbered(base, i)
+	}
+}
+
+// freeCase returns h, or the first of h_2, h_3, and so on that no entry of n has in any
+// case.
+func (n neighbors) freeCase(h string) string {
+	free := h
+	for i := 2; ; i++ {
+		if _, held := n.holder(free); !held {
+			return free
+		}
+		free = handle.Numbered(h, i)
 	}
 }
 

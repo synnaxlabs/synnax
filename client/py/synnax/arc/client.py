@@ -423,7 +423,8 @@ class Client:
         )
 
     def rename(self, key: Key, name: str) -> None:
-        """Renames an Arc. Its handle, which links and import paths name it by, stays.
+        """Renames an Arc. Its handle follows until a person sets one, and the imports
+        of a module follow its handle.
 
         :param key: The key of the Arc to rename.
         :param name: The new name for the Arc.

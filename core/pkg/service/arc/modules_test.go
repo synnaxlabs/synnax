@@ -155,6 +155,19 @@ var _ = Describe("Modules", func() {
 			))
 		})
 
+		It("Should refuse a path in another case", func(ctx SpecContext) {
+			lib := createFolder(ctx, "rm_lib", root)
+			a := createArc(ctx, arc.TypeModule, "rm_m", textSource(source))
+			Expect(compileImport(ctx, "RM_m", "RM_m")).
+				To(MatchError(ContainSubstring(`import failed: unknown module "RM_m"`)))
+			write(ctx, func(w arc.Writer) error {
+				return w.Move(ctx, root, lib.Key, a.ResourceID())
+			})
+			Expect(compileImport(ctx, "RM_lib.rm_m", "rm_m")).To(MatchError(
+				ContainSubstring(`import failed: unknown module "RM_lib.rm_m"`),
+			))
+		})
+
 		It("Should refuse to import an automation", func(ctx SpecContext) {
 			createArc(ctx, arc.TypeAutomation, "rm_a", textSource(source))
 			Expect(compileImport(ctx, "rm_a", "rm_a")).To(MatchError(

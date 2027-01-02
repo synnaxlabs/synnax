@@ -239,8 +239,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
   }
 
   /**
-   * Changes the name of the folder with key. Its handle, which import paths hold,
-   * stays.
+   * Changes the name of the folder with key. Its handle follows until a person sets
+   * one, and the imports of the modules below it follow its handle.
    * @throws {ValidationError} if another entry of its parent has the name.
    */
   async rename(key: Key, name: string): Promise<void> {

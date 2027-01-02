@@ -12,28 +12,12 @@ package group
 import (
 	"context"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
-
-// comesFrom reports whether h is made, or made with a number after it, in any case.
-func comesFrom(h, made handle.Handle) bool {
-	h, made = handle.Fold(h), handle.Fold(made)
-	if h == made {
-		return true
-	}
-	i := strings.LastIndexByte(h, '_')
-	if i < 0 {
-		return false
-	}
-	n, err := strconv.Atoi(h[i+1:])
-	return err == nil && n > 1 && h == handle.Numbered(made, n)
-}
 
 // Follow gives next, the changed form of the stored entry prev, the handle that its new
 // name gives, and returns it. A handle follows the name for as long as it is one that

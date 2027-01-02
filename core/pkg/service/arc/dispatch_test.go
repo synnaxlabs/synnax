@@ -175,13 +175,19 @@ var _ = Describe("Dispatch", func() {
 				dispatch(ctx, a.Base().Key, "client-xyz", actions),
 			).To(Succeed())
 			seen := rec.Snapshot()
-			Expect(seen).To(HaveLen(1))
+			Expect(seen).To(HaveLen(2))
 			Expect(seen[0].Key).To(Equal(a.Base().Key))
 			Expect(seen[0].DispatchKey).To(Equal("client-xyz"))
 			Expect(seen[0].Seq).To(BeNumerically(">", uint64(0)))
 			Expect(seen[0].Actions).To(HaveLen(2))
 			Expect(seen[0].Actions[0].Type).To(Equal(arc.ActionTypeSetNode))
 			Expect(seen[0].Actions[1].Type).To(Equal(arc.ActionTypeSet))
+			Expect(seen[1].DispatchKey).To(BeEmpty())
+			Expect(seen[1].Actions).To(Equal([]arc.Action{
+				arc.NewSetAction(arc.SetPayload{
+					Path: []string{"handle"}, Value: "observed_renamed",
+				}),
+			}))
 		},
 	)
 

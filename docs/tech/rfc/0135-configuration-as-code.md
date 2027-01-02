@@ -255,14 +255,15 @@ A person can type capitals, and the Core keeps them. Two handles that differ onl
 case are one: a create refuses `ox_tank_pt` beside `Ox_Tank_PT`, and a lookup by a
 handle or a path ignores case. So no two files clash on a disk that ignores case. Arc
 compiles are the exception. An Arc identifier has a case, so text in another case fails,
-and the error names the stored path. An upgrade can leave two Arcs whose handles differ
-only in case, and an export then fails and names both.
+and for a channel the error names the stored path. When the names of two Arc modules or
+folders in one folder differ only in case, the upgrade adds a number to the handle of
+one, and the imports of it follow.
 
 Some words cannot name a file: `folder`, whose file holds the name of a folder, and the
 device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
 `lpt9`). No record but a channel takes one as its handle, and the Core puts `_` before
-one that it makes from a name. An Arc that an upgrade left with such a name keeps it,
-and an export fails and names it.
+one that it makes from a name. The upgrade does this for an Arc module or folder with
+such a name too, and the imports of it follow.
 
 **Where a handle comes from**: A create can give one. When it gives none, the Core makes
 one from the name. It drops accents, folds to lowercase, turns each stretch of other
@@ -291,13 +292,15 @@ handle, since scripts name it, and the plan names the holder. A new name that gi
 handle changes only the name. A followed handle is a changed handle in every other way,
 so an export moves the file of the record. A found device follows too, though its handle
 came from its alias: a rename of `NI 9205` to `Thrust load cells` changes `cdaq1mod3` to
-`thrust_load_cells`. An Arc program, module, or folder keeps its handle on a rename
-until the Core rewrites the text of its importers.
+`thrust_load_cells`.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites
-Arc text. A change to an Arc module breaks its importers, as today. The Core keeps no
-alias.
+Arc text. When the path of an Arc module changes, by a new handle or a move, the Core
+writes the new path into each import of it, in the same write. The import keeps the name
+that its text uses, as `import lib.ox_tank as tank`. An importer that no longer sees the
+module keeps the old path, and its compile names it. The Core keeps no alias for the old
+handle.
 
 **A found device**: The Core makes the handle when a scan creates the record, from what
 tells the device apart on its rack. An NI chassis or device takes its NI MAX alias, so
@@ -397,9 +400,11 @@ unique in its folder, or in its unit when the type has no folder. Labels, roles,
 policies, secrets, certificates, and projects have a handle that is unique in the Core.
 A name is unique nowhere. A migration at Core start gives each stored record a handle:
 
-1. A channel, an Arc module, or an Arc folder whose name fits the rule, or is a keyword,
-   takes it as its handle, in the case that it has. The channel has no name until a
-   person writes one, and it shows its handle.
+1. A channel, an Arc module, or an Arc folder whose name fits the rule takes it as its
+   handle, in the case that it has. A channel takes a keyword too, and an Arc module or
+   folder takes it with `_` in front. When the names of two Arc modules or folders in
+   one folder differ only in case, one of them gets a number. The channel has no name
+   until a person writes one, and it shows its handle.
 2. Every other record takes the handle that a create makes from its name, and keeps the
    name.
 3. When two records want one handle, a built-in takes it first, then a global record,
@@ -410,7 +415,8 @@ A name is unique nowhere. A migration at Core start gives each stored record a h
 4. A device that a scan found takes the handle of "A found device" above, and the lowest
    rack chooses first. An NI device that a person renamed follows step 2.
 5. A channel that gets a handle other than its old name goes through the text pass of
-   RFC 0119 §4.9, so stored Arc text and calculations follow.
+   RFC 0119 §4.9, so stored Arc text and calculations follow. When an Arc module or
+   folder gets a handle other than its name, each import of it follows.
 
 Channels and channel folders get their handles in the migrations of the channel table,
 before the step that writes paths into Arc text. So that step writes handles, and each

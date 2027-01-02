@@ -84,7 +84,7 @@ describe("Handle.ChangeMenuItem", () => {
     ],
     [
       "an Arc",
-      "Scripts and Arc imports refer to this Arc by its handle. Scripts and imports that use the old handle stop working.",
+      "Scripts refer to this Arc by its handle. A handle you set no longer follows the name, and scripts that use the old handle stop working. We recommend that you rename the Arc instead.",
       async () =>
         arc.resourceID(
           (await client.arcs.create({ name: randomHandle(), type: "module" })).key,
@@ -92,7 +92,7 @@ describe("Handle.ChangeMenuItem", () => {
     ],
     [
       "an Arc folder",
-      "Scripts and Arc imports refer to this folder by its handle. Scripts and imports that use the old handle stop working.",
+      "Scripts refer to this folder by its handle. A handle you set no longer follows the name, and scripts that use the old handle stop working. We recommend that you rename the folder instead.",
       async () => {
         const { key: parent } = await client.arcs.folders.retrieveRoot();
         const created = await client.arcs.folders.create({

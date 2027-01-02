@@ -72,8 +72,17 @@ func (s *Service) ReadText(
 	snap gorp.Snapshot,
 	key Key,
 ) (resolver.Text, bool, error) {
+	return readText(ctx, snap, s.table, key)
+}
+
+func readText(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	table *gorp.Table[Key, *Arc],
+	key Key,
+) (resolver.Text, bool, error) {
 	var a Arc
-	err := gorp.BindValue(s.table.NewRetrieve().
+	err := gorp.BindValue(table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {

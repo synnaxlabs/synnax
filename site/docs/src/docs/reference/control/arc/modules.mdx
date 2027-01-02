@@ -76,12 +76,19 @@ The controls bar shows "Compiled" or "Failed to compile" with the error.
 
 A running automation keeps the module code that it started with until you redeploy it.
 
-If you move or delete a module, or change its handle, each import of the old path fails
-with `import failed: unknown module "lib.tank"`. A new name keeps the handle, so imports
-still work.
+The handle follows a new name. To set a handle of your own, right-click the module or
+the folder and select **Change handle**. A handle that you set stays when the name
+changes.
 
-The editor shows the handles when it completes an import path. To change the handle of a
-module or a folder, right-click it and select **Change handle**.
+When you rename or move a module or a folder, or change its handle, Synnax updates each
+import of it. The name in the code of the importer stays: `import lib.tank` becomes
+`import lib.ox_tank as tank`.
+
+If you delete a module, each import of it fails with
+`import failed: unknown module "lib.tank"`. An import also fails when you move the
+module into a project that the importer is not in.
+
+The editor shows the handles when it completes an import path.
 
 <Divider.Divider x />
 

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { crdt, id, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { arc } from "@/arc";
@@ -812,13 +813,13 @@ describe("arc", () => {
       expect(created.writes).toEqual([]);
     });
 
-    it("should keep the handle of a module that is renamed", async () => {
-      const created = await client.arcs.create(newModule(`m_${id.create()}`));
-      const name = `Pump Start ${id.create()}`;
+    it("should follow the name with the handle of a module that is renamed", async () => {
+      const created = await client.arcs.create(newModule(uniqueName("m")));
+      const name = uniqueName("Pump Start");
       await client.arcs.rename(created.key, name);
       const renamed = await createTestClient().arcs.retrieve(created.key);
       expect(renamed.name).toEqual(name);
-      expect(renamed.handle).toEqual(created.handle);
+      expect(renamed.handle).toEqual(name.toLowerCase().replaceAll(" ", "_"));
     });
   });
 

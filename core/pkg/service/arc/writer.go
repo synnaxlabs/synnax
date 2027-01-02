@@ -65,7 +65,10 @@ type Writer struct {
 	folderDispatcher actions.Dispatcher[folder.Key, folder.Action]
 	editedModules    *unsynced
 	pathChanges      *gorp.Attachment[struct{}]
-	rebuild          func(
+	// holdImports leaves the imports of a changed path to the caller, which changes
+	// more than one path.
+	holdImports bool
+	rebuild     func(
 		context.Context, gorp.Snapshot, *resolver.Lookups, Key,
 	) (Build, error)
 	hashModules func(

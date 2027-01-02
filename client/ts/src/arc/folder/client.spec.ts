@@ -83,8 +83,11 @@ describe("arc.folder", () => {
     const d = await client.arcs.folders.create({ parent: root.key, name });
     expect(d.name).toBe(name);
     expect(d.handle).toBe(name.replaceAll(" ", "_").toLowerCase());
-    await client.arcs.folders.rename(d.key, uniqueName("d"));
-    const [res] = await client.arcs.folders.retrieve({ handle: [d.handle] });
+    const renamed = uniqueName("d");
+    await client.arcs.folders.rename(d.key, renamed);
+    const [res] = await client.arcs.folders.retrieve({
+      handle: [renamed.toLowerCase()],
+    });
     expect(res.key).toBe(d.key);
   });
 

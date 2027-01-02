@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -150,10 +150,14 @@ var _ = Describe("Folder signals", Ordered, func() {
 			return renameFolder(ctx, w, d.Key, "core")
 		})
 		batches := receive()
-		Expect(batches).To(HaveLen(1))
+		Expect(batches).To(HaveLen(2))
 		Expect(batches[0].Key).To(Equal(d.Key))
 		Expect(batches[0].DispatchKey).To(Equal("dk"))
 		Expect(batches[0].Actions).To(Equal([]folder.Action{received("name", "core")}))
+		Expect(batches[1].Key).To(Equal(d.Key))
+		Expect(batches[1].DispatchKey).To(BeEmpty())
+		Expect(batches[1].Actions).
+			To(Equal([]folder.Action{received("handle", "core")}))
 		write(ctx, func(w arc.Writer) error {
 			return w.Move(ctx, root, to.Key, d.ResourceID())
 		})

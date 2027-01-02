@@ -55,9 +55,6 @@ const KINDS: Partial<Record<resource.Type, string>> = {
   websocket_server: "device",
 };
 
-/** The types whose handles never follow the name. */
-const ARC_TYPES: resource.Type[] = ["arc", "arc_folder"];
-
 /**
  * Says what refers to a record by its handle, and what a new handle costs. planned says
  * that the Core changes the Arc automations and calculations that use the handle.
@@ -66,21 +63,16 @@ const describe = (type: resource.Type, name: string, planned: boolean): string =
   const kind = KINDS[type] ?? "record";
   let users = "Scripts";
   let broken = "scripts";
-  if (ARC_TYPES.includes(type)) {
-    users = "Scripts and Arc imports";
-    broken = "scripts and imports";
-  } else if (planned) {
+  if (planned) {
     // Files name channels alone by their handles.
     users = "Files, scripts, and Arc automations";
     broken = "files and scripts";
   }
   const refer = `${users} refer to this ${kind} by its handle.`;
   const stop = `${broken} that use the old handle stop working.`;
-  const alone = `${refer} ${strings.capitalize(stop)}`;
-  if (ARC_TYPES.includes(type)) return alone;
   const advice = `We recommend that you rename the ${kind} instead.`;
   // The handle of a record with no name always follows the next name.
-  if (name === "") return `${alone} ${advice}`;
+  if (name === "") return `${refer} ${strings.capitalize(stop)} ${advice}`;
   return `${refer} A handle you set no longer follows the name, and ${stop} ${advice}`;
 };
 

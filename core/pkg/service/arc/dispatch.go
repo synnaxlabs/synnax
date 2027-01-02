@@ -37,10 +37,12 @@ import (
 // Arc's last edit time only when the transaction commits.
 //
 // A move into another folder takes the Arc into the project of the folder, and a
-// new project alone moves it to the root folder. Apply attaches that change as a
-// batch with an empty dispatch key too. In the same transaction, it moves the Arc's
-// task into the new project and drops from the Arc's channel lists each channel that
-// the new project does not see.
+// new project alone moves it to the root folder. The handle follows a new name until a
+// person sets one. Apply attaches each of these changes as a batch with an empty
+// dispatch key too. In the same transaction, it moves the Arc's task into the new
+// project and drops from the Arc's channel lists each channel that the new project does
+// not see. When the path of a module changes, each import of it takes the new path, in
+// the text of every Arc that still sees the module.
 //
 // Apply returns a validation error when the reduced Arc fails Arc.Validate, or when a
 // rename, a new handle, or a move leaves a name or a handle that the folder of the
@@ -70,7 +72,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			module = a.Type() == TypeModule
-			if added, pathChanged, err = w.placeArc(ctx, prev, a); err != nil {
+			if added, pathChanged, err = w.placeArc(ctx, prev, a, acts); err != nil {
 				return nil, err
 			}
 			next = a.Base()
@@ -88,24 +90,39 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return err
 	}
 	w.attach(key, acts, slices.Concat(added, sweep), module && pathChanged, module)
-	if sameProject(prev.Project, next.Project) {
-		return nil
-	}
 	return gorp.Derive(w.tx, func() error {
-		if err := w.dropUnseen(ctx, next); err != nil {
+		if !sameProject(prev.Project, next.Project) {
+			if err := w.dropUnseen(ctx, next); err != nil {
+				return err
+			}
+			if err := w.moveTasks(ctx, next); err != nil {
+				return err
+			}
+		}
+		if !module || !pathChanged || next.Folder == nil || w.holdImports {
+			return nil
+		}
+		move, err := w.importMoveOf(ctx, baseEntry(prev), baseEntry(next))
+		if err != nil {
 			return err
 		}
-		return w.moveTasks(ctx, next)
+		importers, err := w.importersOf(ctx, move)
+		if err != nil {
+			return err
+		}
+		return w.followImports(ctx, move, importers)
 	})
 }
 
-// placeArc moves a, the result of an edit of the Arc prev, to where the edit leaves it
-// (Writer.placeEntry). It returns the actions of the changes that the edit did not
-// make, and whether the edit changed the path of the Arc or who sees it.
+// placeArc moves a, the result of the edit acts of the Arc prev, to where the edit
+// leaves it, with the handle that it has there (Writer.placeEntry). It returns the
+// actions of the changes that the edit did not make, and whether the path of the Arc or
+// who sees it changed.
 func (w Writer) placeArc(
 	ctx context.Context,
 	prev Base,
 	a *Arc,
+	acts []Action,
 ) ([]Action, bool, error) {
 	next := a.Base()
 	was, is := baseEntry(prev), baseEntry(next)
@@ -118,7 +135,10 @@ func (w Writer) placeArc(
 	if next.Folder == nil {
 		return nil, true, nil
 	}
-	at, err := w.placeEntry(ctx, was, is)
+	set := slices.ContainsFunc(acts, func(a Action) bool {
+		return a.Set != nil && setsHandle(a.Set.Path)
+	})
+	at, h, err := w.placeEntry(ctx, was, is, set)
 	if err != nil {
 		return nil, false, err
 	}
@@ -131,10 +151,19 @@ func (w Writer) placeArc(
 	if !sameProject(at.project, to.project) {
 		added = append(added, newArcProjectAction(at.project))
 	}
+	if h != next.Handle {
+		next.Handle, pathChanged = h, true
+		added = append(added, NewSetAction(SetPayload{
+			Path: []string{"handle"}, Value: h,
+		}))
+	}
 	next.Folder, next.Project = &at.folder, at.project
 	a.SetBase(next)
 	return added, pathChanged, nil
 }
+
+// setsHandle reports whether a set action at path sets the handle of an entry.
+func setsHandle(path []string) bool { return slices.Equal(path, []string{"handle"}) }
 
 func newArcProjectAction(p *project.Key) Action {
 	return newProjectAction(

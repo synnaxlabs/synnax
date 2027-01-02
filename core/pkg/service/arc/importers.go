@@ -32,17 +32,29 @@ func (s *Service) pathOf(
 	snap gorp.Snapshot,
 	a Arc,
 ) (string, error) {
-	segments := []string{a.Base().Handle}
-	parent := a.Base().Folder
+	return entryPath(ctx, snap, s.folders, s.root, arcEntry(a))
+}
+
+// entryPath returns the handles of the folders of e below the folder root in snap, then
+// the handle of e, joined by dots.
+func entryPath(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	folders *folder.Table,
+	root folder.Key,
+	e entry,
+) (string, error) {
+	segments := []string{e.handle}
+	parent := e.parent
 	for {
 		if parent == nil {
-			return "", errors.Newf("arc %s is not below Arcs", a.Base().Key)
+			return "", errors.Newf("%s is not below Arcs", e.id)
 		}
-		if *parent == s.root {
+		if *parent == root {
 			break
 		}
 		var d folder.Folder
-		if err := s.folders.NewRetrieve().
+		if err := folders.NewRetrieve().
 			Where(folder.MatchKeys(*parent)).
 			Entry(&d).
 			Exec(ctx, snap); err != nil {

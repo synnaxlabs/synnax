@@ -318,14 +318,23 @@ class TestArc:
         assert text_of(got).raw == "x := 1"
 
     def test_rename_module(self, client: sy.Synnax) -> None:
-        """Should keep the handle of a module that takes any new name."""
-        handle = f"mod_{uuid4().hex}"
-        module = client.arcs.create(name=handle, type="module")
-        name = f"Pump start {uuid4()}"
+        """Should move the handle of a renamed module, and each import of it."""
+        suffix = uuid4().hex
+        module = client.arcs.create(name=f"mod_{suffix}", type="module")
+        importer = client.arcs.create(
+            name=f"test-arc-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"import mod_{suffix}"),
+        )
+        name = f"Pump start {suffix}"
         client.arcs.rename(module.key, name)
-        got = client.arcs.retrieve(handle=handle)
+        got = client.arcs.retrieve(handle=f"pump_start_{suffix}")
         assert got.key == module.key
         assert got.name == name
+        assert (
+            text_of(client.arcs.retrieve(key=importer.key)).raw
+            == f"import pump_start_{suffix} as mod_{suffix}"
+        )
 
     def test_create_with_handle(self, client: sy.Synnax) -> None:
         """Should create an Arc with a handle and refuse it for a second Arc."""

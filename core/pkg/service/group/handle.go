@@ -89,8 +89,8 @@ func (s HandleSource) Clashed(t resource.Type) handle.Handle {
 // gives reports whether h is a handle that s gives a record of type t, in any case: of
 // its Text, or with IfTaken after it, each with or without a number.
 func (s HandleSource) gives(t resource.Type, h handle.Handle) bool {
-	return comesFrom(h, handle.From(s.Text, handle.Handle(t))) ||
-		(s.IfTaken != "" && comesFrom(h, s.Clashed(t)))
+	return handle.ComesFrom(h, handle.From(s.Text, handle.Handle(t))) ||
+		(s.IfTaken != "" && handle.ComesFrom(h, s.Clashed(t)))
 }
 
 // Take gives e a handle from its source when it has none. When another entry holds that

@@ -200,9 +200,10 @@ func (s *Service) importLoader(tx gorp.Tx, reader *project.Key) *arctext.Loader 
 // migration that runs before FillHandles. It reads each segment of a path as a name, as
 // a v0.62 Core did.
 func (s *Service) StoredModules(tx gorp.Tx) channelv1.ModuleSource {
-	named := func(name string) Filter { return MatchNames(name) }
+	folders := func(name string) folder.Filter { return folder.MatchNames(name) }
+	arcs := func(name string) Filter { return MatchNames(name) }
 	return func(ctx context.Context, path string) (string, error) {
-		a, err := s.retrieveAt(ctx, tx, nil, path, folder.MatchNames, named)
+		a, err := s.retrieveAt(ctx, tx, nil, path, folders, arcs)
 		if err != nil {
 			return "", err
 		}
@@ -244,7 +245,8 @@ func moduleTextOf(a Arc, path string) (moduleText, error) {
 
 // retrieveArc returns the Arc of either type that a program of the project reader sees
 // at an import path and that every filter matches. Directly below the root, two
-// projects can hold one handle, and reader sees at most one entry of it.
+// projects can hold one handle, and reader sees at most one entry of it. Arc text is
+// case-sensitive, so a path in another case finds nothing.
 func (s *Service) retrieveArc(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -253,9 +255,19 @@ func (s *Service) retrieveArc(
 	filters ...Filter,
 ) (Arc, error) {
 	return s.retrieveAt(
-		ctx, snap, reader, path, folder.MatchHandles,
+		ctx, snap, reader, path,
+		func(h string) folder.Filter {
+			return folder.And(folder.MatchHandles(h), folder.Match(
+				func(_ gorp.Context, _ folder.Retrieve, d *folder.Folder) (bool, error) {
+					return d.Handle == h, nil
+				},
+			))
+		},
 		func(h string) Filter {
-			return And(append([]Filter{MatchHandles(h)}, filters...)...)
+			exact := Match(func(_ gorp.Context, _ Retrieve, a *Arc) (bool, error) {
+				return a.Base().Handle == h, nil
+			})
+			return And(append([]Filter{MatchHandles(h), exact}, filters...)...)
 		},
 	)
 }
@@ -267,7 +279,7 @@ func (s *Service) retrieveAt(
 	snap gorp.Snapshot,
 	reader *project.Key,
 	path string,
-	matchFolders func(...string) folder.Filter,
+	matchFolders func(string) folder.Filter,
 	matchArcs func(string) Filter,
 ) (Arc, error) {
 	notFound := errors.Wrapf(symbol.ErrModuleNotFound, "unknown module %q", path)
