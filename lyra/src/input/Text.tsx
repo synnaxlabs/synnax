@@ -82,6 +82,7 @@ export const Text = ({
   className,
   onFocus,
   onKeyDown,
+  onPaste,
   selectOnFocus = false,
   centerPlaceholder = false,
   placeholder,
@@ -172,6 +173,12 @@ export const Text = ({
     if (onlyChangeOnBlur) setTempValue(value);
     onFocus?.(e);
     cachedFocusRef.current = e.target.value;
+  };
+
+  // A table that takes a block paste writes this cell in place of the typed text.
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>): void => {
+    onPaste?.(e);
+    if (onlyChangeOnBlur && e.defaultPrevented) setTempValue(null);
   };
 
   // Start and end content ignore the pointer, and a textarea leaves slack around
@@ -371,6 +378,7 @@ export const Text = ({
           tabIndex={tabIndex}
           onMouseUp={handleMouseUp}
           onBlur={handleBlur}
+          onPaste={handlePaste}
           autoFocus={autoFocus}
           disabled={disabled}
           placeholder={typeof placeholder === "string" ? placeholder : undefined}

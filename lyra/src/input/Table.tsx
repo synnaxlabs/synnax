@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -719,7 +719,8 @@ export const Table = ({
           className,
         )}
         style={tableStyle}
-        onPaste={handlePaste}
+        // A cell then sees that the table took the paste.
+        onPasteCapture={handlePaste}
         onKeyDown={handleKeyDown}
         onKeyDownCapture={handleKeyDownCapture}
         // Any edit after a restore lets the next Esc restore again.

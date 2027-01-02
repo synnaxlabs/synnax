@@ -112,6 +112,7 @@ export const Numeric = ({
   disabled,
   onBlur,
   onKeyDown,
+  onPaste,
   size,
   color,
   emptyValue,
@@ -221,6 +222,13 @@ export const Numeric = ({
         onBlur?.();
       }}
       onBlur={handleBlur}
+      onPaste={(e) => {
+        onPaste?.(e);
+        // A table that takes a block paste writes this cell in place of the text.
+        if (!e.defaultPrevented) return;
+        evaluation.current++;
+        setIsValueValid(true);
+      }}
       size={size}
       color={color}
       {...rest}
