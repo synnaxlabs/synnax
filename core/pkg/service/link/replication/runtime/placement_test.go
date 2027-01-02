@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -356,8 +356,11 @@ var _ = Describe("Placement", func() {
 			here.restore(line)
 			here.store(ctx, keys, 5)
 			here.arrive(ctx, other, keys, 1, 5)
+			// The samples and the names cross on their own, in any order.
 			for i, name := range []string{"p_02", "p_03", "p_04"} {
-				Expect(pathOf(ctx, keys[i])).To(Equal(name))
+				Eventually(pathOf).WithArguments(ctx, keys[i]).
+					WithTimeout(10 * time.Second).
+					Should(Equal(name))
 			}
 		})
 	})
