@@ -171,6 +171,9 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a power of a literal in a sum with a later unit",
 			"return f64(i64 m(2ft ^ 2 * -4 + 10m / -4))",
 			"return f64(i64 m(i64(2ft ^ 2) * -4 + 10m / -4))", -18.0),
+		Entry("a product of literals in an empty series",
+			"ys := []\n    ys = [10mV * 4.0]\n    return f64(ys[0] * 4.0V)",
+			"ys := []\n    ys = [10mV * 4.0]\n    return f64(ys[0] * 4.0V)", 160.0),
 		Entry("a chain of literals in a cast",
 			"return f64(2ft * 3m / 1s)",
 			"return f64(f64(f64 m(2ft) * 3m) / 1s)", 1.8288),
@@ -522,6 +525,9 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a literal that took no unit from the other input of a function",
 			"2 * 4V ^ 1 -> ge(b=4kV) -> number()",
 			"2 * i64(4V ^ 1) -> ge(b=4kV) -> number()"),
+		Entry("a literal in the unit of the other literal of an input",
+			"5V * 2.0 -> ge(b=3kV * 7mV ^ 1) -> number()",
+			"5V * 2.0 -> ge(b=3kV * f64(f64 kV(7mV) ^ 1)) -> number()"),
 	)
 
 	It("Should cast a flow into a plain variable", func(ctx SpecContext) {

@@ -137,7 +137,7 @@ var _ = Describe("Type Unification", func() {
 			})
 
 			DescribeTable("Should keep the unit of a calculation with the literal",
-				func(constraint *types.Type) {
+				func(constraint *types.Type, literalFirst bool) {
 					system := constraints.New()
 					a := literal("a", constraint, psi.Unit)
 					b := literal("b", constraint, bar.Unit)
@@ -145,14 +145,18 @@ var _ = Describe("Type Unification", func() {
 					system.AddLiteral(b)
 					Expect(system.AddCompatible(a, b, nil, "test")).To(Succeed())
 					product := types.OperatorUnit("*", psi.Unit, bar.Unit)
-					Expect(system.AddEquality(
-						types.WithUnit(a, product), generic, nil, "test",
-					)).To(Succeed())
+					left, right := generic, types.WithUnit(a, product)
+					if literalFirst {
+						left, right = right, left
+					}
+					Expect(system.AddEquality(left, right, nil, "test")).To(Succeed())
 					Expect(system.Unify()).To(Succeed())
 					Expect(system.ApplySubstitutions(generic).Unit).To(Equal(product))
 				},
-				Entry("for integers", &integer),
-				Entry("for floats", &float),
+				Entry("for integers", &integer, true),
+				Entry("for integers after the variable", &integer, false),
+				Entry("for floats", &float, true),
+				Entry("for floats after the variable", &float, false),
 			)
 		})
 	})
