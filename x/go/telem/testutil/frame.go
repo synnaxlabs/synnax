@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,8 +15,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// frame is a frame of any key type, or a type that embeds one.
-type frame interface {
+// Frame is a frame of any key type, or a type that embeds one.
+type Frame interface {
 	Series() iter.Seq[telem.Series]
 	Count() int
 }
@@ -24,7 +24,7 @@ type frame interface {
 // SeriesAt returns the series at index i of fr, counting only the series that no key
 // filter excludes. A negative i counts back from the end. It panics when i is out of
 // range.
-func SeriesAt(fr frame, i int) telem.Series {
+func SeriesAt(fr Frame, i int) telem.Series {
 	if i < 0 {
 		i += fr.Count()
 	}

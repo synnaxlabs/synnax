@@ -258,6 +258,17 @@ describe("channel/Toolbar lines", () => {
     expect(within(hit).queryByText("AIN2")).toBeNull();
   });
 
+  it("should show the device and the port that a search finds a channel by", async () => {
+    const { open, folder, ch, device } = await createStand();
+    await renderAt(open);
+    searchTree(`${device.name} ain2`);
+    const hit = await findTreeRow(itemName(ch.name));
+    await waitFor(() => expect(hit.textContent).toContain(`${device.name} AIN2`), {
+      timeout: 5000,
+    });
+    expect(within(hit).queryByText(folder.name)).toBeNull();
+  });
+
   it("should list a folder and its places with one request", async () => {
     const open = await createProject();
     const folder = await createFolder(project.resourceID(open.key));

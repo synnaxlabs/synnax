@@ -134,7 +134,7 @@ func (b Builtins) rewrite(ctx context.Context, src Source) (Result, error) {
 	var (
 		out     strings.Builder
 		last    = 0
-		imports = b.imports(src.Text, base.ast)
+		imports = b.imports(src.Text, base.ctx.AST)
 	)
 	for _, id := range found {
 		name, ok := imports.paths[id.start]

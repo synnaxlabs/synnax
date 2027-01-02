@@ -10,6 +10,8 @@
 package math
 
 import (
+	"fmt"
+
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/types"
 )
@@ -30,9 +32,9 @@ func Narrow[D, S types.Integer](v S) (D, error) {
 // MustNarrow converts v to the integer type D, for a v the caller knows fits. It panics
 // with an ErrOverflow error if D cannot hold v.
 func MustNarrow[D, S types.Integer](v S) D {
-	d, err := Narrow[D](v)
-	if err != nil {
-		panic(err)
+	d := D(v)
+	if S(d) != v || (d < 0) != (v < 0) {
+		panic(overflowError[D, S]{v})
 	}
 	return d
 }
@@ -43,7 +45,19 @@ func MustNarrow[D, S types.Integer](v S) D {
 func Reinterpret[D, S types.Integer](v S) D {
 	d := D(v)
 	if S(d) != v {
-		panic(errors.Wrapf(ErrOverflow, "%d does not fit in the bits of %T", v, d))
+		panic(overflowError[D, S]{v})
 	}
 	return d
 }
+
+// overflowError reports that v does not fit in D. MustNarrow and Reinterpret panic with
+// it because a call that builds the error is too large for the compiler to inline them.
+type overflowError[D, S types.Integer] struct{ v S }
+
+// Error implements error.
+func (e overflowError[D, S]) Error() string {
+	return fmt.Sprintf("%d does not fit in %T: %s", e.v, D(e.v), ErrOverflow)
+}
+
+// Unwrap returns ErrOverflow.
+func (overflowError[D, S]) Unwrap() error { return ErrOverflow }

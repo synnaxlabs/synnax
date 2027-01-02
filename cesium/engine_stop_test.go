@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"reflect"
 	"runtime"
 	"slices"
@@ -74,10 +73,7 @@ var _ = Describe("The stop of Run on the pointer log", func() {
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(8*log.MinDeleteReserve),
 		))
-		runCtx, cancel := context.WithCancel(context.Background())
-		DeferCleanup(cancel)
-		ran := make(chan error, 1)
-		go func() { ran <- db.Run(runCtx) }()
+		cancel, ran := runDB(db)
 		ch := testutil.Channel{
 			Key:      GenerateChannelKey(),
 			IsIndex:  true,

@@ -201,28 +201,38 @@ func (s *splitter) before(
 		}
 		return d, true, nil
 	}
-	// The stamp of the last sample is lost, so d ends at the next good stamp above its
-	// start, or at t.
-	d.end = t
+	// The stamp of the last sample is lost.
+	if d.end, err = s.nextGood(k, pos, d.start, t); err != nil {
+		return pointer{}, false, err
+	}
+	return d, true, nil
+}
+
+// nextGood returns the first good stamp after position pos of pointer k that is above
+// start and below t, or t when there is none.
+func (s *splitter) nextGood(
+	k int,
+	pos uint32,
+	start, t telem.TimeStamp,
+) (telem.TimeStamp, error) {
 	if pos+1 < s.c.count(k) {
-		_, next, ok, err := s.h.firstGood(s.c, k, pos+1, s.c.count(k), d.start+1, t-1)
+		_, next, ok, err := s.h.firstGood(s.c, k, pos+1, s.c.count(k), start+1, t-1)
 		if err != nil {
-			return pointer{}, false, err
+			return 0, err
 		}
 		if ok {
-			d.end = next
-			return d, true, nil
+			return next, nil
 		}
 	}
 	for j := k + 1; j < len(s.c.ptrs) && s.c.ptrs[j].start < t; j++ {
 		if s.c.cut[j] < s.c.count(j) {
-			if next := s.c.first[j]; next > d.start && next < t {
-				d.end = next
+			if next := s.c.first[j]; next > start && next < t {
+				return next, nil
 			}
 			break
 		}
 	}
-	return d, true, nil
+	return t, nil
 }
 
 // after returns d with only its samples from time t and from offset off of its old file

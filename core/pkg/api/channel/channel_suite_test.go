@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -90,9 +90,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
 	layer = MustOpenContext(svclayer.Open(ctx, dist))
-	StartRun(layer.Channel.Run)
-	// The announcement specs read the channel action channel, which Signals.Run writes.
-	StartRun(layer.Signals.Run)
+	StartRun(layer.Run)
 	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
 		layer.RBAC
 	userSvc = layer.User

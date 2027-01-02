@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,7 +53,7 @@ func openServices(ctx context.Context, node testutil.Node) {
 	GinkgoHelper()
 	db = node.DB
 	svc := MustOpenContext(layer.Open(ctx, node))
-	StartRun(svc.Framer.Run)
+	StartRun(svc.Run)
 	channelSvc, framerSvc = svc.Channel, svc.Framer
 	creator = calctestutil.Creator{
 		DB:          db,

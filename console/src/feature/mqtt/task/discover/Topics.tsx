@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -519,8 +519,7 @@ const TopicValues = ({
         if (note !== "") shown.note = note;
         const input = defaults?.inputs?.get(shape.key);
         if (input?.has(l.pointer) === true) {
-          shown.default =
-            (defaults?.texts ?? NO_TEXTS).get(shape.key)?.get(l.pointer) ?? "";
+          shown.default = defaults?.texts.get(shape.key)?.get(l.pointer) ?? "";
           const problem = input.get(l.pointer);
           if (problem != null) shown.problem = problem;
         }

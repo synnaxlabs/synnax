@@ -322,4 +322,36 @@ var _ = Describe("OIDC links", func() {
 			)).Error().ToNot(HaveOccurred())
 		})
 	})
+
+	Describe("LogOut", func() {
+		It("Should end only the sessions of the account", func(ctx SpecContext) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			linkedToken := logIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			})
+			Expect(apiSvc.LogOut(ctx, provider.LogoutToken(sub, nil))).To(Succeed())
+			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
+			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
+				ToNot(HaveOccurred())
+			logIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			})
+		})
+		It("Should keep the sessions when a token is used again", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			token := provider.LogoutToken(sub, nil)
+			Expect(apiSvc.LogOut(ctx, token)).To(Succeed())
+			linkedToken := logIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			})
+			Expect(apiSvc.LogOut(ctx, token)).To(MatchError(validate.ErrValidation))
+			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
+				ToNot(HaveOccurred())
+		})
+	})
 })

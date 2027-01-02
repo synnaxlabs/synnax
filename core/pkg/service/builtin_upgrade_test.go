@@ -72,6 +72,10 @@ var _ = Describe("Built-in name upgrade", func() {
 				"in -> f()"),
 		Entry("for a function with a series cast, whose new text calls len",
 			castInLen, castInLen1),
+		Entry("for a function with a quotient that gets a unit now",
+			"func len() {v f32} f32 {\n    return v / 2s\n}\nin -> len() -> out",
+			"func len_1() {v f32} f32 {\n    return f32(v / 2s)\n}\n"+
+				"in -> len_1() -> out"),
 	)
 
 	It("Should rename before the cast pass in an imported file", func(ctx SpecContext) {

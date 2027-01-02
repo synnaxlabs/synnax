@@ -37,6 +37,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	niversions "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -274,6 +276,63 @@ var _ = Describe("Units", func() {
 		Expect(res.CommitPath).To(HaveValue(Equal(folder)))
 	})
 
+	It("Should match a found device only for a user who can change it", func(
+		ctx SpecContext,
+	) {
+		module := defaults.Fill(ni.Device{
+			Rack: layer.Rack.EmbeddedKey, Name: "Slot 2", Serial: new("2"),
+			ResourceName: "PXI1Slot2", Model: "PXI-6255", Hardware: new(ni.Hardware{}),
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.NI.Devices.NewWriter(tx).Create(ctx, &module)
+		})).To(Succeed())
+		id := module.ResourceID()
+		u := createUser(ctx)
+		grant(ctx, u, access.ActionRetrieve, proj.ResourceID(), id)
+		// The status of a device holds its name, so a rename changes the status too.
+		grant(
+			ctx,
+			u,
+			access.ActionUpdate,
+			proj.ResourceID(),
+			resource.ID{Type: resource.TypeStatus},
+		)
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeCommit})
+		unit := func() apiimpact.UnitFiles {
+			all := files()
+			delete(all, "files/"+folder+"/logs/pressures.json")
+			all["files/"+folder+"/devices/mod 1.json"] = fmt.Appendf(
+				nil,
+				`{"type":"ni_device","version":%d,"name":"Mod 1"}`,
+				niversions.Latest,
+			)
+			return all
+		}
+		p := params()
+		p.Picks = []impact.UnitPick{{Path: "devices/mod 1.json", Device: &id}}
+		stored := func() (d ni.Device) {
+			GinkgoHelper()
+			Expect(layer.NI.Devices.NewRetrieve().
+				Where(ni.MatchKeys(module.Key)).
+				Entry(&d).
+				Exec(ctx, db)).To(Succeed())
+			return d
+		}
+		Expect(apply(AuthedCtx(ctx, u), unit(), apiimpact.UnitApplyParams{
+			UnitPlanParams: p,
+		})).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring("cannot update "+id.String())),
+		))
+		Expect(stored().Project).To(BeNil())
+
+		grant(ctx, u, access.ActionUpdate, id)
+		MustSucceed(apply(AuthedCtx(ctx, u), unit(), apiimpact.UnitApplyParams{
+			UnitPlanParams: p,
+		}))
+		Expect(stored().Project).To(HaveValue(Equal(proj.Key)))
+	})
+
 	It("Should delete a record only for a subject who can delete it", func(
 		ctx SpecContext,
 	) {
@@ -318,6 +377,70 @@ var _ = Describe("Units", func() {
 		grant(ctx, u, access.ActionDelete, held.ResourceID())
 		MustSucceed(apply(AuthedCtx(ctx, u), body(), req))
 		Expect(logs(ctx)).To(BeEmpty())
+	})
+
+	Describe("The folder of another project", func() {
+		var (
+			u    user.User
+			mine project.Project
+			req  apiimpact.UnitApplyParams
+		)
+		BeforeEach(func(ctx SpecContext) {
+			mine = project.Project{Name: "Rig"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Project.NewWriter(tx).Create(ctx, &mine); err != nil {
+					return err
+				}
+				return layer.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
+					Project: &proj.Key, Hash: hash, Path: folder,
+				})
+			})).To(Succeed())
+			u = createUser(ctx)
+			for _, a := range append(Writes(), access.ActionRetrieve) {
+				grant(
+					ctx, u, a, mine.ResourceID(), resource.ID{Type: resource.TypeLog},
+					resource.ID{Type: resource.TypeCommit},
+				)
+			}
+			req = apiimpact.UnitApplyParams{
+				Path: folder, Project: &mine.Key, Commit: hash,
+			}
+		})
+		// mineFiles holds the files with the name of the project mine.
+		mineFiles := func() apiimpact.UnitFiles {
+			all := files()
+			all["files/"+folder+"/project.json"] = []byte(
+				`{"type":"project","version":4,"name":"Rig"}`,
+			)
+			return all
+		}
+
+		It("Should be a denial for a subject who cannot retrieve that project", func(
+			ctx SpecContext,
+		) {
+			denied := SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(folder)),
+				Not(MatchError(ContainSubstring(proj.Key.String()))),
+			)
+			Expect(plan(AuthedCtx(ctx, u), mineFiles(), req.UnitPlanParams)).Error().
+				To(denied)
+			Expect(apply(AuthedCtx(ctx, u), mineFiles(), req)).Error().To(denied)
+			Expect(logs(ctx)).To(BeEmpty())
+		})
+
+		It("Should go to the project that a subject who sees both picks", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, u, access.ActionRetrieve, proj.ResourceID())
+			MustSucceed(apply(AuthedCtx(ctx, u), mineFiles(), req))
+			Expect(logs(ctx)).To(HaveExactElements(
+				HaveField("Project", HaveValue(Equal(mine.Key))),
+			))
+			Expect(layer.Commit.NewRetrieve().
+				Where(commit.MatchUnit(&mine.Key)).
+				Exists(ctx, db)).To(BeTrue())
+		})
 	})
 
 	Describe("Delete of a running task", func() {

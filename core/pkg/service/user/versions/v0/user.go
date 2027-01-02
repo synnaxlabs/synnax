@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,7 +31,7 @@ func (u *User) DecodeMsgpack(dec *msgpack.Decoder) error {
 		return err
 	}
 	keyIsNil := u.Key == uuid.Nil()
-	usernameEmpty := len(u.Username) == 0
+	usernameEmpty := u.Username == ""
 	if keyIsNil || usernameEmpty {
 		var legacy struct {
 			Username string

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,14 +70,15 @@ func CompileText(
 	return compileText(ctx, t, root, text.Analyze)
 }
 
-// CompileModule parses, analyzes, and compiles the module t on its own, against root.
-// root must have its ambient prelude populated by the caller.
+// CompileModule parses, analyzes, and compiles the module t on its own, against root,
+// with the code of each module that it reads. root must have its ambient prelude
+// populated by the caller.
 func CompileModule(
 	ctx context.Context,
 	t Text,
 	root *symbol.Symbol,
 ) (Program, error) {
-	return compileText(ctx, t, root, text.AnalyzeModule)
+	return compileText(ctx, t, root, text.AnalyzeLinkedModule)
 }
 
 func compileText(

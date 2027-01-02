@@ -51,6 +51,7 @@ autosequence
 aveva
 awst
 azerty
+backchannel
 backplane
 backslashreplace
 backticked
@@ -234,6 +235,8 @@ fctx
 feedthrough
 feff
 femtokelvins
+fernandes
+ffdhe
 ffdxq
 fflate
 fgrpc
@@ -280,6 +283,7 @@ gitdir
 githubcli
 gitlinks
 gitremoteversions
+gittestutil
 gleak
 globex
 glog
@@ -304,6 +308,7 @@ gomega
 gomod
 gomoddirectives
 gomodguard
+gooidc
 gopls
 goproxy
 gopsutil
@@ -439,6 +444,7 @@ luks
 lumpur
 lvclass
 lvdt
+machado
 macroend
 maintidx
 makeflags
@@ -557,6 +563,7 @@ okdot
 oldlayout
 oldnew
 olet
+oliveira
 omittable
 omitzero
 omron
@@ -818,9 +825,11 @@ thermowell
 thingpb
 thrmcpl
 thrmstr
+thttp
 timegroup
 timerslack
 timespan
+tlsext
 tlsoverlay
 tobytes
 tokenless
@@ -927,6 +936,7 @@ vulns
 vxcan
 wago
 warningf
+warnw
 wazero
 wcsnicmp
 wdac

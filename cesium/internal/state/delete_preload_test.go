@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,14 +68,7 @@ var _ = Describe("A delete whose load of parts fails", func() {
 		})))
 		a.s, a.seq = s, 9
 		run(s)
-		Expect(s.Parted(
-			5,
-			nil,
-			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
-			[]state.Part{{ID: 7}},
-			nil,
-			func(uint64) {},
-		)).To(Succeed())
+		expectParted(s, 5, 6)
 		MustSucceed(s.Snapshot())
 	})
 

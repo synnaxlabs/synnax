@@ -14,8 +14,10 @@ package unit
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strconv"
 
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -214,5 +216,72 @@ type Unit struct {
 func (u Unit) Validate() error {
 	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(u.State.Validate(), "state") })
+	return v.Error()
+}
+
+// ChangeKind is how a file of the Core differs from Git.
+type ChangeKind string
+
+const (
+	// ChangeKindAdded means that Git does not have the file.
+	ChangeKindAdded ChangeKind = "added"
+	// ChangeKindChanged means that the file in Git holds other values of the records.
+	ChangeKindChanged ChangeKind = "changed"
+	// ChangeKindRemoved means that the Core has none of the records that the file
+	// holds.
+	ChangeKindRemoved ChangeKind = "removed"
+)
+
+// IsValid reports whether c is one of the defined ChangeKind
+// values.
+func (c ChangeKind) IsValid() bool {
+	switch c {
+	case ChangeKindAdded, ChangeKindChanged, ChangeKindRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// FileChange is a file that differs from Git because the Core changed its records.
+type FileChange struct {
+	// Path is the path of the file in the configuration, such as
+	// "projects/rig/logs/events.json".
+	Path string `json:"path" msgpack:"path"`
+	// Kind is how the file differs.
+	Kind ChangeKind `json:"kind" msgpack:"kind"`
+	// Records are the records that the Core has in the file. A removed file has none.
+	Records []resource.ID `json:"records" msgpack:"records"`
+	// Conflict is whether Git also has another change of the file since the last commit
+	// of the unit. A commit of the file fails until a pull.
+	Conflict bool `json:"conflict" msgpack:"conflict"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (f FileChange) Validate() error {
+	v := validate.New()
+	v.Ternaryf("kind", !f.Kind.IsValid(), "invalid kind: %v", f.Kind)
+	for i := range f.Records {
+		v.Exec(func() error { return validate.PathedError(f.Records[i].Validate(), "records", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// Changes is what the Core changed in one unit and Git does not have.
+type Changes struct {
+	// Project is the project that is the unit. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Files are the changed files, by path.
+	Files []FileChange `json:"files" msgpack:"files"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Changes) Validate() error {
+	v := validate.New()
+	for i := range c.Files {
+		v.Exec(func() error { return validate.PathedError(c.Files[i].Validate(), "files", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
