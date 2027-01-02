@@ -187,8 +187,12 @@ func TemperaturesDiffer(a, b *Unit) bool {
 		UnitKind(b) == unit.KindTemperature && (a.Scale == 0 || b.Scale == 0)
 }
 
-// Temperature returns the reading v, in from, in the unit to.
-func Temperature(v float64, from, to *Unit) float64 {
+// ConvertReading returns the reading v, in from, in the unit to. The units convert, or
+// they are two temperatures.
+func ConvertReading(v float64, from, to *Unit) float64 {
+	if !TemperaturesDiffer(from, to) {
+		return v * UnitFactor(from, to)
+	}
 	zero, up, down, offset := TemperatureFactors(from, to)
 	return (v-zero)*up/down + offset
 }

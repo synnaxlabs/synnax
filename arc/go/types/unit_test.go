@@ -336,7 +336,7 @@ var _ = Describe("Temperature", func() {
 		for i := range 5501 {
 			v := float64(i - 500)
 			want := MustSucceed(telem.ValueAs[float64](shown, i))
-			got := types.Temperature(v, types.ReadUnit(from), types.ReadUnit(to))
+			got := types.ConvertReading(v, types.ReadUnit(from), types.ReadUnit(to))
 			Expect(got).To(BeNumerically("~", want, 1e-9))
 			if want == math.Trunc(want) {
 				Expect(math.Trunc(got)).To(Equal(want), "%v %s in %s", v, from, to)

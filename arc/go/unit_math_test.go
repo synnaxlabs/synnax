@@ -373,6 +373,8 @@ var _ = Describe("Units of a calculation", func() {
 			f64(limit) -> out`, "", 14.0),
 		Entry("in a cast", "f64 K(tc) -> out", "K", 323.15),
 		Entry("in a cast of a cast", "f64 degF(f64 K(tc)) -> out", "°F", 122.0),
+		Entry("in a cast of a whole number",
+			"f64 K(i32 degC(tc)) -> out", "K", 323.15),
 		Entry("in a cast of a literal", "f64 K(50degC) -> out", "K", 323.15),
 		Entry("in an average of two casts",
 			"(f64 degF(tc) + f64 degF(t0)) / 2 -> out", "°F", 104.0),
@@ -423,6 +425,10 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("in a constant of the program", `
 			limit f64 K := 300.0
 			limit -> out`, "°C", 26.85),
+		Entry("in a field of a struct", `
+			struct tank { lim f64 K }
+			ox := tank{lim = 300.0}
+			ox.lim -> out`, "°C", 26.85),
 		Entry("in a name for a difference", `
 			func f(a f64 degC, b f64 degC) f64 K { d f64 degC := a - b return d }
 			tc -> f(a=tc, b=30degC) -> out`, "K", 293.15),
@@ -434,7 +440,7 @@ var _ = Describe("Units of a calculation", func() {
 		c, f := types.ReadUnit("°C"), types.ReadUnit("°F")
 		Expect(write(ctx, `
 			func f(t f64 degC) f64 { return f64(f64 degF(t)) }
-			tc -> f(t=-38.7degC) -> out`, "")).To(Equal(types.Temperature(-38.7, c, f)))
+			tc -> f(t=-38.7degC) -> out`, "")).To(Equal(types.ConvertReading(-38.7, c, f)))
 	})
 
 	DescribeTable("Should compare readings of two temperatures in the unit of the left",

@@ -202,7 +202,8 @@ func warnDroppedUnit[T antlr.ParserRuleContext](
 		"the cast to %s removes the unit %s, so %s takes the number in %s",
 		castType, from.Name, w.Subject, to.Name,
 	)
-	if to = types.SourceUnit(to); to == nil {
+	noFix := types.TemperaturesDiffer(from, to) && !statesReading(ctx, value)
+	if to = types.SourceUnit(to); to == nil || noFix {
 		ctx.Diagnostics.Add(d)
 		return
 	}
@@ -300,7 +301,7 @@ func converted(
 	if err != nil {
 		return "", false
 	}
-	number *= types.UnitFactor(from, to)
+	number = types.ConvertReading(number, from, to)
 	if !literal.IsExactInteger(number) {
 		return "", false
 	}
@@ -340,14 +341,12 @@ func integersTruncate[T antlr.ParserRuleContext](
 	from, to types.Type,
 ) bool {
 	fromUnit, toUnit := from.Unwrap().Unit, to.Unwrap().Unit
-	// When 1 stays whole in the new unit, every integer does.
-	var one float64
-	switch {
-	case types.TemperaturesDiffer(fromUnit, toUnit):
-		one = types.Temperature(1, fromUnit, toUnit)
-	case types.UnitsConvertible(fromUnit, toUnit):
-		one = types.UnitFactor(fromUnit, toUnit)
+	if !types.UnitsConvertible(fromUnit, toUnit) &&
+		!types.TemperaturesDiffer(fromUnit, toUnit) {
+		return false
 	}
+	// When 1 stays whole in the new unit, every integer does.
+	one := types.ConvertReading(1, fromUnit, toUnit)
 	if one == math.Trunc(one) {
 		return false
 	}
@@ -378,7 +377,8 @@ func truncation(
 }
 
 // CheckOperandUnits checks the operand that converts to the unit of the other operand
-// of a calculation. It warns when the conversion truncates an integer.
+// of a calculation. It warns when the conversion truncates an integer. Two temperatures
+// compare as f64, so they lose nothing.
 func CheckOperandUnits[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	left, right types.Type,
@@ -387,7 +387,7 @@ func CheckOperandUnits[T antlr.ParserRuleContext](
 	if from != nil && to != nil && from.Scale < to.Scale {
 		left, right, from, to = right, left, to, from
 	}
-	if integersTruncate(ctx, left, right) {
+	if !types.TemperaturesDiffer(from, to) && integersTruncate(ctx, left, right) {
 		ctx.Diagnostics.Add(truncation(ctx.AST, from, to))
 	}
 }

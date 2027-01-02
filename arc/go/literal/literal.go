@@ -490,7 +490,7 @@ func convertFloat(
 	}
 	fraction := types.TemperaturesDiffer(from, targetType.Unit)
 	if fraction {
-		value = types.Temperature(value, from, targetType.Unit)
+		value = types.ConvertReading(value, from, targetType.Unit)
 	} else {
 		factor, err := units.ScaleFactor(from, targetType.Unit)
 		if err != nil {

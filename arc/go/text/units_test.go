@@ -723,6 +723,12 @@ var _ = Describe("Units of channels", func() {
 		Entry("in a flow of a literal", "f64(5bar) -> out_psi",
 			"removes the unit bar, so 'out_psi' takes the number in psi",
 			"5bar -> out_psi", "5psi -> out_psi"),
+		Entry("in a flow of a temperature", "f64(temp) -> temp_f",
+			"removes the unit °C, so 'temp_f' takes the number in °F",
+			"f64 degF(temp) -> temp_f"),
+		Entry("in a flow of a difference, with no code that converts it",
+			"f64(temp - out_temp) -> temp_f",
+			"removes the unit °C, so 'temp_f' takes the number in °F"),
 	)
 
 	DescribeTable("Should not warn about a write to a channel of",
