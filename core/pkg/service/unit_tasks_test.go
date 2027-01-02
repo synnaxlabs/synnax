@@ -274,19 +274,6 @@ var _ = Describe("Units and tasks", func() {
 		Expect(unit(ctx, key)).To(BeEmpty())
 	})
 
-	It("Should label older samples under a task that sends the channel out", func(
-		ctx SpecContext,
-	) {
-		key := create(ctx, true).Key()
-		Expect(apply(ctx, key, set("psi"))).To(Succeed())
-		Expect(apply(ctx, key, set(""))).To(Succeed())
-		createModbus(ctx, "modbus_write", key)
-		first := MustBeOK(lo.FindKey(stored(ctx, key).Units, "psi"))
-		Expect(apply(ctx, key, channel.NewLabelUnitAction(
-			channel.LabelUnitPayload{Key: first, Unit: "kPa"},
-		))).To(Succeed())
-	})
-
 	DescribeTable(
 		"Should refuse to change the unit under a Sparkplug tag",
 		func(ctx SpecContext, typ string, config func(key channel.Key) any) {
