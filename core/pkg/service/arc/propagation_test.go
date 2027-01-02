@@ -660,6 +660,17 @@ var _ = Describe("Change propagation", Ordered, func() {
 			))
 		})
 
+		It("Should store the syntax error of a module that does not parse", func(
+			ctx SpecContext,
+		) {
+			m := createArc(ctx, arc.TypeModule, "pt_m", "export func f( {")
+			resynced(moduleStatus(ctx, m.Base().Key)).Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Failed to compile"),
+				HaveField("Description", ContainSubstring("syntax error")),
+			))
+		})
+
 		It("Should update the status when an imported module breaks", func(
 			ctx SpecContext,
 		) {
@@ -676,6 +687,28 @@ var _ = Describe("Change propagation", Ordered, func() {
 				return moduleStatus(ctx, m.Base().Key)().Variant
 			}).Should(Equal(status.VariantError))
 		})
+
+		It(
+			"Should update the status of an importer with a line error when an imported "+
+				"module breaks",
+			func(ctx SpecContext) {
+				inner := createArc(ctx, arc.TypeModule, "pt_inner", moduleV1)
+				m := createArc(
+					ctx,
+					arc.TypeModule,
+					"pt_m",
+					"import pt_inner\n\nexport func f() {t u8} i64 {\n"+
+						"    x := 1 y := 2\n    return pt_inner.f(t)\n}",
+				)
+				Expect(settledVariant(ctx, m.Base().Key)).To(Equal(status.VariantError))
+				description := func() string {
+					return moduleStatus(ctx, m.Base().Key)().Description
+				}
+				before := description()
+				overwrite(ctx, inner, "export func g() i64 { return 1 }")
+				resynced(description).ShouldNot(Equal(before))
+			},
+		)
 
 		It("Should update the status of an importer in a folder", func(
 			ctx SpecContext,

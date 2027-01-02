@@ -38,7 +38,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 		l *service.Layer,
 		output channel.Key,
 		inputs channel.Keys,
-	) []float32 {
+	) telem.Series {
 		GinkgoHelper()
 		responses := svctestutil.OpenStreamer(ctx, l.Framer, output)
 
@@ -61,7 +61,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 		}, 10*time.Second).Should(Succeed())
 		values := res.Frame.Get(output).Series
 		Expect(values).ToNot(BeEmpty())
-		return values[0].Unmarshal[float32]()
+		return values[0]
 	}
 
 	DescribeTable("Should give live values after the upgrade", func(
@@ -98,7 +98,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 		for _, ch := range chs[3:] {
 			keys = append(keys, ch.Key())
 		}
-		Expect(live(ctx, l, output, keys)).To(HaveEach(sum))
+		Expect(live(ctx, l, output, keys).Unmarshal[float32]()).To(HaveEach(sum))
 	},
 		Entry(
 			"with one input in the folder",
@@ -146,6 +146,33 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 				To(Equal("return plant.sum + plant.c"))
 			Expect(live(ctx, l, total, channel.Keys{
 				chs[5].Key(), chs[6].Key(), chs[7].Key(),
-			})).To(HaveEach(float32(7)))
+			}).Unmarshal[float32]()).To(HaveEach(float32(7)))
 		})
+
+	DescribeTable("Should give live values of two statements that were on one line",
+		func(ctx SpecContext, limit string, result float64) {
+			n := testutil.NewNode(ctx)
+			chs := storeV062(ctx, n, names[:4], func(cs []channelv1.Channel) {
+				for i := range cs[:2] {
+					cs[i].DataType = telem.TimestampT
+					cs[i].IsIndex = true
+					cs[i].LocalIndex = cs[i].LocalKey
+				}
+				cs[2].DataType = telem.Float64T
+				cs[2].LocalIndex = cs[1].LocalKey
+				cs[2].Expression = "if a > " + limit + " { return 1.0 } return 0.5"
+				cs[3].LocalIndex = cs[0].LocalKey
+			})
+			l := MustOpenContext(layer.Open(ctx, n))
+			StartRun(l.Run)
+			output := chs[2].Key()
+			Expect(calculationOf(ctx, n, l.Calculation, output).Expression).
+				To(Equal("if a > " + limit + " { return 1.0 }\nreturn 0.5"))
+			got := live(ctx, l, output, channel.Keys{chs[3].Key()})
+			Expect(got.DataType).To(Equal(telem.Float64T))
+			Expect(got.Unmarshal[float64]()).To(HaveEach(result))
+		},
+		Entry("where the first one returns", "0.5", 1.0),
+		Entry("where the second one returns", "50", 0.5),
+	)
 })

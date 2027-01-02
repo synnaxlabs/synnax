@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
@@ -61,6 +62,41 @@ var _ = Describe("CodeAction", func() {
 			Context:      protocol.CodeActionContext{Diagnostics: diags},
 		}
 	}
+
+	DescribeTable("Should fix the lines of a program that also has another error",
+		func(
+			ctx SpecContext,
+			content, code string,
+			at protocol.Position,
+			edits ...string,
+		) {
+			OpenArcDocument(server, ctx, uri, content)
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(2))
+			Expect(DiagnosticCode(diags[0])).To(Equal(code))
+			Expect(diags[0].Range.Start).To(Equal(at))
+			Expect(diags[1].Message).To(BeEquivalentTo("undefined symbol: missing"))
+			actions := asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags[:1]))),
+			)
+			Expect(actions).To(HaveLen(1))
+			got := lo.Map(actions[0].Edit.Changes[uri],
+				func(e protocol.TextEdit, _ int) string { return e.NewText })
+			Expect(got).To(ConsistOf(edits))
+		},
+		Entry("a line break in a value",
+			"func f() i64 {\n    x := 1\n        + 2\n    return x + missing\n}",
+			string(codes.LineBreak.Code), protocol.Position{Line: 2, Character: 8},
+			"(", ")", " +", ""),
+		Entry("two statements on one line",
+			"func f() i64 {\n    x := 1 y := 2\n    return x + y + missing\n}",
+			string(codes.SharedLine.Code), protocol.Position{Line: 1, Character: 11},
+			"\n    "),
+		Entry("a value that a '-' continues",
+			"func f(a i64) i64 {\n    x := a\n    - 1\n    return x + missing\n}",
+			string(codes.UnusedValue.Code), protocol.Position{Line: 2, Character: 4},
+			"(", ")", " -", ""),
+	)
 
 	Describe("Hoist declaration quick fix", func() {
 		// applyEdits applies edits from the last position backwards, so each

@@ -350,10 +350,10 @@ func (s *Service) writePaths(
 }
 
 // upgradeText rewrites, in the texts of a, each name struct (NameStructs), then each
-// name with a '-' (channelv1.Dashes), which channels resolve, and then each cast that
-// Arc now reads in another way (channelv1.Casts). It writes a warning status for each
-// cast that Casts warns about, and for each name that it kept or that has a second
-// reading.
+// name with a '-' that channels resolve (channelv1.Dashes), then each line of a
+// function or a stage that is only a value (channelv1.LoneValues), and then each cast
+// that Arc now reads in another way (channelv1.Casts). It writes a warning status for
+// each name, line, or cast that a rewrite kept or warns about.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -404,13 +404,11 @@ func (s *Service) upgradeText(
 	if err != nil {
 		return err
 	}
+	modules := func() symbol.ModuleResolver { return s.importLoader(tx, reader) }
 	for _, w := range []channelv1.TextRewriter{
 		dashes,
-		channelv1.Casts{
-			Renames: renames,
-			Ambient: ambient,
-			Modules: func() symbol.ModuleResolver { return s.importLoader(tx, reader) },
-		},
+		channelv1.LoneValues{Renames: renames, Ambient: ambient, Modules: modules},
+		channelv1.Casts{Renames: renames, Ambient: ambient, Modules: modules},
 	} {
 		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
 			return err

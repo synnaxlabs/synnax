@@ -53,7 +53,7 @@ type Config struct {
 	AllowDashedNames bool
 	// FreeLines reads a line end as a space, as a v0.62 Core did: an item continues on
 	// the next line where it can, and items can share a line. Only the upgrade of the
-	// text of such a Core sets it. Without it, the parse is the same for now.
+	// text of such a Core sets it.
 	FreeLines bool
 }
 
@@ -106,7 +106,9 @@ func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 //
 // Returns an IProgramContext representing the parsed program's abstract syntax tree,
 // or an error if the source contains syntax errors. The error will contain detailed
-// position information for all syntax errors encountered.
+// position information for all syntax errors encountered. When the source reads line by
+// line and has errors only in its lines, such as two statements on one line, it returns
+// the tree too. The other parse functions do the same.
 //
 // Example:
 //
@@ -266,9 +268,10 @@ func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
 	}
 }
 
-// parseWithContext parses source with parseFn. When a syntax error comes from a
-// reserved word that source uses as a name, it returns only the errors for such words.
-func parseWithContext[T any](
+// parseWithContext parses source with parseFn and checks its lines, unless cfg reads a
+// line end as a space. When a syntax error comes from a reserved word that source uses
+// as a name, it returns only the errors for such words.
+func parseWithContext[T antlr.Tree](
 	source string,
 	cfg Config,
 	position Position,
@@ -276,6 +279,20 @@ func parseWithContext[T any](
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
 	result, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	if len(f.tokens) > 0 && !cfg.FreeLines {
+		var found []violation
+		if diag == nil {
+			found = checkLayout(
+				result, []rune(source), f.tokens, position != nil, bodyStart > 0,
+			)
+		}
+		if (diag != nil || len(found) > 0) && hasLineEnd(f.tokens) {
+			found = joined(found, checkFree(source, cfg, position, bodyStart, parseFn))
+		}
+		if len(found) > 0 {
+			return result, layoutDiagnostics(found, []rune(source), position)
+		}
+	}
 	if diag == nil || f.token == nil {
 		return result, diag
 	}
@@ -293,6 +310,24 @@ func parseWithContext[T any](
 		return result, &names
 	}
 	return result, diag
+}
+
+// checkFree returns each break of a layout rule in source, read with free lines. A line
+// that starts with '-' or '[' can be meant to continue the line above, and the edits of
+// its violation join the two. It returns nil for a source that does not parse so.
+func checkFree[T antlr.Tree](
+	source string,
+	cfg Config,
+	position Position,
+	bodyStart int,
+	parseFn func(*ArcParser) T,
+) []violation {
+	cfg.FreeLines = true
+	tree, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	if diag != nil {
+		return nil
+	}
+	return checkLayout(tree, []rune(source), f.tokens, position != nil, bodyStart > 0)
 }
 
 // parseSource sets up the lexer, the parser, and the error listener, and then invokes
@@ -338,6 +373,9 @@ func parseSource[T any](
 	}
 	markCallParens(stream.GetAllTokens())
 	MarkStructBraces(stream.GetAllTokens())
+	if !cfg.FreeLines {
+		markLineEnds(stream.GetAllTokens())
+	}
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {

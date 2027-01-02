@@ -72,7 +72,13 @@ func DecodeImExEnvelope(
 	if env.Version < v5.Version {
 		a = v5.HoldStructs(a)
 	}
-	b := RewriteText(a).Base()
+	a = RewriteText(a)
+	// An older file can break a line anywhere. In a newer file, a line end has a
+	// meaning that this rewrite would lose.
+	if env.Version < v5.Version {
+		a = v5.LineArc(a)
+	}
+	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
 	b.Key = uuid.Nil()
@@ -85,7 +91,7 @@ func DecodeImExEnvelope(
 }
 
 // RewriteText returns a with its text and its function bodies in the form of the
-// current language, as DecodeImExEnvelope returns them.
+// current language, as DecodeImExEnvelope returns them for a file at Latest.
 func RewriteText(a Arc) Arc {
 	// Before the paren rule, a space could stand before a paren.
 	a = v5.TouchArc(a)

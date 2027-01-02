@@ -43,6 +43,7 @@ func NewMigrations(root uuid.UUID, statuses *status.Service) []gorp.Migration {
 			v5.ParenMigration,
 			v5.BodyVariableMigration,
 			v5.HoistMigration,
+			v5.LineMigration,
 			v5.NewNameMigration(statuses),
 		},
 	)

@@ -1632,7 +1632,9 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			bCtx SpecContext,
 		) {
 			ctx, ast := analyze(bCtx, "stage holder() {\na.trig\n}\na := main(1.0)")
-			Expect(ctx.Diagnostics.Errors()).To(BeEmpty(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics.Errors()).To(ConsistOf(
+				HaveField("Code", codes.UnusedValue.Code),
+			))
 			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
 		})
 	})

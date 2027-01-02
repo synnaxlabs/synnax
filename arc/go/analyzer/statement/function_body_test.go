@@ -345,9 +345,9 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				x i32 := 1
 				y i32 := 2
 			}`),
-			Entry("block with only expressions", `{
-				1 + 2
-				3 * 4
+			Entry("block with only assignments", `{
+				x i32 := 1
+				x = x + 1
 			}`),
 		)
 	})

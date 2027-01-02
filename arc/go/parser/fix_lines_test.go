@@ -32,6 +32,8 @@ var _ = Describe("FixLines", func() {
 		Entry("steps with commas on one line",
 			"sequence s { 1 -> a, wait(2s), 0 -> a }",
 			"sequence s {\n    1 -> a\n    wait(2s)\n    0 -> a\n}"),
+		Entry("a step after a comma that starts with '-'",
+			"stage s { f(), - 1 -> a }", "stage s {\n    f()\n    - 1 -> a\n}"),
 		Entry("a flow on several lines", "a\n    -> f()\n    -> b", "a -> f() -> b"),
 		Entry("a comment in a flow", "a // first\n    -> b", "// first\na -> b"),
 		Entry("a comment between two steps on one line",
@@ -87,6 +89,9 @@ var _ = Describe("FixLines", func() {
 			Expect(fixed).To(Equal(want))
 		},
 		Entry("two statements", "x := 1 return x", "x := 1\nreturn x"),
+		Entry("a return after an if on the same line",
+			"if x > 50 { return 1.0 } return 0.0",
+			"if x > 50 { return 1.0 }\nreturn 0.0"),
 		Entry("a value on several lines", "return a\n    + b", "return (a +\n    b)"),
 		Entry("a body that needs no change", "return a // sum\n", "return a // sum\n"),
 	)

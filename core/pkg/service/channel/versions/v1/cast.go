@@ -121,10 +121,6 @@ type Casts struct {
 	Modules func() symbol.ModuleResolver
 }
 
-// ModuleSource returns the text of the module at an import path, or an error when the
-// path holds none.
-type ModuleSource = func(ctx context.Context, path string) (string, error)
-
 // NewStoredCasts returns Casts for the texts that a v0.62 Core stored, whose modules
 // source reads. It rewrites the text of each module before it reads its members, since
 // the analysis refuses a module with a cast that Casts rewrites.
@@ -133,33 +129,14 @@ func NewStoredCasts(
 	ambient []*symbol.Symbol,
 	source ModuleSource,
 ) Casts {
-	c, rewritten := Casts{Renames: renames, Ambient: ambient}, map[string]string{}
-	load := func(ctx context.Context, path string) (text.Module, error) {
-		if _, ok := rewritten[path]; !ok {
-			raw, err := source(ctx, path)
-			if err != nil {
-				return text.Module{}, err
-			}
-			// A cycle of imports reads the stored text, and does not compile.
-			rewritten[path] = raw
-			res, err := c.rewrite(ctx, Source{Text: raw, Form: FormModule})
-			if err != nil {
-				return text.Module{}, err
-			}
-			rewritten[path] = res.Text
-		}
-		return text.Module{
-			Text:     text.Text{Raw: rewritten[path]},
-			Channels: names{renames: renames},
-		}, nil
-	}
-	c.Modules = func() symbol.ModuleResolver {
-		return text.NewLoader(text.LoaderConfig{
-			Source:  load,
-			Ambient: func() []*symbol.Symbol { return ambient },
-			Config:  Rewriter{}.stored(),
-		})
-	}
+	c := Casts{Renames: renames, Ambient: ambient}
+	c.Modules = newStoredModules(
+		renames, ambient, source,
+		func(ctx context.Context, src Source) (string, error) {
+			res, err := c.rewrite(ctx, src)
+			return res.Text, err
+		},
+	)
 	return c
 }
 

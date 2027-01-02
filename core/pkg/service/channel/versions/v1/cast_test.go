@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -439,6 +440,18 @@ var _ = Describe("Casts", func() {
 		})
 		texts := lo.Map(res.Casts, func(c v1.Cast, _ int) string { return c.Text })
 		Expect(texts).To(Equal([]string{"series i64 ms(a)", "series i64 s(a)"}))
+	})
+
+	It("Should put the operand of a loop in parentheses when it has a line end", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a series i64 := [3]\n" +
+				"    b := series u64(a +\n        1)\n}",
+		})
+		Expect(res.Text).To(ContainSubstring("cast_in := (a +\n        1)\n"))
+		MustSucceed(parser.Parse(res.Text))
 	})
 
 	It("Should give one warning for a unit and a shared series", func(ctx SpecContext) {

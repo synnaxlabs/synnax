@@ -29,6 +29,24 @@
     "problem": "The name of a struct has a space before its `{`. The `{` of a struct value must touch the name of the struct.",
     "example": "struct tank {\n    pt chan f32,\n}\n\ntank_a := tank {pt = tank_pt}"
   },
+  "E1006": {
+    "severity": "error",
+    "message": "invalid line break",
+    "problem": "A line ends in the middle of a statement. A statement can take more than one line only inside `( )`, `[ ]`, or the `{ }` of a list, where a line ends after an operator, a comma, or the open bracket. A `{` and an `else` go on the line above.",
+    "example": "func f(a f64, b f64) f64 {\n    x := a\n        + b\n    return x\n}"
+  },
+  "E1007": {
+    "severity": "error",
+    "message": "two statements on one line",
+    "problem": "Two statements are on one line. Each one needs its own line.",
+    "example": "func f() {\n    x := 1 y := 2\n}"
+  },
+  "E1008": {
+    "severity": "error",
+    "message": "this value has no effect",
+    "problem": "A line of a function or a stage is only a value, so it does nothing.",
+    "example": "func f(a f64, b f64) {\n    a + b\n}"
+  },
   "E2000": {
     "severity": "error",
     "message": "division by zero",

@@ -154,7 +154,8 @@ type entry struct {
 	parser func(*parser.ArcParser) antlr.ParseTree
 }
 
-// freeLines reads a line end as a space, as exactParse does.
+// freeLines reads a line end as a space, as exactParse does. The marks of the line ends
+// come after the lexer and not from the grammar, so this comparison leaves them out.
 var freeLines = parser.Config{FreeLines: true}
 
 var entries = []entry{

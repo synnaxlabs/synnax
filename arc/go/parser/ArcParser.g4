@@ -15,10 +15,12 @@ options {
 
 // The lexer never makes these tokens. The parser marks a '(' that touches its operand,
 // and the fast parse shows a '[' after a postfix expression to prediction as the other.
+// A LINE_END ends the item above a line that could else continue it (markLineEnds).
 tokens {
     CALL_LPAREN,
     INDEX_LBRACKET,
-    STRUCT_LBRACE
+    STRUCT_LBRACE,
+    LINE_END
 }
 
 // =============================================================================
@@ -26,7 +28,7 @@ tokens {
 // =============================================================================
 
 program
-    : topLevelItem* EOF
+    : (topLevelItem | LINE_END)* EOF
     ;
 
 topLevelItem
@@ -182,9 +184,10 @@ stageDeclaration
     : STAGE IDENTIFIER? (LPAREN inputList? RPAREN)? body
     ;
 
-// The items of a stage or a sequence. A comma between two items is optional.
+// The items of a stage or a sequence. The layout check rejects a comma between two
+// items, which v0.62 accepted.
 body
-    : LBRACE (bodyItem (COMMA? bodyItem)* COMMA?)? RBRACE
+    : LBRACE (bodyItem ((COMMA | LINE_END)? bodyItem)* COMMA?)? RBRACE
     ;
 
 bodyItem
@@ -297,7 +300,7 @@ argumentList
 // =============================================================================
 
 block
-    : LBRACE statement* RBRACE
+    : LBRACE (statement | LINE_END)* RBRACE
     ;
 
 statement

@@ -12,6 +12,7 @@ package lsp_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/symbol"
@@ -247,6 +248,27 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 				protocol.Position{Line: 0, Character: 15},
 			),
 		)
+
+		It("Should publish the line errors beside the errors of the analysis", func(
+			ctx SpecContext,
+		) {
+			client := &MockClient{}
+			server.SetClient(client)
+			OpenDocument(
+				server,
+				ctx,
+				generateBlockURI("diagnostic-lines"),
+				"x := 1 y := 2\nreturn missing",
+				"arc",
+			)
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(2))
+			Expect(DiagnosticCode(diags[0])).To(Equal(string(codes.SharedLine.Code)))
+			Expect(diags[0].Range.Start).
+				To(Equal(protocol.Position{Line: 0, Character: 7}))
+			Expect(diags[1].Range.Start).
+				To(Equal(protocol.Position{Line: 1, Character: 7}))
+		})
 
 		It(
 			"Should place a parse error on the first line at its block position",

@@ -248,5 +248,47 @@ start_cmd == 1 => press()
 You cannot reassign a top-level variable. To change a value, declare it in a function,
 stage, or sequence. See [variables](/reference/control/arc/reference/variables).
 
-Braces enclose the body of a function, sequence, or stage. In a sequence or stage body,
-newlines, commas, or both separate the items.
+Braces enclose the body of a function, sequence, or stage.
+
+<Divider.Divider x />
+
+## Lines
+
+Each statement, step, and item goes on its own line. The end of the line ends it. A body
+with one item can go on one line, such as `stage hold { 0 -> press_vlv_cmd }`.
+
+To use more than one line for a statement, break it inside `( )` or `[ ]`, or inside the
+`{ }` of a list, such as a struct value or a routing table. End each line there with an
+operator, a comma, or the open bracket. The closing bracket can go on its own line. In
+this example, `low_pt` is a `boolean` channel:
+
+```arc channels="tank_pt, ox_pt, low_pt, tank_error" types="low_pt bool"
+import stable
+
+(tank_pt -
+    ox_pt) -> tank_error
+
+tank_pt < 300 -> stable.for(
+    duration=500ms
+) -> low_pt
+```
+
+The `{` of a body and an `else` go on the line above:
+
+```arc channels="tank_pt, press_vlv_cmd" bodies="press"
+func press() {
+    if tank_pt < 300 {
+        press_vlv_cmd = 1
+    } else {
+        press_vlv_cmd = 0
+    }
+}
+```
+
+The editor shows an error for each other line break, with a quick fix. The formatter
+makes the same changes.
+
+In a function or a stage, a line that is only a value, such as `tank_pt * 2`, is an
+error, because it does nothing. To write the value to a channel, add `-> channel`. A
+call alone on a line, such as `press()`, is correct. In a sequence, a value alone on a
+line is a step that waits until the value is true.

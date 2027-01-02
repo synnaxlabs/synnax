@@ -28,7 +28,8 @@ import (
 const textSitePrefix = "sy_v63_staged_text_site/"
 
 // TextSite is a place in stored text that the upgrade warns about: a reference that it
-// left on the old name of a renamed channel, a name with a '-', or a cast.
+// left on the old name of a renamed channel, a name with a '-', a line that was only a
+// value or that Arc now rejects, or a cast.
 type TextSite struct {
 	// Holder is the resource whose text holds the reference: a calculated channel or an
 	// Arc.
@@ -50,6 +51,12 @@ type TextSite struct {
 	BesideCapture bool `json:"beside_capture,omitempty"`
 	// Dash is set on a name with a '-' whose reading the upgrade warns about.
 	Dash Dash `json:"dash,omitempty"`
+	// Unused is set on a line that was only a value and that the upgrade changed. The
+	// site then has no Name.
+	Unused Unused `json:"unused,omitempty"`
+	// Rejected is the error of a line that Arc now rejects and the upgrade kept. The
+	// site then has no Name.
+	Rejected string `json:"rejected,omitempty"`
 	// Cast is set on a cast. The site then has no names.
 	Cast *Cast `json:"cast,omitempty"`
 }
@@ -66,6 +73,30 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 	where := fmt.Sprintf("The text of %s %q", noun, holder)
 	at := fmt.Sprintf("line %d, column %d", s.Line, s.Column+1)
+	if s.Rejected != "" {
+		return "Kept a line that Arc no longer accepts", fmt.Sprintf(
+			"%s does not compile: %s, at %s. The upgrade found no text that does the "+
+				"same, so it kept the line. Edit the line.",
+			where, s.Rejected, at,
+		)
+	}
+	if s.Unused == UnusedKept {
+		return "Changed a line that is only a value", fmt.Sprintf(
+			"%s had a line that is only a value, at %s, which Arc no longer accepts. "+
+				"The upgrade gave the value to a new name, so the text does the "+
+				"same. If you do not need the value, delete the line.",
+			where, at,
+		)
+	}
+	if s.Unused == UnusedSampled {
+		return "Changed when a line of a stage runs", fmt.Sprintf(
+			"%s had a line that is only a value, at %s, which Arc no longer accepts. "+
+				"The value ran in each cycle while its stage was active. It now runs "+
+				"when a channel that it reads gets new samples. If you do not need the "+
+				"value, delete the line.",
+			where, at,
+		)
+	}
 	if s.Cast != nil {
 		return s.Cast.report(where, at)
 	}
@@ -127,15 +158,30 @@ func (s TextSite) reportKept(noun, holder, at string) (message, description stri
 	)
 }
 
+// kind tells apart the sites with no Name that one place can have, such as a line that
+// was only a value and that starts with a cast.
+func (s TextSite) kind() string {
+	switch {
+	case s.Unused != "":
+		return "unused"
+	case s.Rejected != "":
+		return "rejected"
+	case s.Cast != nil:
+		return "cast"
+	}
+	return ""
+}
+
 func textSiteKey(s TextSite) []byte {
 	return fmt.Appendf(
 		nil,
-		"%s%s/%s/%d:%d/%s",
+		"%s%s/%s/%d:%d/%s/%s",
 		textSitePrefix,
 		s.Holder,
 		s.Function,
 		s.Line,
 		s.Column,
+		s.kind(),
 		s.Name,
 	)
 }

@@ -133,8 +133,13 @@ func (l castLoops) write(w castWriter, cast expression.Cast) (
 		indent = ""
 	}
 	opStart, opEnd := w.span(cast.AST.Expression())
+	operand := string(w.runes[opStart:opEnd])
+	if strings.Contains(operand, "\n") {
+		// The parentheses of the cast let a line end in the operand.
+		operand = "(" + operand + ")"
+	}
 	loop = text.Edit{Start: start, End: start, Text: strings.Join([]string{
-		in + " := " + string(w.runes[opStart:opEnd]),
+		in + " := " + operand,
 		out + " := [" + to.String() + "(0)" + strings.Repeat(", 0", l.longest-1) +
 			"][0:len(" + in + ")]",
 		"for " + index + ", " + value + " := " + in + " {",

@@ -1407,12 +1407,15 @@ func (s *Service) analyzeModule(
 	if !ok {
 		return ir.IR{}, errors.New("a module must be written as text")
 	}
-	parsed, diag := arctext.Parse(src.Text.Materialize())
-	if diag != nil && !diag.Ok() {
-		return ir.IR{}, diag
+	parsed, parseDiag := arctext.Parse(src.Text.Materialize())
+	if parsed.AST == nil {
+		return ir.IR{}, parseDiag
 	}
 	analysis, diag := arctext.AnalyzeModule(ctx, parsed, root)
-	if diag != nil && !diag.Ok() {
+	if parseDiag != nil {
+		diag.Merge(*parseDiag)
+	}
+	if !diag.Ok() {
 		return ir.IR{}, diag
 	}
 	return analysis, nil

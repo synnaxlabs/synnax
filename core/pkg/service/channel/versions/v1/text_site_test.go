@@ -16,10 +16,12 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Text sites", func() {
@@ -99,6 +101,56 @@ var _ = Describe("Text sites", func() {
 			"Kept a name with a dash in text",
 			"Rename it in the graph without the dash"),
 	)
+
+	DescribeTable("Should report a line that was only a value",
+		func(unused v1.Unused, message, description string) {
+			site := v1.TextSite{Holder: calc, Line: 2, Column: 4, Unused: unused}
+			got, detail := site.Report("doubled")
+			Expect(got).To(Equal(message))
+			Expect(detail).To(HavePrefix("The text of calculated channel \"doubled\" " +
+				"had a line that is only a value, at line 2, column 5, which Arc no " +
+				"longer accepts. "))
+			Expect(detail).To(ContainSubstring(description))
+		},
+		Entry("that does the same", v1.UnusedKept,
+			"Changed a line that is only a value", "so the text does the same."),
+		Entry("that runs at other times", v1.UnusedSampled,
+			"Changed when a line of a stage runs",
+			"It now runs when a channel that it reads gets new samples."),
+	)
+
+	It("Should report a line that Arc now rejects", func() {
+		res := v1.Result{Rejected: &diagnostics.Diagnostic{
+			Message: "two statements on one line",
+			Range:   protocol.Range{Start: protocol.Position{Line: 1, Character: 4}},
+		}}
+		sites := res.TextSites(calc, "")
+		Expect(sites).To(Equal([]v1.TextSite{{
+			Holder:   calc,
+			Line:     2,
+			Column:   4,
+			Rejected: "two statements on one line",
+		}}))
+		message, description := sites[0].Report("doubled")
+		Expect(message).To(Equal("Kept a line that Arc no longer accepts"))
+		Expect(description).To(Equal(`The text of calculated channel "doubled" does ` +
+			"not compile: two statements on one line, at line 2, column 5. The " +
+			"upgrade found no text that does the same, so it kept the line. Edit " +
+			"the line."))
+	})
+
+	It("Should return a site for each line that was only a value", func() {
+		res := v1.Result{Unused: []v1.UnusedLine{
+			{Unused: v1.UnusedKept, Line: 2, Column: 4},
+		}}
+		Expect(res.TextSites(calc, "f")).To(Equal([]v1.TextSite{{
+			Holder:   calc,
+			Function: "f",
+			Line:     2,
+			Column:   4,
+			Unused:   v1.UnusedKept,
+		}}))
+	})
 
 	It("Should return a site for each reference that is kept or has a dash", func() {
 		dashed := v1.Reference{

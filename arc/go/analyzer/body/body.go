@@ -723,5 +723,21 @@ func analyzeSingleInvocation(ctx context.Context[parser.ISingleInvocationContext
 			return
 		}
 		flow.AnalyzeSingleExpression(ctx.Child(expr))
+		reportStageName(ctx.Child(expr))
 	}
+}
+
+// reportStageName reports a value that is only a name, alone in a stage. The parser
+// reports each other value there.
+func reportStageName(ctx context.Context[parser.IExpressionContext]) {
+	n := parser.ExpressionName(ctx.AST)
+	if n.Head == "" || ctx.Config.FreeLines || !parser.InStage(ctx.AST) {
+		return
+	}
+	if _, err := ctx.Scope.ResolveName(ctx, n); err != nil {
+		return
+	}
+	ctx.Diagnostics.Add(
+		codes.UnusedValue.At(ctx.AST).WithNote(codes.UnusedStageValueNote),
+	)
 }

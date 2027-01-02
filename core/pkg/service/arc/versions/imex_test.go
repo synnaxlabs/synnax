@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -203,6 +203,17 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		a := decode(ctx, "testdata/import_v4_late_declaration.json").Base()
 		Expect(textOf(a).Raw).
 			To(Equal("hold := stage {\n    limit := 5\n    1 -> out\n}\ntrig => hold"))
+	})
+
+	It("Should put each step of a v4 export on its own line", func(ctx SpecContext) {
+		a := decode(ctx, "testdata/import_v4_shared_line.json").Base()
+		Expect(textOf(a).Raw).
+			To(Equal("hold := stage {\n    1 -> a\n    (f() -\n    1) -> b\n}"))
+	})
+
+	It("Should keep the lines of a v5 export", func(ctx SpecContext) {
+		a := decode(ctx, "testdata/import_v5_lines.json").Base()
+		Expect(textOf(a).Raw).To(Equal("hold := stage {\n    f()\n    -1 -> b\n}"))
 	})
 
 	It("Should leave a stage of an imported module in a v4 export", func(

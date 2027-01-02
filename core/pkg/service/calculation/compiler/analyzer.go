@@ -286,13 +286,23 @@ func (a *Analyzer) AnalyzeExpression(
 	}
 	a.resolver.reset(guard, output.Project)
 	t, parseErr := parser.ParseBody(expression)
-	if parseErr != nil {
+	if t == nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}
 	root := a.analysisRoot()
 	guard.Bind(root)
 	aCtx := acontext.NewRoot(ctx, t, root)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
+	inferredDataType, hasValue := dataType.ToTelem()
+	noValue := diagnostics.Errorf(
+		t, "the expression of calculated channel %q returns no value", output.Name,
+	)
+	if parseErr != nil {
+		if !hasValue && aCtx.Diagnostics.Ok() {
+			aCtx.Diagnostics.Add(noValue)
+		}
+		aCtx.Diagnostics.Merge(*parseErr)
+	}
 	if a.resolver.readErr != nil {
 		return AnalysisResult{}, a.resolver.readErr
 	}
@@ -307,11 +317,8 @@ func (a *Analyzer) AnalyzeExpression(
 			root:       root,
 		}, parser.UnwrapDiagnostics(failed, expression)
 	}
-	inferredDataType, ok := dataType.ToTelem()
-	if !ok {
-		aCtx.Diagnostics.Add(diagnostics.Errorf(
-			t, "the expression of calculated channel %q returns no value", output.Name,
-		))
+	if !hasValue {
+		aCtx.Diagnostics.Add(noValue)
 		return AnalysisResult{
 			Deps: reads(aCtx, t),
 			root: root,

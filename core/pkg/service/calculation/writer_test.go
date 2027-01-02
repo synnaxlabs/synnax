@@ -1328,7 +1328,7 @@ var _ = Describe("Writer", func() {
 			},
 			Entry("in a number with no unit", "return in * 2.0"),
 			Entry("in a comparison with a number with no unit",
-				"if in > 50 { return 1.0 } return 0.0"),
+				"if in > 50 { return 1.0 }\nreturn 0.0"),
 			Entry("in a sum with a channel with no unit", "return in + other"),
 		)
 
@@ -1343,7 +1343,7 @@ var _ = Describe("Writer", func() {
 				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			},
-			Entry("in a comparison", "if in > 50psi { return 1.0 } return 0.0"),
+			Entry("in a comparison", "if in > 50psi { return 1.0 }\nreturn 0.0"),
 			Entry("in a sum with a number", "return in + 50psi"),
 			Entry("in a sum with a channel", "return in + tank"),
 		)

@@ -187,7 +187,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		}}
 		c, out := open(ctx, nil, &bases, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
-			Expression: "if " + bases[0].Name + " > 150kPa { return 1.0 } return 0.0",
+			Expression: "if " + bases[0].Name + " > 150kPa { return 1.0 }\nreturn 0.0",
 		})
 		fr := frame.NewUnary(bases[0].Key(), telem.NewSeriesV[float64](1, 2))
 		of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))

@@ -339,9 +339,9 @@ var _ = Describe("Units in Casts", func() {
 			"p *= 2s + 1s\n    return f64(p)",
 			"p = f64(p * (2s + 1s))\n    return f64(p)", 21.0),
 		Entry(
-			"a compound product after a comment",
-			"p // a\n        *= 2s + // b\n        1s\n    return f64(p)",
-			"p // a\n        = f64(p * (2s + // b\n        1s))\n    return f64(p)",
+			"a compound product over two lines with comments",
+			"// a\n    p *= (2s + // b\n        1s)\n    return f64(p)",
+			"// a\n    p = f64(p * (2s + // b\n        1s))\n    return f64(p)",
 			21.0,
 		),
 		Entry("a compound quotient of an integer",

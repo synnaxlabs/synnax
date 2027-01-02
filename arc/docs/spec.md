@@ -12,6 +12,29 @@ MultiLineComment ::= '/*' .*? '*/'
 
 Comments are allowed anywhere in the source code.
 
+## Lines
+
+A line end ends the statement, the step, or the item on the line. Two of them cannot
+share a line, and a comma does not separate them. A line that starts with `-` or `[`
+starts a new one: in a stage, `f()` and then `-1 -> output` is a call and a flow.
+
+An item takes more than one line only inside brackets:
+
+- In `( )` and `[ ]`, and in the `{ }` of a list, a line ends after an operator, a
+  comma, or the open bracket. The lists are the fields of a struct and of a struct
+  value, the triggers of a function, and the entries of a routing table.
+- The closing bracket can start a line, with no comma before it.
+- In the `( )` of an `import` or an `authority`, each entry can have its own line.
+- The `{` of a body and an `else` are on the line of the token before them.
+
+Outside brackets, a line cannot start with an operator, `.`, `->`, or `=>`, and it
+cannot end with an operator, `=`, `:=`, `$=`, `->`, or `=>`. A `return` and its value
+are on one line.
+
+In a function or a stage, a line that is only a value, such as `x * 2`, is an error,
+because it does nothing. A call alone on a line is legal. In a sequence, a value alone
+on a line is a step that waits until the value is true.
+
 ## Type system
 
 ### Primitive types

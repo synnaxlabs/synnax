@@ -72,6 +72,9 @@ type printer struct {
 	// handleOpenBrace, popped in handleCloseBrace.
 	reactiveBodyMultiline []bool
 	multilineParens       set.Set[int] // tracks which paren depth levels are multiline
+	// hanging holds the depth in delimiterStack of each bracket whose value goes on
+	// over the end of a line, so that its next lines have one more indent.
+	hanging set.Set[int]
 	// importCollapseDepths tracks import paren depths whose LPAREN/RPAREN are
 	// suppressed because the block has exactly one item and is rendered bare.
 	importCollapseDepths   set.Set[int]
@@ -97,6 +100,7 @@ func newPrinter() *printer {
 		atLineStart:          true,
 		indentCache:          cache,
 		multilineParens:      make(set.Set[int]),
+		hanging:              make(set.Set[int]),
 		importCollapseDepths: make(set.Set[int]),
 		structValues:         make(set.Set[int]),
 	}
@@ -365,6 +369,9 @@ func (p *printer) emitToken(
 	tokType := tok.GetTokenType()
 	leadingComments := ca.getLeadingComments(tok)
 	p.emitSourceLineBreaks(tok, idx, tokens, len(leadingComments) > 0)
+	if p.atLineStart {
+		p.hang(tokType)
+	}
 	p.emitLeadingCommentsPreFetched(leadingComments)
 
 	switch tokType {
@@ -391,7 +398,8 @@ func (p *printer) emitToken(
 		p.pendingBreak = true
 	}
 
-	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
+	p.lastWasUnaryMinus = p.isUnaryMinus(tokType) ||
+		tokType == parser.ArcLexerMINUS && p.startsItem(tok)
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
 }
@@ -977,6 +985,9 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 			p.dedentLine()
 		}
 	}
+	if p.atLineStart {
+		p.writeIndent()
+	}
 	p.emitChar(")")
 }
 
@@ -1170,8 +1181,11 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 }
 
 func (p *printer) handleOpenBracket() {
-	if p.needsSpace ||
-		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)) {
+	switch {
+	case p.atLineStart:
+		p.writeIndent()
+	case p.needsSpace ||
+		(p.prevToken != nil && p.isBinaryOperator(p.lastTokenType)):
 		p.writeSpace()
 	}
 	p.needsSpace = false
@@ -1181,6 +1195,9 @@ func (p *printer) handleOpenBracket() {
 
 func (p *printer) handleCloseBracket() {
 	p.popDelimiter()
+	if p.atLineStart {
+		p.writeIndent()
+	}
 	p.emitChar("]")
 }
 
@@ -1432,6 +1449,13 @@ func (p *printer) isBinaryOperator(tokType int) bool {
 	return false
 }
 
+// startsItem reports whether tok, a '-' or a '[', starts an item: it is the first token
+// of its line and no bracket holds it.
+func (p *printer) startsItem(tok antlr.Token) bool {
+	return tok.GetLine() > p.prevLine && (len(p.delimiterStack) == 0 ||
+		p.delimiterStack[len(p.delimiterStack)-1] == parser.ArcLexerLBRACE)
+}
+
 func (p *printer) isUnaryMinus(tokType int) bool {
 	if tokType != parser.ArcLexerMINUS {
 		return false
@@ -1556,7 +1580,32 @@ func (p *printer) emitChar(char string) {
 	p.atLineStart = false
 }
 
+// hang indents the next lines of the innermost bracket when it has no line for each
+// item and tokType, which starts a line, does not close it.
+func (p *printer) hang(tokType int) {
+	depth := len(p.delimiterStack)
+	if depth == 0 || p.hanging.Contains(depth) ||
+		tokType == parser.ArcLexerRPAREN || tokType == parser.ArcLexerRBRACKET {
+		return
+	}
+	switch p.delimiterStack[depth-1] {
+	case parser.ArcLexerLBRACE:
+		return
+	case parser.ArcLexerLPAREN:
+		if p.multilineParens.Contains(len(p.parenContextStack)) ||
+			p.inCollapsedImportParen() {
+			return
+		}
+	}
+	p.hanging.Add(depth)
+	p.indentLevel++
+}
+
 func (p *printer) popDelimiter() {
+	if depth := len(p.delimiterStack); p.hanging.Contains(depth) {
+		p.hanging.Remove(depth)
+		p.indentLevel--
+	}
 	if len(p.delimiterStack) > 0 {
 		p.delimiterStack = p.delimiterStack[:len(p.delimiterStack)-1]
 	}

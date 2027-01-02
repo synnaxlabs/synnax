@@ -144,11 +144,10 @@ var _ = Describe("Modules", func() {
 				"func g() {}\nexport func f() {}",
 				"func g() {}\nfunc f() {}",
 			),
-			Entry("declaration on the next line", "export\nfunc f() {}", "func f() {}"),
 			Entry(
 				"comment after export",
-				"export // why\nfunc f() {}",
-				"// why\nfunc f() {}",
+				"export /* why */ func f() {}",
+				"/* why */ func f() {}",
 			),
 		)
 

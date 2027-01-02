@@ -271,6 +271,18 @@ var _ = Describe("Text holder", func() {
 			Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
 		})
 
+		It("Should give the scope of a position in text with two statements on a line",
+			func(ctx SpecContext) {
+				src := "func f() f64 {\n    pt := 1.0 x := 2.0\n    return pt\n}"
+				t := createText(ctx, "func f() {}")
+				scopeAt, parsed := MustSucceed2(
+					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, t, src),
+				)
+				Expect(parsed).To(BeTrue())
+				sym := MustSucceed(scopeAt(3, 11).Resolve(ctx, "pt"))
+				Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+			})
+
 		It("Should bind channels at the root, and record each lookup, for text "+
 			"that does not parse", func(ctx SpecContext) {
 			ch := channel.Channel{

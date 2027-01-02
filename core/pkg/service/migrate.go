@@ -228,10 +228,39 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
+// newLoneValueMigration returns the migration that rewrites each line of a function or
+// a stage of an Arc that is only a value (channelv1.LoneValues). It stages for the
+// report each one that can have an effect and a line that Arc still rejects. It runs
+// after dashedArcMigration, so each name is whole, and before every pass that needs the
+// text of an Arc to compile.
+func newLoneValueMigration(service *arc.Service) gorp.Migration {
+	return migrate.New(
+		"v63_lone_values",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			channels, err := storedChannels(ctx, tx)
+			if err != nil {
+				return err
+			}
+			renames, err := channelv1.DashRename(tx, channels)
+			if err != nil {
+				return err
+			}
+			arcs, err := storedArcs(ctx, tx)
+			if err != nil {
+				return err
+			}
+			w := channelv1.NewStoredLoneValues(
+				renames, storedArcSymbols(), service.StoredModules(tx),
+			)
+			return rewriteArcs(ctx, tx, w, arcs)
+		},
+	)
+}
+
 // newCastMigration returns the migration that rewrites each cast in an Arc that Arc now
 // reads in another way, so that it keeps its v0.62 value (channelv1.Casts). It runs
-// after dashedArcMigration, so each '-' is an operator, and before every pass that
-// needs the text of an Arc to compile.
+// after newLoneValueMigration, so each line parses, and before every pass that needs
+// the text of an Arc to compile.
 func newCastMigration(service *arc.Service) gorp.Migration {
 	return migrate.New(
 		"v63_casts",
@@ -563,8 +592,9 @@ func reportRenames(
 
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
-// name needs, for each name with a '-' that has a second reading, and for each cast
-// that channelv1.Casts warns about (channelv1.StagedTextSites).
+// name needs, for each name with a '-' that has a second reading, for each line that
+// was only a value and can have an effect, and for each cast that channelv1.Casts warns
+// about (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,

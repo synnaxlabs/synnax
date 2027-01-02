@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,6 +99,41 @@ var _ = Describe("ImEx paths", func() {
 		expected := "func f() f32 { return " + folder + "." + name + " }"
 		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
 		Expect(rawOf(b)).To(Equal(expected))
+	})
+
+	It("Should put a value with no effect in a comment when it imports an older file",
+		func(ctx SpecContext) {
+			b := importText(ctx, 4, "arc", "lone_"+rand.Text(),
+				"func f(x f64) {\n    x * 2\n}")
+			Expect(rawOf(b)).To(Equal("func f(x f64) {\n    /* x * 2 */\n}"))
+			Expect(warnings(ctx, b.Name)).To(BeEmpty())
+		})
+
+	It("Should put a value that can fail in a variable when it imports an older "+
+		"file, and warn", func(ctx SpecContext) {
+		raw := "func f(x i64) {\n    1 / x\n}"
+		b := importText(ctx, 4, "arc", "lone_"+rand.Text(), raw)
+		Expect(rawOf(b)).To(Equal("func f(x i64) {\n    unused := 1 / x\n}"))
+		Expect(warnings(ctx, b.Name)).To(ConsistOf(
+			ContainSubstring("only a value, at line 2, column 5"),
+		))
+	})
+
+	It("Should rewrite a value of a stage that calls a stored module when it imports "+
+		"an older file", func(ctx SpecContext) {
+		module := "mod_" + rand.Text()
+		place, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
+		createIn(ctx, place, name)
+		m := importText(ctx, 4, "arc-module", module,
+			"export func f() f64 { return f64("+name+") }")
+		Expect(rawOf(m)).To(ContainSubstring(place + "." + name))
+		b := importText(ctx, 4, "arc", "lone_"+rand.Text(),
+			"import "+module+"\ns := stage {\n    "+module+".f() + 1.0\n}\n")
+		Expect(rawOf(b)).To(Equal(
+			"import " + module + "\ns := stage {\n    " + module +
+				".f() + 1.0 -> unused_value()\n}\n" +
+				"\nfunc unused_value() {v f64} {}\n",
+		))
 	})
 
 	It("Should read a bare name past a channel of a project, since an import is "+

@@ -236,15 +236,15 @@ var _ = Describe("EditPaths", func() {
 		)).To(Equal("func f() f64 {\n    return stand.new + stand.gone\n}"))
 	})
 
-	It("Should edit a channel that a stage assigns after a comma", func(
+	It("Should edit a channel that a stage assigns after another", func(
 		ctx SpecContext,
 	) {
 		Expect(edit(
 			ctx,
-			"sequence s {\n    stage a {\n        stand.pt = 1, pt = 0\n    }\n}",
+			"sequence s {\n    stage a {\n        stand.pt = 1\n        pt = 0\n    }\n}",
 			rename("rig", "tc"),
 		)).To(Equal(
-			"sequence s {\n    stage a {\n        rig.tc = 1, tc = 0\n    }\n}",
+			"sequence s {\n    stage a {\n        rig.tc = 1\n        tc = 0\n    }\n}",
 		))
 	})
 

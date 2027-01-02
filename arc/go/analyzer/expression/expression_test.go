@@ -1331,10 +1331,6 @@ var _ = Describe("Expressions", func() {
 				func g() i64 { return 1 }
 				func f() { x := g }
 			`, "cannot use function 'g' as a value"),
-			Entry("a function as a statement", `
-				func g() i64 { return 1 }
-				func f() { g }
-			`, "cannot use function 'g' as a value"),
 			Entry("a function in a comparison", `
 				func g() i64 { return 1 }
 				func f() bool { return g == g }

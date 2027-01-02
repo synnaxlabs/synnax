@@ -114,9 +114,10 @@ func (s *Service) KeptChannels(
 // AnalyzeText parses and analyzes src, a text of the Arc with key, as a compile of the
 // Arc does, against a root that reads snap and records each lookup in lookups. It
 // returns the scope at a line, counted from 1, and a column in runes, counted from 0,
-// and whether src parses. For src that does not parse, each position gets a root that
-// holds only the channels. A src that does not compile is not an error. AnalyzeText
-// returns query.ErrNotFound when snap holds no Arc with key.
+// and whether src parses. A src whose only errors are in its lines parses when
+// parser.Parse returns its tree. For src that does not parse, each position gets a
+// root that holds only the channels. A src that does not compile is not an error.
+// AnalyzeText returns query.ErrNotFound when snap holds no Arc with key.
 func (s *Service) AnalyzeText(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -130,8 +131,8 @@ func (s *Service) AnalyzeText(
 		Exec(ctx, snap); err != nil {
 		return nil, false, err
 	}
-	parsed, diag := arctext.Parse(arctext.Text{Raw: src})
-	if parses := diag == nil || diag.Ok(); !parses {
+	parsed, parseDiag := arctext.Parse(arctext.Text{Raw: src})
+	if parsed.AST == nil {
 		channels := symbol.NewRoot(
 			resolver.NewChecked(s.cfg.Channel, snap, a.Base().Project, lookups),
 			nil,
@@ -147,7 +148,10 @@ func (s *Service) AnalyzeText(
 		analyze = arctext.AnalyzeModule
 	}
 	inter, diag := analyze(ctx, parsed, scope.root)
-	if diag != nil && !diag.Ok() {
+	if parseDiag != nil {
+		diag.Merge(*parseDiag)
+	}
+	if !diag.Ok() {
 		// A text that does not compile still holds the scopes that its edits bind in.
 		s.cfg.L.Debug(
 			"analyzed Arc text that does not compile",

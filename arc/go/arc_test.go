@@ -1151,6 +1151,22 @@ var _ = DescribeTable(
 	),
 )
 
+var _ = DescribeTable("CompileText of two statements on one line",
+	func(ctx SpecContext, value string, messages ...string) {
+		source := "func f() {\n    x := " + value + " y := 2\n}"
+		root := symbol.NewRoot(nil, stl.NewSymbols())
+		program, err := arc.CompileText(ctx, arc.Text{Raw: source}, root)
+		for _, message := range messages {
+			Expect(err).To(MatchError(ContainSubstring(message)))
+		}
+		Expect(program).To(BeZero())
+	},
+	Entry("fails with the line error", "1",
+		"2:11 error [E1007]: two statements on one line"),
+	Entry("fails with the line error and the error of the analysis", "gone",
+		"2:14 error [E1007]: two statements on one line", "undefined symbol"),
+)
+
 var _ = It("accepts a doubly negated timer span", func(ctx SpecContext) {
 	root := symbol.NewRoot(nil, stl.NewSymbols())
 	root.Parent.AddChild(&symbol.Symbol{

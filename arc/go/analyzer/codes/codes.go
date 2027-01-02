@@ -17,6 +17,9 @@ import (
 	"go.lsp.dev/protocol"
 )
 
+// UnusedStageValueNote is the note of an UnusedValue in a stage.
+const UnusedStageValueNote = "to write the value to a channel, add '-> channel'"
+
 // ChannelNameNote tells a person how to give a channel where the text has a value.
 const ChannelNameNote = "write the name of the channel"
 
@@ -72,6 +75,42 @@ var (
 }
 
 tank_a := tank {pt = tank_pt}`,
+	}
+	// LineBreak is a line end at a place where a line cannot end.
+	LineBreak = diagnostics.Kind{
+		Code:     "E1006",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid line break",
+		Problem: "A line ends in the middle of a statement. A statement can take " +
+			"more than one line only inside `( )`, `[ ]`, or the `{ }` of a list, " +
+			"where a line ends after an operator, a comma, or the open bracket. A " +
+			"`{` and an `else` go on the line above.",
+		Example: `func f(a f64, b f64) f64 {
+    x := a
+        + b
+    return x
+}`,
+	}
+	// SharedLine is a statement on the line of another one.
+	SharedLine = diagnostics.Kind{
+		Code:     "E1007",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "two statements on one line",
+		Problem:  "Two statements are on one line. Each one needs its own line.",
+		Example: `func f() {
+    x := 1 y := 2
+}`,
+	}
+	// UnusedValue is a line of a function or a stage that is only a value.
+	UnusedValue = diagnostics.Kind{
+		Code:     "E1008",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "this value has no effect",
+		Problem: "A line of a function or a stage is only a value, so it does " +
+			"nothing.",
+		Example: `func f(a f64, b f64) {
+    a + b
+}`,
 	}
 
 	// DivisionByZero is a constant integer division or modulo by zero.
@@ -878,6 +917,9 @@ var All = []diagnostics.Kind{
 	InvalidStringLiteral,
 	ParenSpacing,
 	BraceSpacing,
+	LineBreak,
+	SharedLine,
+	UnusedValue,
 	DivisionByZero,
 	TypeMismatch,
 	UnknownUnit,

@@ -3947,6 +3947,22 @@ var _ = Describe("Text", func() {
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			Expect(parsedText.AST.AllTopLevelItem()).To(HaveLen(4))
 		})
+
+		It("Should return the tree when only the lines are wrong", func() {
+			const source = "func f() {\n    x := 1 y := 2\n}\nfunc g() {}"
+			parsed, diag := text.Parse(text.Text{Raw: source})
+			Expect(diag).To(MatchError(
+				ContainSubstring("2:11 error [E1007]: two statements on one line"),
+			))
+			Expect(parsed.Raw).To(Equal(source))
+			Expect(parsed.AST.AllTopLevelItem()).To(HaveLen(2))
+		})
+
+		It("Should return no tree when the source does not parse", func() {
+			parsed, diag := text.Parse(text.Text{Raw: "func f( {"})
+			Expect(diag).To(MatchError(ContainSubstring("error [E1000]: syntax error")))
+			Expect(parsed.AST).To(BeNil())
+		})
 	})
 
 	Describe("Analyze", func() {

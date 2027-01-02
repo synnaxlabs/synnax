@@ -156,6 +156,21 @@ var _ = Describe("Parser", func() {
 			Expect((*diags)[0].Range.Start.Character).To(Equal(uint32(15)))
 		})
 
+		It("Should report a line break at its position in the source", func() {
+			_, diags := parser.ParseExpressionAt("a\n+ b", func(i int) (int, int) {
+				if i < 2 {
+					return 3, 7 + i
+				}
+				return 4, i - 2
+			})
+			Expect(*diags).To(HaveLen(1))
+			Expect((*diags)[0].Code).To(Equal(codes.LineBreak.Code))
+			Expect((*diags)[0].Range).To(Equal(protocol.Range{
+				Start: protocol.Position{Line: 3, Character: 0},
+				End:   protocol.Position{Line: 3, Character: 1},
+			}))
+		})
+
 		It("Should reject a space after a name that starts the expression", func() {
 			_, diags := parser.ParseExpressionAt("len (ch)", at)
 			Expect(*diags).To(HaveLen(1))

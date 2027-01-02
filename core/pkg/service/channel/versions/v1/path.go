@@ -203,8 +203,8 @@ func (w Rewriter) programChannels(
 	root *symbol.Symbol,
 ) ([]types.Channels, bool) {
 	cfg := w.stored()
-	t, diag := text.Parse(text.Text{Raw: src.Text}, cfg)
-	if diag != nil {
+	t, ok := parseText(src.Text, cfg)
+	if !ok {
 		return nil, false
 	}
 	analyze := text.Analyze

@@ -10,10 +10,15 @@
 package parser
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
 )
 
 // layoutRule is a rule on the lines of a program.
@@ -32,7 +37,7 @@ const (
 	ruleItems
 	// ruleComma is a comma between two items.
 	ruleComma
-	// ruleValue is a line of a function body that is only a value.
+	// ruleValue is a line of a function or a stage that is only a value.
 	ruleValue
 	// ruleSplit is any other item that a line end splits, such as a return.
 	ruleSplit
@@ -49,12 +54,42 @@ type violation struct {
 	rule  layoutRule
 	at    antlr.Token
 	edits []edit
+	// next is the start of the item on the next line, when '-' or '[' starts that line.
+	next antlr.Token
+	// stage is true for a value in a stage.
+	stage bool
+	// path is true for two items that can be one channel path with a space in it, so a
+	// line break between them can be wrong.
+	path bool
+}
+
+// lineStarts holds the offset of the first rune of each line of a source, in order.
+type lineStarts []int
+
+func newLineStarts(source []rune) lineStarts {
+	starts := lineStarts{0}
+	for i, r := range source {
+		if r == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}
+
+// at returns the line and the column of the offset i. Both count from 0.
+func (s lineStarts) at(i int) (line, column int) {
+	line, found := slices.BinarySearch(s, i)
+	if !found {
+		line--
+	}
+	return line, i - s[line]
 }
 
 // layout checks the lines of a tree that was read with no regard to line ends.
 type layout struct {
 	source []rune
 	tokens []antlr.Token
+	lines  lineStarts
 	// wrapper is the '{' that WrapBlock puts before a body, which no edit can move.
 	wrapper antlr.Token
 	found   []violation
@@ -69,7 +104,7 @@ func checkLayout(
 	tokens []antlr.Token,
 	held, wrapped bool,
 ) []violation {
-	l := &layout{source: source, tokens: tokens}
+	l := &layout{source: source, tokens: tokens, lines: newLineStarts(source)}
 	switch n := tree.(type) {
 	case IProgramContext:
 		l.container(n)
@@ -88,6 +123,119 @@ func checkLayout(
 	return l.found
 }
 
+// joined returns found with the edits of free, the violations of the same source read
+// with free lines, that join each lone value with the line that it belongs to. With no
+// found it returns free.
+func joined(found, free []violation) []violation {
+	if len(found) == 0 {
+		return free
+	}
+	// leading holds the edits for each line that starts with an operator, by offset.
+	leading := make(map[int][]edit)
+	for _, f := range free {
+		if f.rule == ruleLeading {
+			leading[f.at.GetStart()] = f.edits
+		}
+	}
+	for i, v := range found {
+		if v.rule != ruleValue {
+			continue
+		}
+		edits, ok := leading[v.at.GetStart()]
+		if !ok && v.next != nil {
+			edits, ok = leading[v.next.GetStart()]
+		}
+		if ok {
+			found[i].edits = edits
+		}
+	}
+	return found
+}
+
+// layoutDiagnostics returns the error of each of found, with its edits as a quick fix.
+func layoutDiagnostics(
+	found []violation,
+	source []rune,
+	position Position,
+) *diagnostics.Diagnostics {
+	lines := newLineStarts(source)
+	place := func(i int) protocol.Position {
+		line, column := lines.at(i)
+		if position != nil {
+			line, column = position(i)
+			line--
+		}
+		return protocol.Position{Line: uint32(line), Character: uint32(column)}
+	}
+	diags := make(diagnostics.Diagnostics, 0, len(found))
+	for _, v := range found {
+		kind, title := v.describe()
+		d := kind.At(nil)
+		if detail := v.detail(); detail != "" {
+			d = kind.Atf(nil, "%s", detail)
+		}
+		if v.stage {
+			d = d.WithNote(codes.UnusedStageValueNote)
+		}
+		d = d.WithRange(place(v.at.GetStart()), place(v.at.GetStop()+1))
+		if len(v.edits) > 0 && !v.path {
+			edits := make([]protocol.TextEdit, len(v.edits))
+			for i, e := range v.edits {
+				edits[i] = protocol.TextEdit{
+					Range:   protocol.Range{Start: place(e.start), End: place(e.end)},
+					NewText: e.text,
+				}
+			}
+			d = d.WithEdits(title, edits...)
+		}
+		diags.Add(d)
+	}
+	return &diags
+}
+
+// describe returns the kind of v and the title of its quick fix.
+func (v violation) describe() (diagnostics.Kind, string) {
+	switch v.rule {
+	case ruleItems:
+		return codes.SharedLine, "Put each one on its own line"
+	case ruleComma:
+		return codes.SharedLine, "Remove the comma"
+	case ruleValue:
+		return codes.UnusedValue, "Join the two lines into one value"
+	case ruleBracket:
+		return codes.LineBreak, "Move the line break"
+	case ruleLeading, ruleTrailing, ruleBrace, ruleSplit:
+		if len(v.edits) > 0 && strings.HasSuffix(v.edits[0].text, "(") {
+			return codes.LineBreak, "Put the value in parentheses"
+		}
+		return codes.LineBreak, "Join the lines"
+	default:
+		panic(fmt.Sprintf("[parser] unknown layout rule %d", v.rule))
+	}
+}
+
+// detail returns what v is about, or "" when its kind tells all.
+func (v violation) detail() string {
+	text := v.at.GetText()
+	switch v.rule {
+	case ruleLeading:
+		return "a line cannot start with '" + text + "'"
+	case ruleTrailing:
+		return "a line outside brackets cannot end with an operator"
+	case ruleBracket:
+		return "in brackets, a line can end only after an operator, a comma, or the " +
+			"open bracket"
+	case ruleBrace:
+		return "'" + text + "' must be on the line above"
+	case ruleComma:
+		return "a comma does not separate two lines"
+	case ruleItems, ruleValue, ruleSplit:
+		return ""
+	default:
+		panic(fmt.Sprintf("[parser] unknown layout rule %d", v.rule))
+	}
+}
+
 func (l *layout) add(rule layoutRule, at antlr.Token, edits ...edit) {
 	l.found = append(l.found, violation{rule: rule, at: at, edits: edits})
 }
@@ -97,8 +245,12 @@ func (l *layout) container(node antlr.ParserRuleContext) {
 	var (
 		items      []antlr.ParserRuleContext
 		open, last antlr.Token
+		// value is the index in found of the lone value above a LINE_END, or -1.
+		value = -1
+		// split is the index in found of the second item, when it shares a line with
+		// the first, or -1.
+		split = -1
 	)
-	_, block := node.(IBlockContext)
 	for _, child := range node.GetChildren() {
 		if leaf, ok := child.(antlr.TerminalNode); ok {
 			switch t := leaf.GetSymbol(); t.GetTokenType() {
@@ -106,6 +258,8 @@ func (l *layout) container(node antlr.ParserRuleContext) {
 				if t != l.wrapper {
 					open = t
 				}
+			case ArcParserLINE_END:
+				continue
 			case ArcLexerCOMMA:
 				l.add(ruleComma, t, edit{t.GetStart(), t.GetStop() + 1, ""})
 			}
@@ -115,37 +269,88 @@ func (l *layout) container(node antlr.ParserRuleContext) {
 		if !ok {
 			continue
 		}
+		if value >= 0 {
+			if kind := item.GetStart().GetTokenType(); kind == ArcLexerMINUS ||
+				kind == ArcLexerLBRACKET {
+				l.found[value].next = item.GetStart()
+			}
+			value = -1
+		}
 		if last != nil && item.GetStart().GetLine() == endLine(last) {
-			l.add(ruleItems, item.GetStart(), l.breakAt(
-				item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
-			))
+			if len(items) == 1 {
+				split = len(l.found)
+			}
+			l.shared(items, item, open)
 		}
 		items, last = append(items, item), item.GetStop()
 		w := walker{layout: l, item: item}
 		w.walk(item)
-		if stmt, ok := item.(IStatementContext); ok && block {
-			if loneValue(stmt) != nil {
-				l.add(ruleValue, item.GetStart())
-			}
+		if l.unused(item) {
+			value = len(l.found) - 1
 		}
 	}
-	// Items that move to lines of their own leave the line of the braces too.
-	if open == nil || len(items) < 2 || !slices.ContainsFunc(
-		l.found, func(v violation) bool {
-			return v.rule == ruleItems && v.at == items[1].GetStart()
-		},
-	) || items[0].GetStart().GetLine() != open.GetLine() {
-		return
+	if open != nil && split >= 0 && items[0].GetStart().GetLine() == open.GetLine() {
+		l.leaveBraces(&l.found[split], node, items[0], open, last)
 	}
-	i := slices.IndexFunc(l.found, func(v violation) bool {
-		return v.rule == ruleItems && v.at == items[1].GetStart()
-	})
-	v := &l.found[i]
-	first := open.GetStop() + 1
-	for l.isSpace(first) {
-		first++
+}
+
+// shared adds the violation of item, which shares a line with the last of items. open
+// is the brace before them, or nil.
+func (l *layout) shared(
+	items []antlr.ParserRuleContext,
+	item antlr.ParserRuleContext,
+	open antlr.Token,
+) {
+	l.add(ruleItems, item.GetStart(), l.breakAt(
+		item.GetStart().GetStart(), l.indent(items[0].GetStart(), open),
+	))
+	above := items[len(items)-1]
+	l.found[len(l.found)-1].path = (itemValue(above) != nil || itemValue(item) != nil) &&
+		l.spaced(above.GetStop().GetStop(), item.GetStart().GetStart())
+}
+
+// spaced reports whether only spaces are between the words that end at the offset end
+// and start at the offset start, as in a path with a space in it.
+func (l *layout) spaced(end, start int) bool {
+	if !isWordRune(l.source[end]) || !isWordRune(l.source[start]) {
+		return false
 	}
-	v.edits = append(v.edits, l.breakAt(first, l.indent(items[0].GetStart(), open)))
+	for i := end + 1; i < start; i++ {
+		if !l.isSpace(i) {
+			return false
+		}
+	}
+	return true
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// unused adds the violation of item when item is only a value, and reports whether it
+// did. The analyzer reports a name alone in a stage, since it can name a sequence.
+func (l *layout) unused(item antlr.ParserRuleContext) bool {
+	value, stage := loneValue(item), InStage(item)
+	if value == nil || stage && ExpressionName(value).Head != "" {
+		return false
+	}
+	l.add(ruleValue, item.GetStart())
+	l.found[len(l.found)-1].stage = stage
+	return true
+}
+
+// leaveBraces adds the edits to v that move first and last, the first item and the last
+// token of node, off the lines of its braces. open is the open brace.
+func (l *layout) leaveBraces(
+	v *violation,
+	node, first antlr.ParserRuleContext,
+	open, last antlr.Token,
+) {
+	at := open.GetStop() + 1
+	for l.isSpace(at) {
+		at++
+	}
+	v.edits = append(v.edits, l.breakAt(at, l.indent(first.GetStart(), open)))
 	if end := node.GetStop(); end.GetLine() == endLine(last) {
 		v.edits = append(v.edits, l.breakAt(end.GetStart(), l.lineIndent(open)))
 	}
@@ -176,10 +381,8 @@ func (l *layout) indent(first, open antlr.Token) string {
 
 // lineIndent returns the whitespace that starts the line of t.
 func (l *layout) lineIndent(t antlr.Token) string {
-	start := t.GetStart()
-	for start > 0 && l.source[start-1] != '\n' {
-		start--
-	}
+	line, _ := l.lines.at(t.GetStart())
+	start := l.lines[line]
 	end := start
 	for l.isSpace(end) {
 		end++
@@ -419,15 +622,14 @@ func applyEdits(source []rune, edits []edit) string {
 	return b.String()
 }
 
-// LoneValues returns each statement of tree that is only a value and no call, in order.
+// LoneValues returns each line of a function or a stage in tree that is only a value,
+// and no call, in order.
 func LoneValues(tree antlr.Tree) []IExpressionContext {
 	if tree == nil {
 		return nil
 	}
-	if stmt, ok := tree.(IStatementContext); ok {
-		if value := loneValue(stmt); value != nil {
-			return []IExpressionContext{value}
-		}
+	if value := loneValue(tree); value != nil {
+		return []IExpressionContext{value}
 	}
 	var values []IExpressionContext
 	for _, child := range tree.GetChildren() {
@@ -436,16 +638,34 @@ func LoneValues(tree antlr.Tree) []IExpressionContext {
 	return values
 }
 
-// loneValue returns the value of stmt when stmt is only a value and no call, or nil.
-func loneValue(stmt IStatementContext) IExpressionContext {
-	if value := stmt.Expression(); value != nil && !isCall(value) {
-		return value
+// loneValue returns the value of item, a statement or an item of a stage, when item is
+// only a value and no call, or nil. A value alone in a sequence is a step that waits.
+func loneValue(item antlr.Tree) IExpressionContext {
+	if _, ok := item.(IBodyItemContext); ok && !InStage(item) {
+		return nil
 	}
-	return nil
+	return itemValue(item)
 }
 
-// isCall reports whether expr is only a call, such as `f(x)`.
-func isCall(expr IExpressionContext) bool {
+// itemValue returns the value of item when item is only a value and no call, or nil.
+func itemValue(item antlr.Tree) IExpressionContext {
+	var value IExpressionContext
+	switch n := item.(type) {
+	case IStatementContext:
+		value = n.Expression()
+	case IBodyItemContext:
+		if single := n.SingleInvocation(); single != nil {
+			value = single.Expression()
+		}
+	}
+	if value == nil || IsCall(value) {
+		return nil
+	}
+	return value
+}
+
+// IsCall reports whether expr is only a call, such as `f(x)`.
+func IsCall(expr IExpressionContext) bool {
 	postfix := getPostfixExpression(expr)
 	if postfix == nil || postfix.GetChildCount() == 0 {
 		return false
