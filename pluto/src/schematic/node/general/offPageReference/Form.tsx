@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type project, resource, schematic } from "@synnaxlabs/client";
+import { resource, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
@@ -55,8 +55,10 @@ const ClickMode = ({
 
 const ClickModeSelect = Component.renderProp(ClickMode);
 
-interface Page extends Pick<Project.Sibling, "key" | "name" | "project"> {
+interface Page extends Pick<Project.Sibling, "key" | "name"> {
   icon: Icon.ReactElement;
+  /** Tells whether the page is global. Absent for a page of another project. */
+  member?: Project.Member;
 }
 
 const pageTexts = ({ name }: Page): [string] => [name];
@@ -68,7 +70,7 @@ const PageItem = (props: List.ItemRenderProps<string>): ReactElement | null => {
     <Select.Item {...props}>
       {page.icon}
       <Select.ItemName itemKey={props.itemKey}>{page.name}</Select.ItemName>
-      <Project.GlobalMark record={page} />
+      {page.member != null && <Project.GlobalMark record={page.member} />}
     </Select.Item>
   );
 };
@@ -78,10 +80,10 @@ const pageItem = Component.renderProp(PageItem);
 const createPage = (
   page: schematic.Page,
   name: string,
-  project?: project.Key,
+  member?: Project.Member,
 ): Page => {
   const PageIcon = PAGE_ICONS[page.type];
-  return { key: resource.idToString(page), name, project, icon: <PageIcon /> };
+  return { key: resource.idToString(page), name, member, icon: <PageIcon /> };
 };
 
 const selectKey = (page: schematic.Page): string =>
@@ -150,7 +152,7 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
         retrieved.flatMap(({ key, name, type, project }) => {
           const pageType = schematic.pageTypeZ.safeParse(type);
           if (!pageType.success) return [];
-          return createPage({ type: pageType.data, key }, name, project);
+          return createPage({ type: pageType.data, key }, name, { project });
         }),
       );
     }, "Failed to retrieve pages");
@@ -164,8 +166,8 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
     data: siblings,
     texts: pageTexts,
   });
-  // The list leaves out a stored page that is now in another project, but the field
-  // still names it.
+  // A stored page can now be in another project. The field still names it, and the list
+  // shows it only while it is the pick.
   const { getItem } = List.useStaticData<string, Page>({
     data: [...siblings, ...stored.map(({ name }) => createPage(page, name))],
   });

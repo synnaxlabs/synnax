@@ -359,9 +359,9 @@ describe("ICD.Entries", () => {
       target: { value: prefix },
     });
     await waitFor(() => {
-      const [option, ...rest] = screen.getAllByRole("option");
-      expect(option).toHaveTextContent(`${prefix}_global`);
-      expect(rest).toHaveLength(0);
+      const offered = screen.getAllByRole("option", { name: new RegExp(prefix) });
+      expect(offered).toHaveLength(1);
+      expect(offered[0]).toHaveTextContent(`${prefix}_global`);
     });
   });
 

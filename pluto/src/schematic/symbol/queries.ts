@@ -84,10 +84,9 @@ export const useResolved = (key: string | null): Resolved => {
   return { missing, failed: !missing };
 };
 
-/** Lists the symbol groups, which are top-level groups of the symbol scope. */
+/** Lists the symbol groups: the global ones and those of each project. */
 export const GROUP_QUERY = {
   scope: schematic.symbol.TYPE_RESOURCE_ID.type,
-  nested: false,
 } satisfies group.RetrieveMultipleParams;
 
 export type ListQuery = schematic.symbol.RetrieveMultipleParams;

@@ -18,6 +18,7 @@ export const useCustomGroups = (): group.Group[] | undefined => {
   const project = Schematic.useProject();
   const { data } = Group.useResultList(Schematic.Symbol.GROUP_QUERY);
   return data?.filter(
-    ({ parent }) => parent?.type !== "project" || parent.key === project,
+    ({ parent }) =>
+      parent == null || (parent.type === "project" && parent.key === project),
   );
 };

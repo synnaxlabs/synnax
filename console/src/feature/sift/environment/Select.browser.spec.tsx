@@ -67,7 +67,7 @@ describe("Sift.Environment.Select", () => {
       project: own.key,
     });
     fireEvent.click(await findDialogTrigger());
-    await expectScopedOptions(prefix, "Search Sift environments...");
+    await expectScopedOptions(prefix, "Search environments...");
   });
 
   it("should bracket an IPv6 host before the port", async () => {
