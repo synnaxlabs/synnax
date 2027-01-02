@@ -54,7 +54,7 @@ func ReportConversion[T antlr.ParserRuleContext](
 		return
 	}
 	d := codes.UnitConverted.Atf(value, "%s is %s %s", written, number, target.Name)
-	if target = types.SourceUnit(target); target == nil {
+	if target = types.LiteralUnit(target); target == nil {
 		ctx.Diagnostics.Add(d)
 		return
 	}

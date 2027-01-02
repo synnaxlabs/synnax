@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -195,6 +195,9 @@ type ArcParserVisitor interface {
 
 	// Visit a parse tree produced by ArcParser#unitSuffix.
 	VisitUnitSuffix(ctx *UnitSuffixContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#unitFactor.
+	VisitUnitFactor(ctx *UnitFactorContext) interface{}
 
 	// Visit a parse tree produced by ArcParser#primitiveType.
 	VisitPrimitiveType(ctx *PrimitiveTypeContext) interface{}

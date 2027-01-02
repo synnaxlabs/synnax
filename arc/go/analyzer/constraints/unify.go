@@ -193,6 +193,9 @@ func ConcreteTypeForHint(t types.Type) string {
 		t.Kind == types.KindExactIntegerFloatConstant {
 		return "f64"
 	}
+	if t.Unit != nil {
+		t.Unit = types.SourceUnit(t.Unit)
+	}
 	return t.String()
 }
 

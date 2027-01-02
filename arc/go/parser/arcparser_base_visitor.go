@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -253,6 +253,10 @@ func (v *BaseArcParserVisitor) VisitType(ctx *TypeContext) interface{} {
 }
 
 func (v *BaseArcParserVisitor) VisitUnitSuffix(ctx *UnitSuffixContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseArcParserVisitor) VisitUnitFactor(ctx *UnitFactorContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,6 +101,13 @@ var _ = Describe("Hover", func() {
 			"control authority",
 		),
 	)
+
+	It("Should show nothing for a unit with the name of a function", func(
+		ctx SpecContext,
+	) {
+		OpenArcDocument(server, ctx, uri, "x f64 min := 3")
+		Expect(Hover(server, ctx, uri, 0, 7)).To(BeNil())
+	})
 
 	DescribeTable("type hover with range",
 		func(ctx SpecContext, content string, char uint32, expectedType string) {

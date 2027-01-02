@@ -1180,6 +1180,24 @@ var _ = Describe("Type Inference", func() {
 				Expect(t.Unwrap().Unit.Name).To(Equal("s"))
 			})
 
+			It("Should parse types with a composed unit", func() {
+				typeCtx := parseTypeFromDecl("v chan f32 kg / m^3 := c")
+				t := MustSucceed(atypes.InferFromTypeContext(typeCtx))
+				Expect(t.Unwrap().Unit.Name).To(Equal("kg/m³"))
+			})
+
+			DescribeTable("Should refuse a composed unit",
+				func(unit, message string) {
+					typeCtx := parseTypeFromDecl("x f64 " + unit + " := 0")
+					Expect(atypes.InferFromTypeContext(typeCtx)).Error().
+						To(MatchError(message))
+				},
+				Entry("with an unknown name", "m/zzz^2", "unknown unit: zzz"),
+				Entry("with two meanings", "W/m*K",
+					"unknown unit: W/m*K, write each * before the first /"),
+				Entry("that cancels", "m/m", "unknown unit: m/m"),
+			)
+
 			It("should error on unknown unit", func() {
 				typeCtx := parseTypeFromDecl("x f32 unknownunit := 0")
 				Expect(atypes.InferFromTypeContext(typeCtx)).Error().To(

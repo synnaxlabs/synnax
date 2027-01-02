@@ -528,6 +528,21 @@ var _ = Describe("Formatter", func() {
 			"pressure := 14.7psi",
 			"pressure := 14.7psi\n",
 		),
+		Entry(
+			"should not add space in the unit of a type",
+			"func f(a f64 kg / m ^ 3,b f64 N*s)f64 m/s{return f64 m / s(a)/b}",
+			"func f(a f64 kg/m^3, b f64 N*s) f64 m/s {\n    return f64 m/s(a) / b\n}\n",
+		),
+		Entry(
+			"should keep the spaces after the unit of a type",
+			"v f64 m/s:=x*2",
+			"v f64 m/s := x * 2\n",
+		),
+		Entry(
+			"should keep a unit and a name with no comma between them apart",
+			"func f(a f64 m b f64) {}",
+			"func f(a f64 m b f64) {}\n",
+		),
 	)
 
 	DescribeTable(
@@ -1628,6 +1643,11 @@ var _ = Describe("Formatter", func() {
 			"trigger list before a single output",
 			"func f(a i32){x i32}i32{return x}",
 			"func f(a i32) {x i32} i32 {\n    return x\n}\n",
+		),
+		Entry(
+			"trigger list before an output with a composed unit",
+			"func f(a i32){x i32}f64 N*m/s^2{return x}",
+			"func f(a i32) {x i32} f64 N*m/s^2 {\n    return x\n}\n",
 		),
 		Entry(
 			"trigger list before a named output",

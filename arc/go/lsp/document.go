@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -292,7 +292,7 @@ func (d *document) resolveSymbolAtPosition(
 ) (*symbol.Symbol, error) {
 	at := d.toRunes(pos)
 	scope := d.findScopeAtPosition(at)
-	if scope == nil || d.inText(at) {
+	if scope == nil || d.inText(at) || d.inUnit(at) {
 		return nil, nil
 	}
 	if param, argument := d.argumentAt(ctx, at); argument {
@@ -342,7 +342,7 @@ func channelReads(
 		paths := pathChannelIdents(ctx, tokens, text.ImportNames(tokens), analysis)
 		for i, t := range tokens {
 			if t.GetTokenType() != parser.ArcLexerIDENTIFIER || t.GetText() != name ||
-				paths.Contains(i) {
+				paths.Contains(i) || text.IsUnit(tokens, i) {
 				continue
 			}
 			if _, argument := text.ArgumentCallee(tokens, i); argument {
@@ -382,6 +382,12 @@ func (d *document) argumentAt(
 		return nil, false
 	}
 	return argumentParam(ctx, tokens, i, d.IR.Symbols, d.isBlock())
+}
+
+// inUnit reports whether the identifier that holds pos or ends there is a unit.
+func (d *document) inUnit(pos protocol.Position) bool {
+	tokens, i := d.identifierAt(pos)
+	return i >= 0 && text.IsUnit(tokens, i)
 }
 
 // identifierAt returns the identifier that holds pos or ends there, as its index in the

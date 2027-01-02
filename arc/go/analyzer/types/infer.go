@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,8 @@
 package types
 
 import (
+	"strings"
+
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
@@ -47,13 +49,23 @@ func InferFromTypeContext(ctx parser.ITypeContext) (types.Type, error) {
 }
 
 func applyUnitSuffix(t types.Type, ctx parser.IUnitSuffixContext) (types.Type, error) {
-	unitName := ctx.IDENTIFIER().GetText()
-	unit, ok := units.Resolve(unitName)
-	if !ok {
-		return types.Type{}, codes.UnknownUnit.Errorf("unknown unit: %s", unitName)
+	text := ctx.GetText()
+	unit, ok := units.Resolve(text)
+	if ok {
+		t.Unit = unit
+		return t, nil
 	}
-	t.Unit = unit
-	return t, nil
+	if _, under, _ := strings.Cut(text, "/"); strings.Contains(under, "*") {
+		text += ", write each * before the first /"
+	}
+	for _, factor := range ctx.AllUnitFactor() {
+		name := factor.IDENTIFIER().GetText()
+		if _, ok := units.Resolve(name); !ok {
+			text = name
+			break
+		}
+	}
+	return types.Type{}, codes.UnknownUnit.Errorf("unknown unit: %s", text)
 }
 
 func inferPrimitiveType(ctx parser.IPrimitiveTypeContext) (types.Type, error) {

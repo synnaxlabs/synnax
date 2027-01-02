@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -102,6 +102,10 @@ var _ = Describe("References", func() {
 		Entry("no callee", "y := math.avg(x) + f(pt)", "y", "x", "pt"),
 		Entry("no unit after a number", "x := 5ms + 2.5s", "x"),
 		Entry("no unit after a type", "func f(a f64 ms) {}", "a"),
+		Entry("no part of a composed unit", "func f(a f64 kg*m^2/s) {}", "a"),
+		Entry("names after a composed unit", "x := f64 m/s(pt) * s / m", "x", "pt", "s",
+			"m"),
+		Entry("names in a product of numbers", "x := a * 2 * s", "x", "a", "s"),
 		Entry("no name of a named input value", "pt -> wait(duration=2s, b=c)", "pt",
 			"c"),
 		Entry("no key of a routing table", "pt -> {high: a, low: b.c}", "pt", "a",

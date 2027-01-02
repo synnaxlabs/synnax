@@ -297,7 +297,8 @@ var _ = Describe("Units of channels", func() {
 		),
 	)
 
-	DescribeTable("Should refuse a unit, with the code that drops it",
+	DescribeTable(
+		"Should refuse a unit, with the code that drops it",
 		func(ctx SpecContext, raw, message, note, fix string) {
 			diag := diagnose(ctx, raw)
 			Expect(diag.Errors()).To(HaveLen(1), diag.String())
@@ -355,6 +356,24 @@ var _ = Describe("Units of channels", func() {
 			"force * arm + torque + energy -> torque",
 			"incompatible dimensions: N·m vs J",
 			"a torque and an energy do not convert", ""),
+		Entry("a unit under a number", "arm / 2s > 50m/s -> out_bool",
+			"undefined symbol: s", "", "arm / 2s > 50m/1s -> out_bool"),
+		Entry(
+			"a unit under a number, with a power",
+			"arm / 2s / 1s > 50m/s^2 -> out_bool",
+			"undefined symbol: s",
+			"",
+			"arm / 2s / 1s > 50m/1s^2 -> out_bool",
+		),
+		Entry(
+			"a unit as the first operand",
+			"s * 2 -> out",
+			"undefined symbol: s",
+			"",
+			"",
+		),
+		Entry("a function with the name of a unit", "arm * s(arm) -> out",
+			"undefined symbol: s", "", ""),
 		Entry("a sum that starts with a number with no unit",
 			"plain + force + arm -> out",
 			"incompatible dimensions: N vs m", "", ""),

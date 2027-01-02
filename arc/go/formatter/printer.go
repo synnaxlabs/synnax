@@ -52,6 +52,8 @@ type printer struct {
 	atLineStart       bool
 	prevLine          int
 	lastWasUnaryMinus bool
+	// inTypeUnit is true while the tokens printed last are a type and its unit.
+	inTypeUnit        bool
 	indentCache       []string
 	delimiterStack    []int
 	braceContextStack []braceContext
@@ -392,6 +394,8 @@ func (p *printer) emitToken(
 	}
 
 	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
+	p.inTypeUnit = p.joinsUnit(tokType) ||
+		tokType == parser.ArcLexerIDENTIFIER && p.isType(p.lastTokenType)
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
 }
@@ -520,7 +524,9 @@ func (p *printer) isTriggerList(idx int, tokens []antlr.Token) bool {
 		i++
 	} else {
 		for i < len(tokens) && (p.isType(tokens[i].GetTokenType()) ||
-			tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER) {
+			tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER ||
+			tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL ||
+			isUnitOperator(tokens[i].GetTokenType())) {
 			i++
 		}
 	}
@@ -1346,7 +1352,7 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 	tokType := tok.GetTokenType()
 	prevType := p.lastTokenType
 
-	if p.isUnitSuffix(tok) {
+	if p.isUnitSuffix(tok) || p.joinsUnit(tokType) {
 		return false
 	}
 
@@ -1411,6 +1417,16 @@ func (p *printer) isUnitSuffix(tok antlr.Token) bool {
 		return false
 	}
 	return p.tokensAdjacent(p.prevToken, tok)
+}
+
+// joinsUnit reports whether a token of tokType continues the unit of a type.
+func (p *printer) joinsUnit(tokType int) bool {
+	return p.inTypeUnit && (isUnitOperator(tokType) || isUnitOperator(p.lastTokenType))
+}
+
+func isUnitOperator(tokType int) bool {
+	return tokType == parser.ArcLexerSTAR || tokType == parser.ArcLexerSLASH ||
+		tokType == parser.ArcLexerCARET
 }
 
 func (p *printer) tokensAdjacent(prev, curr antlr.Token) bool {

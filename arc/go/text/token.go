@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -187,6 +187,38 @@ func opener(tokens []antlr.Token, i int) int {
 		}
 	}
 	return -1
+}
+
+// unitParts holds the types of the tokens that the unit of a type can have.
+var unitParts = []int{
+	parser.ArcLexerIDENTIFIER, parser.ArcLexerSTAR, parser.ArcLexerSLASH,
+	parser.ArcLexerCARET, parser.ArcLexerINTEGER_LITERAL,
+}
+
+// IsUnit reports whether the token at i names a unit of a number or a type, as in 3s,
+// f64 s, and f64 m^2/s.
+func IsUnit(tokens []antlr.Token, i int) bool {
+	prev, ok := visible(tokens, i, -1)
+	if !ok || tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
+		return false
+	}
+	switch prev.GetTokenType() {
+	case parser.ArcLexerINTEGER_LITERAL, parser.ArcLexerFLOAT_LITERAL:
+		return prev.GetStop()+1 == tokens[i].GetStart()
+	case parser.ArcLexerSTAR, parser.ArcLexerSLASH:
+		for ; i > 0 && slices.Contains(unitParts, prev.GetTokenType()); i-- {
+			if tokens[i-1].GetChannel() == antlr.TokenDefaultChannel {
+				prev = tokens[i-1]
+			}
+		}
+	}
+	switch prev.GetTokenType() {
+	case parser.ArcLexerI8, parser.ArcLexerI16, parser.ArcLexerI32, parser.ArcLexerI64,
+		parser.ArcLexerU8, parser.ArcLexerU16, parser.ArcLexerU32, parser.ArcLexerU64,
+		parser.ArcLexerF32, parser.ArcLexerF64, parser.ArcLexerSTR, parser.ArcLexerBOOL:
+		return true
+	}
+	return false
 }
 
 // visible returns the nearest token that the parser reads from i in the direction step,
