@@ -110,6 +110,8 @@
 - The header holds one text button with the section's caret, icon, and title. It
   collapses the box to its bar. An action in the header opens the box again.
 - An empty section shows no box, only one muted "+ Noun" line that adds its first item.
+  When the section takes a drop, so does the line. A person who can drop there but not
+  add sees a muted "No <nouns>" line with no action.
 - A section that lists other records, such as Source on a channel page, SHOULD show each
   one as a list item, not as labeled fields: the icon, a bold name, a quiet second line,
   and the state at the right edge. The state is that of the named record, and a click

@@ -7,12 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, lineplot, panel, project, query, ranger } from "@synnaxlabs/client";
+import {
+  channel,
+  label,
+  lineplot,
+  panel,
+  project,
+  query,
+  ranger,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { Ranger } from "@synnaxlabs/pluto";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  createElement,
+  type DragEvent,
+  type PropsWithChildren,
+  type ReactElement,
+} from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { Range } from "@/feature/range";
@@ -30,6 +47,7 @@ import {
   findTagCloseButton,
   getCaret,
   type Grants,
+  HaulProvider,
   openSubmenu,
   pickOption,
   queryIconButton,
@@ -45,6 +63,16 @@ const TAB = Range.Overview.TABS[ranger.TYPE_RESOURCE_ID.type];
 
 const createChild = async (parent: ranger.Range): Promise<ranger.Range> =>
   await createTestRange(client, { name: uniqueName("child"), parent: parent.key });
+
+// The change stream needs the read of channels.
+const READS = [
+  channel.TYPE_RESOURCE_ID,
+  ranger.TYPE_RESOURCE_ID,
+  label.TYPE_RESOURCE_ID,
+  panel.TYPE_RESOURCE_ID,
+  project.TYPE_RESOURCE_ID,
+  lineplot.TYPE_RESOURCE_ID,
+];
 
 /** Creates a range under the parent that starts at the start and runs one second. */
 const createChildAt = async (
@@ -566,6 +594,195 @@ describe("range/overview", () => {
     });
   });
 
+  describe("drop", () => {
+    const row = (r: ranger.Range): HTMLElement =>
+      screen.getByRole("listitem", { name: r.name });
+    const section = (): HTMLElement =>
+      screen.getByRole("group", { name: "Child ranges" });
+    const drag = (r: ranger.Range): boolean =>
+      fireEvent.dragStart(row(r), { dataTransfer: new DataTransfer() });
+    const readParent = async (r: ranger.Range): Promise<ranger.Key | undefined> =>
+      (await client.ranges.retrieve(r.key)).parent;
+
+    it("should make a range dropped on the section a child of the range", async () => {
+      const rng = await createTestRange(client);
+      const child = await createChild(rng);
+      const grandchild = await createChild(child);
+      await renderOverview(rng.key, createTestClient());
+      fireEvent.click(
+        await within(
+          await screen.findByRole("listitem", { name: child.name }),
+        ).findByRole("button", { name: "Expand" }),
+      );
+      await screen.findByRole("listitem", { name: grandchild.name });
+      drag(grandchild);
+      await waitFor(() => expect(section().hasAttribute("data-droppable")).toBe(true));
+      fireEvent.drop(section(), { dataTransfer: new DataTransfer() });
+      await waitFor(async () => expect(await readParent(grandchild)).toBe(rng.key));
+    });
+
+    it("should keep a range dropped on a row that refuses it", async () => {
+      const rng = await createTestRange(client);
+      const child = await createChild(rng);
+      const grandchild = await createChild(child);
+      await renderOverview(rng.key, createTestClient());
+      fireEvent.click(
+        await within(
+          await screen.findByRole("listitem", { name: child.name }),
+        ).findByRole("button", { name: "Expand" }),
+      );
+      await screen.findByRole("listitem", { name: grandchild.name });
+      drag(grandchild);
+      await waitFor(() => expect(section().hasAttribute("data-droppable")).toBe(true));
+      fireEvent.dragEnter(row(child));
+      expect(section().hasAttribute("data-drag-over")).toBe(false);
+      fireEvent.drop(row(child), { dataTransfer: new DataTransfer() });
+      fireEvent.dragEnd(row(grandchild), { dataTransfer: new DataTransfer() });
+      await act(async () => {});
+      expect(await readParent(grandchild)).toBe(child.key);
+    });
+
+    it("should refuse a drop on the section of a child of the range", async () => {
+      const rng = await createTestRange(client);
+      const first = await createChild(rng);
+      const second = await createChild(rng);
+      await renderOverview(rng.key, createTestClient());
+      await screen.findByRole("listitem", { name: second.name });
+      drag(first);
+      // Once the sibling takes the drag, the refusal of the section has loaded.
+      await waitFor(() =>
+        expect(row(second).hasAttribute("data-droppable")).toBe(true),
+      );
+      expect(section().hasAttribute("data-droppable")).toBe(false);
+    });
+
+    it("should make a range dropped on a child a child of that child", async () => {
+      const rng = await createTestRange(client);
+      const first = await createChild(rng);
+      const second = await createChild(rng);
+      await renderOverview(rng.key, createTestClient());
+      await screen.findByRole("listitem", { name: second.name });
+      drag(first);
+      await waitFor(() =>
+        expect(row(second).hasAttribute("data-droppable")).toBe(true),
+      );
+      fireEvent.drop(row(second), { dataTransfer: new DataTransfer() });
+      await waitFor(async () => expect(await readParent(first)).toBe(second.key));
+    });
+
+    it("should drop the caret of a child whose last child moves to the section", async () => {
+      const rng = await createTestRange(client);
+      const child = await createChild(rng);
+      const grandchild = await createChild(child);
+      await renderOverview(rng.key, createTestClient());
+      await screen.findByRole("listitem", { name: child.name });
+      fireEvent.click(
+        await within(row(child)).findByRole("button", { name: "Expand" }),
+      );
+      await screen.findByRole("listitem", { name: grandchild.name });
+      drag(grandchild);
+      await waitFor(() => expect(section().hasAttribute("data-droppable")).toBe(true));
+      fireEvent.drop(section(), { dataTransfer: new DataTransfer() });
+      await waitFor(() =>
+        expect(
+          within(row(child)).queryByRole("button", { name: /Expand|Collapse/ }),
+        ).toBeNull(),
+      );
+    });
+
+    describe("on a range with no children", () => {
+      const addLine = async (): Promise<HTMLElement> =>
+        await screen.findByRole("button", { name: "Child range" });
+
+      /** Renders the overview beside a button that drags the range. */
+      const renderWithSource = async (
+        rng: ranger.Range,
+        dragged: ranger.Range,
+        as: Synnax = createTestClient(),
+        findLine: () => Promise<HTMLElement> = addLine,
+      ): Promise<void> => {
+        const Source = (): ReactElement => {
+          const { startDrag } = Haul.useDrag({ type: "test-source" });
+          return createElement("button", {
+            "aria-label": "Drag range",
+            onDragStart: (event: DragEvent) =>
+              startDrag({
+                event,
+                items: [Ranger.createHaulItem(dragged.payload)],
+                preview: null,
+              }),
+          });
+        };
+        const provider = ({ children }: PropsWithChildren): ReactElement =>
+          createElement(HaulProvider, null, createElement(Source), children);
+        await renderOverview(rng.key, as, { provider });
+        await findLine();
+        fireEvent.dragStart(screen.getByRole("button", { name: "Drag range" }), {
+          dataTransfer: new DataTransfer(),
+        });
+      };
+
+      it("should make a range dropped on the add line its first child", async () => {
+        const rng = await createTestRange(client);
+        const dragged = await createTestRange(client);
+        await renderWithSource(rng, dragged);
+        const line = await addLine();
+        await waitFor(() => expect(line.hasAttribute("data-droppable")).toBe(true));
+        fireEvent.drop(line, { dataTransfer: new DataTransfer() });
+        await waitFor(async () => expect(await readParent(dragged)).toBe(rng.key));
+        await screen.findByRole("listitem", { name: dragged.name });
+        expect(screen.queryByRole("button", { name: "Child range" })).toBeNull();
+      });
+
+      it("should show the add line once the last child leaves", async () => {
+        const rng = await createTestRange(client);
+        const child = await createChild(rng);
+        await renderOverview(rng.key, createTestClient());
+        await screen.findByRole("listitem", { name: child.name });
+        await client.ranges.setParent(child.key, null);
+        await addLine();
+        expect(screen.queryByRole("group", { name: "Child ranges" })).toBeNull();
+      });
+
+      it("should take a drop from a user who can update but not create ranges", async () => {
+        const as = await createTestClientWithGrants(client, {
+          update: [ranger.TYPE_RESOURCE_ID],
+          retrieve: READS,
+        });
+        const rng = await createTestRange(client);
+        const dragged = await createTestRange(client);
+        const emptyLine = async (): Promise<HTMLElement> =>
+          await screen.findByText("No child ranges");
+        await renderWithSource(rng, dragged, as, emptyLine);
+        expect(screen.queryByRole("button", { name: "Child range" })).toBeNull();
+        const line = await emptyLine();
+        await waitFor(() => expect(line.hasAttribute("data-droppable")).toBe(true));
+        fireEvent.drop(line, { dataTransfer: new DataTransfer() });
+        await waitFor(async () => expect(await readParent(dragged)).toBe(rng.key));
+        await screen.findByRole("listitem", { name: dragged.name });
+      });
+
+      it("should refuse a range that the user cannot update", async () => {
+        const as = await createTestClientWithGrants(client, {
+          create: [ranger.TYPE_RESOURCE_ID],
+          retrieve: READS,
+        });
+        const rng = await createTestRange(client);
+        const dragged = await createTestRange(client);
+        await renderWithSource(rng, dragged, as);
+        // Once the ranges related to the drag load, only the access check refuses it.
+        const related = {
+          where: {
+            or: [{ ancestors: [dragged.key] }, { key: { in: [dragged.key] } }],
+          },
+        };
+        await waitFor(() => expect(as.ranges.watch(related).getCached()).toBeDefined());
+        await act(async () => {});
+        expect((await addLine()).hasAttribute("data-droppable")).toBe(false);
+      });
+    });
+  });
+
   describe("tab", () => {
     it("should list the children of the range that the tab swaps to", async () => {
       const parent = await createTestRange(client);
@@ -639,14 +856,6 @@ describe("range/overview", () => {
   });
 
   describe("permissions", () => {
-    const READS = [
-      ranger.TYPE_RESOURCE_ID,
-      label.TYPE_RESOURCE_ID,
-      panel.TYPE_RESOURCE_ID,
-      project.TYPE_RESOURCE_ID,
-      lineplot.TYPE_RESOURCE_ID,
-    ];
-
     const renderAs = async (grants: Grants): Promise<ranger.Range> => {
       const as = await createTestClientWithGrants(client, {
         ...grants,
@@ -704,6 +913,7 @@ describe("range/overview", () => {
       await renderAs({ create: [lineplot.TYPE_RESOURCE_ID] });
       await screen.findByRole("button", { name: "Plot" });
       expect(screen.queryByRole("button", { name: "Child range" })).toBeNull();
+      expect(screen.queryByText("No child ranges")).toBeNull();
     });
   });
 });

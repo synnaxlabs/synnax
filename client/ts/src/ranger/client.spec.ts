@@ -9,9 +9,10 @@
 
 import { HTTPClient, WebSocketClient } from "@synnaxlabs/freighter";
 import { binary, Series, TimeStamp, url, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 
 import { framer } from "@/framer";
+import { InternalError, MissingCredentialsError } from "@/index";
 import { label } from "@/label";
 import { ranger } from "@/ranger";
 import { createStreamedCache, testCoreAddress } from "@/testutil";
@@ -38,6 +39,139 @@ const createStreamedClient = async (send: Mock) => {
 };
 
 describe("ranger.Client", () => {
+  describe("parent read", () => {
+    const createPayload = (
+      overrides: Pick<ranger.Payload, "name"> & Partial<ranger.Payload>,
+    ): ranger.Payload =>
+      ranger.payloadZ.parse({
+        key: uuid.create(),
+        timeRange: { start: 0, end: 1 },
+        ...overrides,
+      });
+
+    // Deletes a range while the client holds a parent, then fails the read it causes.
+    const failParentRead = async (exc: Error): Promise<Mock> => {
+      const onError = vi.spyOn(console, "error").mockReturnValue(undefined);
+      onTestFinished(() => onError.mockRestore());
+      const parent = createPayload({ name: "Parent", hasChildren: true });
+      const { promise: read, reject } = Promise.withResolvers<unknown>();
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce({ ranges: [parent] })
+        .mockReturnValueOnce(read);
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve(parent.key);
+      await push(
+        new framer.Frame({ [ranger.DELETE_CHANNEL_NAME]: new Series([uuid.create()]) }),
+      );
+      expect(send).toHaveBeenCalledTimes(2);
+      reject(exc);
+      await expect(read).rejects.toBe(exc);
+      // The client handles the failure in the microtasks that follow it.
+      await new Promise((resolve) => setTimeout(resolve));
+      return onError;
+    };
+
+    it("should stay silent when the session ends during the read", async () => {
+      const onError = await failParentRead(new MissingCredentialsError("logged out"));
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should report any other failure of the read", async () => {
+      const onError = await failParentRead(new Error("bad reply"));
+      expect(onError).toHaveBeenCalledTimes(1);
+      const [reported] = onError.mock.calls[0];
+      expect(InternalError.matches(reported)).toBe(true);
+    });
+
+    it("should keep the mark of a parent that gets a child during the read", async () => {
+      const [parent, emptied] = ["Parent", "Emptied"].map((name) =>
+        createPayload({ name, hasChildren: true }),
+      );
+      const { promise: read, resolve } = Promise.withResolvers<unknown>();
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce({ ranges: [parent, emptied] })
+        .mockReturnValueOnce(read);
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve([parent.key, emptied.key]);
+      await push(
+        new framer.Frame({ [ranger.DELETE_CHANNEL_NAME]: new Series([uuid.create()]) }),
+      );
+      expect(send).toHaveBeenCalledTimes(2);
+      const child = createPayload({ name: "Child", parent: parent.key });
+      await push(
+        new framer.Frame({
+          [ranger.ACTION_CHANNEL_NAME]: new Series([
+            {
+              key: child.key,
+              dispatchKey: "remote-dispatch",
+              seq: 1,
+              actions: [ranger.create({ range: child })],
+            },
+          ]),
+        }),
+      );
+      resolve({
+        ranges: [parent, emptied].map((range) => ({ ...range, hasChildren: false })),
+      });
+      // The other parent loses its mark once the client applies the read.
+      await expect
+        .poll(async () => (await ranges.retrieve(emptied.key)).hasChildren)
+        .toBe(false);
+      expect((await ranges.retrieve(parent.key)).hasChildren).toBe(true);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    // Moves two children out of a parent, and holds the reply of the read that the
+    // first move causes until after the second move.
+    const moveTwoDuringRead = async () => {
+      const parent = createPayload({ name: "Parent", hasChildren: true });
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce({ ranges: [parent] })
+        .mockReturnValueOnce(promise)
+        .mockResolvedValue({ ranges: [{ ...parent, hasChildren: false }] });
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve(parent.key);
+      const move = async () =>
+        await push(
+          new framer.Frame({
+            [ranger.ACTION_CHANNEL_NAME]: new Series([
+              {
+                key: uuid.create(),
+                dispatchKey: uuid.create(),
+                seq: 1,
+                actions: [ranger.remove({ path: [], key: "parent" })],
+              },
+            ]),
+          }),
+        );
+      await move();
+      await move();
+      const hasChildren = async () => (await ranges.retrieve(parent.key)).hasChildren;
+      return { parent, send, hasChildren, resolve, reject };
+    };
+
+    it("should clear the mark when a second move comes during the read", async () => {
+      const { parent, send, hasChildren, resolve } = await moveTwoDuringRead();
+      resolve({ ranges: [parent] });
+      // The client applies the reply in the microtasks that follow it.
+      await new Promise((resolve) => setTimeout(resolve));
+      await expect.poll(hasChildren).toBe(false);
+      expect(send).toHaveBeenCalledTimes(3);
+    });
+
+    it("should read again after a failed read when a move came during it", async () => {
+      const { send, hasChildren, reject } = await moveTwoDuringRead();
+      expect(send).toHaveBeenCalledTimes(2);
+      reject(new MissingCredentialsError("logged out"));
+      await expect.poll(hasChildren).toBe(false);
+      expect(send).toHaveBeenCalledTimes(3);
+    });
+  });
+
   describe("configuration", () => {
     const configuration: ranger.Configuration = {
       time: TimeStamp.seconds(3),

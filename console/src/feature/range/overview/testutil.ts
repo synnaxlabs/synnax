@@ -11,7 +11,12 @@ import { ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 
 import { Range } from "@/feature/range";
-import { type RenderedResourceTab, renderResourceTab } from "@/platform/panel/testutil";
+import {
+  type RenderedResourceTab,
+  renderResourceTab,
+  type RenderResourceTabParams,
+} from "@/platform/panel/testutil";
+import { HaulProvider } from "@/testutil";
 
 const client = createTestClient();
 
@@ -25,16 +30,23 @@ export interface RenderOverviewResult extends Omit<
   setTabResource: (rangeKey: ranger.Key) => Promise<void>;
 }
 
+export interface RenderOverviewOptions extends Pick<
+  RenderResourceTabParams,
+  "provider"
+> {}
+
 /** Renders the overview of the range in a tab, as the client `as` sees it. */
 export const renderOverview = async (
   rangeKey: ranger.Key,
   as: Synnax = client,
+  { provider = HaulProvider }: RenderOverviewOptions = {},
 ): Promise<RenderOverviewResult> => {
   const { setTabResource, ...rest } = await renderResourceTab({
     owner: client,
     client: as,
     tab: TAB,
     resource: ranger.resourceID(rangeKey),
+    provider,
   });
   return {
     ...rest,

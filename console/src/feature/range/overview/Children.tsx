@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ranger, view } from "@synnaxlabs/client";
+import { ranger, type view } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Store } from "@synnaxlabs/lyra/store";
-import { Flux } from "@synnaxlabs/pluto";
+import { Access, Flux } from "@synnaxlabs/pluto";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -41,10 +41,11 @@ const CHILD_LAYOUTS: view.RangeLayout[] = ["tree", "timeline"];
 
 interface ChildrenProps {
   range: ranger.Range;
+  /** Creates a child range. Omit it for a user who cannot create ranges. */
   onCreate?: () => void;
 }
 
-export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
+const Section = ({ range, onCreate }: ChildrenProps): ReactElement => {
   const openedAt = useNow(() => null);
   const [chosenLayout, setLayout] = useState<view.RangeLayout | null>(null);
   const layout = chosenLayout ?? defaultLayout(range, openedAt);
@@ -63,8 +64,10 @@ export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
   const [expanded, toggle] = Tree.useExpanded();
   const [selected, setSelected] = useState<ranger.Key[]>([]);
   const tree = Tree.use({ roots: list.data, expanded, order });
+  const drop = Tree.useDropTarget(range.key);
   return (
     <RecordPage.Section
+      {...drop}
       title="Child ranges"
       icon={<Icon.Range />}
       className={CSS.BE("range-overview", "children")}
@@ -105,3 +108,31 @@ export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => {
     </RecordPage.Section>
   );
 };
+
+const Empty = ({ range, onCreate }: ChildrenProps): ReactElement | null => {
+  const drop = Tree.useDropTarget(range.key);
+  const canUpdate = Access.useUpdateGranted(ranger.TYPE_RESOURCE_ID);
+  if (onCreate != null)
+    return (
+      <RecordPage.AddLine {...drop} onClick={onCreate}>
+        Child range
+      </RecordPage.AddLine>
+    );
+  if (!canUpdate) return null;
+  return <RecordPage.EmptyLine {...drop}>No child ranges</RecordPage.EmptyLine>;
+};
+
+/**
+ * The children of a range, or one line when it has none. A range dropped on either
+ * becomes a child of the range, and one dropped on a child becomes a child of that
+ * child. A user who can neither create nor update ranges sees no line.
+ */
+export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => (
+  <Tree.DropProvider>
+    {range.hasChildren ? (
+      <Section range={range} onCreate={onCreate} />
+    ) : (
+      <Empty range={range} onCreate={onCreate} />
+    )}
+  </Tree.DropProvider>
+);

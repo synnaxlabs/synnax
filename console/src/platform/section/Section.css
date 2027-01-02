@@ -12,3 +12,10 @@
 .console-section {
     overflow: hidden;
 }
+
+/* The opaque headers of the content would cover the highlight, so it draws over them and
+   follows the corners of the section. */
+.console-section[data-droppable]::before {
+    z-index: 3;
+    border-radius: inherit;
+}

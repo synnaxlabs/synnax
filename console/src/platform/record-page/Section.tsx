@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,14 +17,16 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { CSS } from "@/platform/css";
 import { Section as PlatformSection } from "@/platform/section";
 
-export interface SectionProps {
+export interface SectionProps extends Omit<
+  PlatformSection.SectionProps,
+  "title" | "children" | "y" | "empty"
+> {
   title: string;
   icon: Icon.ReactElement;
   /** A fact about the section, beside its title. */
   detail?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
-  className?: string;
 }
 
 /**
@@ -38,10 +40,18 @@ export const Section = ({
   actions,
   children,
   className,
+  ...rest
 }: SectionProps): ReactElement => {
   const [open, setOpen] = useState(true);
   return (
-    <PlatformSection.Section y empty className={className}>
+    <PlatformSection.Section
+      {...rest}
+      role="group"
+      aria-label={title}
+      y
+      empty
+      className={className}
+    >
       <PlatformSection.Header level="small" bordered={open}>
         <Button.Button
           variant="text"
@@ -99,24 +109,42 @@ export const AddButton = (props: AddButtonProps): ReactElement => (
   </ActionButton>
 );
 
-export interface AddLineProps {
+export interface AddLineProps extends Omit<
+  Button.ButtonProps,
+  "variant" | "size" | "textColor" | "gap" | "className"
+> {
   onClick: () => void;
   children: string;
 }
 
 /** Stands in for an empty section: one muted line that adds its first item. */
-export const AddLine = ({ onClick, children }: AddLineProps): ReactElement => (
+export const AddLine = ({ children, ...rest }: AddLineProps): ReactElement => (
   <Button.Button
+    {...rest}
     variant="text"
     size="small"
     textColor={9}
     gap="small"
     className={CSS.BE("record-page", "add")}
-    onClick={onClick}
   >
     <Icon.Add />
     {children}
   </Button.Button>
+);
+
+export interface EmptyLineProps extends Omit<
+  Text.TextProps,
+  "level" | "color" | "className"
+> {}
+
+/** Stands in for an empty section that the user cannot add an item to. */
+export const EmptyLine = (props: EmptyLineProps): ReactElement => (
+  <Text.Text
+    {...props}
+    level="small"
+    color={9}
+    className={CSS.BE("record-page", "empty")}
+  />
 );
 
 export interface FieldProps {

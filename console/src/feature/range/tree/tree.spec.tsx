@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -57,13 +57,15 @@ const Harness = ({ label, layout }: HarnessProps): ReactElement => {
       onChange={noop}
     >
       {layout === "timeline" ? (
-        <Tree.Layout
-          layout="timeline"
-          nodes={tree.nodes}
-          expanded={expanded}
-          onExpand={toggle}
-          more={tree.more}
-        />
+        <Tree.DropProvider>
+          <Tree.Layout
+            layout="timeline"
+            nodes={tree.nodes}
+            expanded={expanded}
+            onExpand={toggle}
+            more={tree.more}
+          />
+        </Tree.DropProvider>
       ) : (
         <Items
           layout={layout}

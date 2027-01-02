@@ -732,7 +732,8 @@ describe("range/Toolbar", () => {
       ".console-range-toolbar__group-header",
     );
     assert(frame instanceof HTMLElement && header != null);
-    for (const el of [header, line]) {
+    const top = screen.getByRole("group", { name: "Top level" });
+    for (const el of [header, line, top]) {
       const { fits, scrolls } = scrollGaps(el, frame);
       expect(scrolls).toEqual(fits);
       expect(fits.right).toBe(fits.left);
@@ -830,6 +831,38 @@ describe("range/Toolbar", () => {
           return background;
         })
         .toBe("rgb(18, 52, 86)");
+    });
+
+    it("should make a range dropped on another line its child", async () => {
+      const span = TimeStamp.now().spanRange(TimeSpan.seconds(10));
+      const child = await createRange(uniqueName("child"), span);
+      const parent = await createRange(uniqueName("parent"), span);
+      await renderToolbar({ favorites: [child, parent] });
+      const target = await findLine("Favorites", parent.name);
+      fireEvent.dragStart(await findLine("Favorites", child.name), {
+        dataTransfer: new DataTransfer(),
+      });
+      await waitFor(() => expect(target.hasAttribute("data-droppable")).toBe(true));
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      await waitFor(async () =>
+        expect((await readRange(child.name)).parent).toBe(parent.key),
+      );
+    });
+
+    it("should move a range dropped below the lines to the top level", async () => {
+      const span = TimeStamp.now().spanRange(TimeSpan.seconds(10));
+      const parent = await createRange(uniqueName("parent"), span);
+      const child = await createRange(uniqueName("child"), span, parent.key);
+      await renderToolbar({ favorites: [child] });
+      fireEvent.dragStart(await findLine("Favorites", child.name), {
+        dataTransfer: new DataTransfer(),
+      });
+      const top = screen.getByRole("group", { name: "Top level" });
+      await waitFor(() => expect(top.hasAttribute("data-droppable")).toBe(true));
+      fireEvent.drop(top, { dataTransfer: new DataTransfer() });
+      await waitFor(async () =>
+        expect((await readRange(child.name)).parent).toBeUndefined(),
+      );
     });
 
     it("should add a range dropped on the range picker of a line plot", async () => {

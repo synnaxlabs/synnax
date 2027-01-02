@@ -10,6 +10,8 @@
  */
 
 .console-range-toolbar {
+    flex-shrink: 0;
+
     --line-h: 5rem;
     --inset: 1rem;
     --pad: 1rem;
@@ -32,6 +34,8 @@
 }
 
 .console-range-toolbar__frame {
+    display: flex;
+    flex-direction: column;
     height: 100%;
     overflow: hidden var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
@@ -50,6 +54,11 @@
     & + .console-range-toolbar__group {
         margin-top: 0.5rem;
     }
+}
+
+/* The space below the list takes the inset of the lines, so its highlight lines up. */
+.console-range-toolbar__frame > .console-range-tree__root-drop {
+    margin: 0 calc(1rem - var(--pluto-scrollbar-width)) 0 1rem;
 }
 
 .console-range-toolbar__group-body {
