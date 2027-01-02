@@ -423,7 +423,7 @@ func ParseUnit(text string) (string, error) {
 // left. The key comes from the text. So when an older copy of a channel takes the place
 // of the record, its next unit does not get the key of samples in another unit. The
 // first unit of a channel has a lower key than each later one, and a new unit is never
-// the first one while another has text. The TypeScript client follows the same rule.
+// the first one while another has text.
 func nextUnit(units map[UnitKey]string, text string) (UnitKey, bool) {
 	low, high := UnlabeledUnit+1, minLaterUnit-1
 	for key, other := range units {
