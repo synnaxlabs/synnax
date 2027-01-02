@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,24 +11,12 @@ package slave_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
 	apislave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
-	"github.com/synnaxlabs/x/validate"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 )
 
 var _ = Describe("Cursor", func() {
-	It("Should accept the name of a slave", func() {
-		Expect(apislave.RetrieveRequest{
-			After: &apislave.Cursor{Name: new("Tank  1")},
-		}.Validate()).To(Succeed())
-	})
-
-	It("Should refuse a name that no slave can have", func() {
-		Expect(apislave.RetrieveRequest{
-			After: &apislave.Cursor{Name: new("Tank ")},
-		}.Validate()).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("after.name: Name must contain text")),
-		))
+	apitestutil.ItChecksCursorName("slave", func(name string) error {
+		return apislave.RetrieveRequest{After: &apislave.Cursor{Name: &name}}.Validate()
 	})
 })
