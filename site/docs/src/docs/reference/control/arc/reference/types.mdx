@@ -284,10 +284,12 @@ convert to `psi`, a torque does not convert to an energy, and a unit per turn, s
 mm/rev, does not convert to mm.
 
 °C, °F, and K have different zeros, so only one reading converts between them: a
-literal, a channel, a parameter, or a variable with a written type. With `temp` in °C,
-`temp > 300K` and `f64 degF(temp)` convert. The result of math does not, because it can
-be a difference. Convert each reading first: `f64 K(temp) - f64 K(ambient)`. To name a
-difference, write `f64 delta_degC(temp - ambient)`.
+literal, a channel, a parameter, a field of a struct, a variable with a written type or
+a literal as its first value, or a cast of one reading. With `temp` in °C, `temp > 300K`
+and `f64 degF(temp)` convert. The result of math does not, because it can be a
+difference. Convert each reading first: `f64 K(temp) - f64 K(ambient)`. To name a
+difference, write `f64 delta_degC(temp - ambient)`. A variable in °C counts as a
+reading, so keep a difference in one in `delta_degC`.
 
 ### Units of a result
 
