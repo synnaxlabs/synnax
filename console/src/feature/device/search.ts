@@ -11,7 +11,7 @@ import { channel, group, type rack, resource, type Synnax } from "@synnaxlabs/cl
 import { Access, Channel, Flux, Group as PGroup, Rack } from "@synnaxlabs/pluto";
 import { deep, unique } from "@synnaxlabs/x";
 
-import { TYPES, useNodes } from "@/feature/device/nodes";
+import { TYPES, useIDs, useNodes } from "@/feature/device/nodes";
 import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -70,15 +70,12 @@ const toChannelHits = (ch: channel.Channel): Tree.Hit[] => {
     .map((device) => ({ ...Device.placeChannel(device, ch), parent: device }));
 };
 
-/** The most resources that the Core returns for one search. */
-const MAX_DEVICES = 1000;
-
 const useChannelMatches = (query: FoundQuery | null): Tree.Matches => {
   const canRead = Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID);
   const isAsked = query != null && canRead;
   // The devices keep the limit for the channels that can show: a plot or a calculation
   // also uses channels.
-  const all = useFound(isAsked ? { searchTerm: "", limit: MAX_DEVICES } : null);
+  const all = useIDs(isAsked ? {} : null);
   const devices = all.data ?? [];
   const found = Channel.useResultMultiple(
     isAsked && devices.length > 0

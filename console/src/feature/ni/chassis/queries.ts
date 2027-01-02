@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,49 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ni } from "@synnaxlabs/client";
-import { Flux } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { ni } from "@synnaxlabs/client";
 
-const RESOURCE_NAME = "NI chassis";
+import { Device } from "@/platform/device";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
-export type RetrieveQuery = ni.chassis.RetrieveSingleParams;
-
-/** The NI chassis with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  ni.chassis.Chassis
+/** The NI chassis, with their statuses. A delete also deletes the devices they hold. */
+export const { useRetrieve, useRename, useDelete } = Device.createQueries<
+  ni.chassis.Chassis,
+  ni.chassis.RetrieveRequest,
+  ni.chassis.Action
 >({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.ni.chassis.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.ni.chassis.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.ni.chassis.watch(query).getCached(),
-});
-
-export interface RenameParams extends Pick<ni.chassis.Chassis, "key" | "name"> {}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.ni.chassis.rename(key, name);
-    return data;
-  },
-});
-
-export type DeleteParams = ni.chassis.Key | ni.chassis.Key[];
-
-/** Deletes NI chassis and the devices they hold. */
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.ni.chassis.delete(data);
-    return data;
-  },
+  name: "NI chassis",
+  pluralName: "NI chassis",
+  table: (client) => client.ni.chassis,
+  set: ni.chassis.set,
 });

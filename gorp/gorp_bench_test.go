@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package gorp_test
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -119,7 +118,7 @@ func populateEntries(b *testing.B, db *gorp.DB, n int) []int32 {
 	b.Helper()
 	entries := makeBenchEntries(n)
 	if err := gorp.NewCreate[int32, *benchEntry]().Entries(&entries).Exec(
-		context.Background(), db,
+		b.Context(), db,
 	); err != nil {
 		b.Fatal(err)
 	}
@@ -134,7 +133,7 @@ func populateStringEntries(b *testing.B, db *gorp.DB, n int) []string {
 	b.Helper()
 	entries := makeBenchStringEntries(n)
 	if err := gorp.NewCreate[string, *benchStringEntry]().Entries(&entries).Exec(
-		context.Background(), db,
+		b.Context(), db,
 	); err != nil {
 		b.Fatal(err)
 	}
@@ -375,7 +374,7 @@ func BenchmarkUpdateByKeys(b *testing.B) {
 	for _, size := range []int{1, 10, 100} {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 			db := setupBenchDB(b)
-			ctx := context.Background()
+			ctx := b.Context()
 			keys := populateEntries(b, db, size)
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -399,7 +398,7 @@ func BenchmarkDeleteByKeys(b *testing.B) {
 	for _, size := range []int{1, 10, 100} {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
 			db := setupBenchDB(b)
-			ctx := context.Background()
+			ctx := b.Context()
 			base := makeBenchEntries(size)
 			b.ReportAllocs()
 			for i := range b.N {
@@ -434,7 +433,7 @@ func BenchmarkDeleteByKeys(b *testing.B) {
 func BenchmarkWithTx(b *testing.B) {
 	b.Run("with_tx", func(b *testing.B) {
 		db := setupBenchDB(b)
-		ctx := context.Background()
+		ctx := b.Context()
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := range b.N {
@@ -458,7 +457,7 @@ func BenchmarkWithTx(b *testing.B) {
 	})
 	b.Run("without_tx", func(b *testing.B) {
 		db := setupBenchDB(b)
-		ctx := context.Background()
+		ctx := b.Context()
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := range b.N {

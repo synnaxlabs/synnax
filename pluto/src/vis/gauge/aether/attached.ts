@@ -56,7 +56,7 @@ export interface AttachedProps {
   position: xy.XY;
   /** The side of the body that the bar stands on. */
   side: location.X;
-  /** The length of the bar, in px. */
+  /** The length of the bar, in px. A body with no room can give one below zero. */
   length: number;
   /** Whether numbers go along the bar. */
   numbered: boolean;
@@ -85,7 +85,8 @@ export class Attached implements Track {
   private readonly justify: CanvasTextAlign;
   private readonly covered: bounds.Bounds[];
 
-  constructor({ position, side, length, numbered, banded, covered }: AttachedProps) {
+  constructor({ position, side, numbered, banded, covered, ...rest }: AttachedProps) {
+    const length = Math.max(0, rest.length);
     this.path = new Bar({
       origin: xy.translateY(position, length),
       direction: "y",

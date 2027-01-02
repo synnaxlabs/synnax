@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,6 +79,19 @@ func held(
 			HaveField("Holders", ConsistOf(holders...)),
 		)),
 	)
+}
+
+// expectParted hands s the head of generation, whose part 7 holds the records of key.
+func expectParted(s *state.State, generation uint64, key uint32) {
+	GinkgoHelper()
+	Expect(s.Parted(
+		generation,
+		nil,
+		[]state.PartRange{{Key: key, Oldest: 7, Newest: 7}},
+		[]state.Part{{ID: 7}},
+		nil,
+		func(uint64) {},
+	)).To(Succeed())
 }
 
 // beginDelete begins a delete of the one time from start to end, which no key ends

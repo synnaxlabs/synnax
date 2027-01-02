@@ -2092,28 +2092,46 @@ func (p *Plugin) generateMapLoops(
 		return bytesMapLoops(src, dst, accessorName)
 	}
 	// An alias value converts as the type it stands for.
-	value, _, dealiased := resolution.Dealias(valueType, data.table)
-
-	if dealiased {
-		if _, isUnion := value.Form.(resolution.UnionForm); isUnion {
-			toProto, fromProto := p.unionTranslatorNames(value, data)
-			return callMapLoops(src, dst, accessorName, toProto, fromProto)
-		}
-		if _, isDistinct := value.Form.(resolution.DistinctForm); isDistinct &&
-			omit.IsSkipped(value, "cpp") {
-			return handWrittenMapLoops(
-				src, dst, accessorName, handWrittenName(value, data),
-			)
-		}
-		if _, isStruct := value.Form.(resolution.StructForm); isStruct {
-			return p.structMapLoops(src, dst, accessorName, value, valueType, data)
-		}
-		if _, isEnum := value.Form.(resolution.EnumForm); isEnum {
-			return enumMapLoops(src, dst, accessorName, value, data)
+	if value, _, ok := resolution.Dealias(valueType, data.table); ok {
+		forward, backward, ok = p.declaredMapLoops(
+			src, dst, accessorName, value, valueType, data,
+		)
+		if ok {
+			return forward, backward
 		}
 	}
-
 	return primitiveMapLoops(src, dst, accessorName, primitive)
+}
+
+// declaredMapLoops returns the loops for a map whose value type ref resolves to value,
+// a type that a schema declares. ok is false when value converts as a primitive.
+func (p *Plugin) declaredMapLoops(
+	src, dst, accessorName string,
+	value resolution.Type,
+	ref resolution.TypeRef,
+	data *templateData,
+) (forward, backward string, ok bool) {
+	if _, isUnion := value.Form.(resolution.UnionForm); isUnion {
+		toProto, fromProto := p.unionTranslatorNames(value, data)
+		forward, backward = callMapLoops(src, dst, accessorName, toProto, fromProto)
+		return forward, backward, true
+	}
+	if _, isDistinct := value.Form.(resolution.DistinctForm); isDistinct &&
+		omit.IsSkipped(value, "cpp") {
+		forward, backward = handWrittenMapLoops(
+			src, dst, accessorName, handWrittenName(value, data),
+		)
+		return forward, backward, true
+	}
+	if _, isStruct := value.Form.(resolution.StructForm); isStruct {
+		forward, backward = p.structMapLoops(src, dst, accessorName, value, ref, data)
+		return forward, backward, true
+	}
+	if _, isEnum := value.Form.(resolution.EnumForm); isEnum {
+		forward, backward = enumMapLoops(src, dst, accessorName, value, data)
+		return forward, backward, true
+	}
+	return "", "", false
 }
 
 // callMapLoops translates a map whose values the functions toProto and fromProto

@@ -173,6 +173,12 @@ export class AccountLinkedError
   extends /* @__PURE__ */ ValidationError.sub("account_linked") {}
 
 /**
+ * Raised by a commit of a file that both the Core and Git changed after the last commit
+ * of its unit. A pull shows both changes.
+ */
+export class PullFirstError extends /* @__PURE__ */ ValidationError.sub("pull_first") {}
+
+/**
  * Raised by a write that leaves a link from one project to another, or from a global
  * record to a record of a project. Its message names each link.
  */
@@ -533,6 +539,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
       return new AccountLinkedError(payload.data);
+    if (payload.type === PullFirstError.TYPE) return new PullFirstError(payload.data);
     if (payload.type === GlobalLinkError.TYPE) return new GlobalLinkError(payload.data);
     if (payload.type === CrossedLinkError.TYPE)
       return new CrossedLinkError(payload.data);

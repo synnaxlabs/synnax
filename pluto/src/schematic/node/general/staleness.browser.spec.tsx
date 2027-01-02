@@ -19,14 +19,58 @@ import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { render } from "vitest-browser-react";
 
+import type { aether } from "@/aether/aether";
 import { Input } from "@/schematic/node/general/input";
+import { Setpoint } from "@/schematic/node/general/setpoint";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { input } from "@/vis/input/aether";
 import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 
-describe("Input.Symbol staleness", () => {
+interface SymbolSpec {
+  name: string;
+  registry: aether.ComponentRegistry;
+  renderNode: (nodeKey: string, stateChannel: channel.Key) => ReactElement;
+}
+
+const NODE_PROPS = {
+  selected: false,
+  name: "",
+  onNameChange: vi.fn(),
+  onConfigChange: vi.fn(),
+};
+
+const SYMBOLS: SymbolSpec[] = [
+  {
+    name: "Input.Symbol",
+    registry: input.REGISTRY,
+    renderNode: (nodeKey, stateChannel) => (
+      <Input.spec.Node
+        {...NODE_PROPS}
+        nodeKey={nodeKey}
+        config={schematic.inputNodeConfigZ.parse({ variant: "input", stateChannel })}
+      />
+    ),
+  },
+  {
+    name: "Setpoint.Symbol",
+    registry: setpoint.REGISTRY,
+    renderNode: (nodeKey, stateChannel) => (
+      <Setpoint.spec.Node
+        {...NODE_PROPS}
+        nodeKey={nodeKey}
+        config={schematic.setpointNodeConfigZ.parse({
+          variant: "setpoint",
+          stateChannel,
+        })}
+      />
+    ),
+  },
+];
+
+describe.each(SYMBOLS)("$name staleness", ({ registry, renderNode }) => {
   // The readback beside it reads a channel that sends, so the state channel is the only
   // difference.
   it("should never show the stale indicator with no state channel", async () => {
@@ -41,21 +85,12 @@ describe("Input.Symbol staleness", () => {
     const Wrapper = createSynnaxWrapper({
       client: null,
       controlled: true,
-      additionalRegistry: { ...readout.REGISTRY, ...input.REGISTRY },
+      additionalRegistry: { ...readout.REGISTRY, ...registry },
       telemFactories: [telemTest.createRemoteFactory(core)],
       renderContext: canvasTest.record(),
     });
     const node = (nodeKey: string, stateChannel: channel.Key): ReactElement => (
-      <div data-testid={nodeKey}>
-        <Input.spec.Node
-          nodeKey={nodeKey}
-          selected={false}
-          name=""
-          onNameChange={vi.fn()}
-          onConfigChange={vi.fn()}
-          config={schematic.inputNodeConfigZ.parse({ variant: "input", stateChannel })}
-        />
-      </div>
+      <div data-testid={nodeKey}>{renderNode(nodeKey, stateChannel)}</div>
     );
     const [reading] = core.data;
     const screen = await render(

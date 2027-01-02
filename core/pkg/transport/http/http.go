@@ -91,6 +91,10 @@ import (
 // needs several times this in memory while it applies one.
 const documentSizeLimit = 32 << 20
 
+// loginSizeLimit is the size in bytes of the largest request to a route that needs no
+// session. The Core reads these bodies before it knows the caller.
+const loginSizeLimit = 64 << 10
+
 // Bind registers an HTTP endpoint for every API service onto router and binds the API
 // layer's handlers and middleware to them. The frame codec resolves channel keys
 // through the API layer's channel service.
@@ -101,15 +105,18 @@ func Bind(layer *api.Layer, router *http.Router) {
 	)
 	csvEncoder := framer.NewCSVEncoder()
 	documents := http.NewLargeRequests(documentSizeLimit)
+	noSession := http.WithRequestSizeLimit(loginSizeLimit)
 	layer.BindTo(api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
 			"/api/v1/auth/methods",
+			noSession,
 		),
 		AuthSessionCreate: unary[session.CreateRequest, session.CreateResponse](
 			router,
 			"/api/v1/auth/session/create",
+			noSession,
 		),
 		AuthSessionRenew: unary[struct{}, session.RenewResponse](
 			router,
@@ -166,11 +173,12 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthOIDCInviteRedeem: unary[oidc.RedeemInviteRequest, session.CreateResponse](
 			router,
 			"/api/v1/auth/oidc/invite/redeem",
+			noSession,
 		),
 		AuthOIDCInviteRedeemWithPassword: unary[
 			oidc.RedeemInviteWithPasswordRequest,
 			session.CreateResponse,
-		](router, "/api/v1/auth/oidc/invite/redeem-password"),
+		](router, "/api/v1/auth/oidc/invite/redeem-password", noSession),
 		AuthPasswordCreate: unary[password.CreateRequest, struct{}](
 			router,
 			"/api/v1/auth/password/create",
@@ -297,6 +305,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ConnectivityCheck: unary[connectivity.CheckRequest, connectivity.CheckResponse](
 			router,
 			"/api/v1/connectivity/check",
+			noSession,
 		),
 
 		// LICENSE
@@ -1097,6 +1106,14 @@ func Bind(layer *api.Layer, router *http.Router) {
 		GitUnitRetrieve: unary[unit.RetrieveRequest, unit.RetrieveResponse](
 			router,
 			"/api/v1/git/unit/retrieve",
+		),
+		GitChangeRetrieve: unary[unit.ChangesRequest, unit.ChangesResponse](
+			router,
+			"/api/v1/git/change/retrieve",
+		),
+		GitCommit: unary[unit.CommitRequest, unit.CommitResponse](
+			router,
+			"/api/v1/git/commit",
 		),
 		GitPush: unary[unit.PushRequest, unit.PushResponse](
 			router,
