@@ -23,9 +23,7 @@ import (
 )
 
 var _ = Describe("Series of more samples than a uint32 counts", func() {
-	// mapped returns a series of n samples. A read-only anonymous mapping takes no
-	// memory
-	// until a page is read.
+	// mapped returns a series of n samples that takes no memory until a page is read.
 	mapped := func(n int) telem.Series {
 		GinkgoHelper()
 		data := MustSucceed(syscall.Mmap(
