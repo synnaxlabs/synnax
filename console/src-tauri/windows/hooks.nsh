@@ -1,5 +1,6 @@
 ; The Console was "Synnax" up to 0.62. Windows and the template of Tauri find an install
 ; by its name, so these hooks move an install with the old name to the new one.
+; cspell:words RSTRTMGR
 
 !define OLD_ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
 ; A setup file of 0.62 looks here for the folder of the last install.
