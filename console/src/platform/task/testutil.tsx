@@ -799,6 +799,14 @@ export const findChannelListNote = async (
   return { note, variant };
 };
 
+/** @returns the names that the open channel select draws, without their folders. */
+export const getChannelOptionNames = (): string[] =>
+  [
+    ...screen
+      .getByRole("dialog")
+      .querySelectorAll("[role='option'] .pluto-channel__name"),
+  ].map(({ textContent }) => textContent ?? "");
+
 /** @returns the status that a channel list item shows, or undefined for none. */
 export const getChannelItemStatus = (
   item: HTMLElement,

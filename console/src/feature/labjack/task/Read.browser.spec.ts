@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import { type channel, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
+import { compare } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -41,6 +42,7 @@ import {
   expectRedeployTooltip,
   findChannelListItem,
   findDetailsPane,
+  getChannelOptionNames,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -1152,22 +1154,18 @@ describe("Read channel field", () => {
   });
 
   it("should list the channels by name", async () => {
-    // The prefix keeps the three ahead of the channels of other specs.
-    const tag = `AA_${uniqueName("lj_order")}`;
+    // Other specs share the Core, and the list draws only its first rows, so this checks
+    // the order of every drawn name.
+    const tag = uniqueName("lj_order");
     for (const suffix of ["c", "a", "b"])
       await client.channels.create({ name: `${tag}_${suffix}`, dataType: "float32" });
     await openField([createAnalogReadChannel("AIN0")]);
     fireEvent.click(await findDialogTriggerByText("New channel"));
-    await screen.findByPlaceholderText("Search channels...");
-    const list = within(screen.getByRole("dialog"));
-    await waitFor(() =>
-      expect(
-        list
-          .getAllByRole("option")
-          .map((o) => o.textContent)
-          .filter((name) => name?.startsWith(tag)),
-      ).toEqual([`${tag}_a`, `${tag}_b`, `${tag}_c`]),
-    );
+    await waitFor(() => {
+      const names = getChannelOptionNames();
+      expect(names.length).toBeGreaterThanOrEqual(3);
+      expect(names).toEqual(names.toSorted(compare.text));
+    });
   });
 
   it("should give the raw readings a new channel with another channel", async () => {
