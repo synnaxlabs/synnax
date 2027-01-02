@@ -409,7 +409,7 @@ func (s *Service) Recorded() telem.Size { return telem.Size(s.recorded.Load()) }
 // countRecorded adds the samples of fr, which a writer stored, to Recorded.
 func (s *Service) countRecorded(fr cesium.Frame) {
 	var size telem.Size
-	for _, series := range fr.Entries() {
+	for series := range fr.Series() {
 		size += series.Size()
 	}
 	s.recorded.Add(int64(size))

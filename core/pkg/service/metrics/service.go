@@ -62,7 +62,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Framer is used to write metrics to the metric channels.
+	// Framer writes metrics to the metric channels, and tells the disk space and the
+	// recorded bytes of the load.
 	//
 	// [REQUIRED]
 	Framer *framer.Service
@@ -341,15 +342,14 @@ func (s *Service) IsMetric(ch channel.Channel) bool {
 	return strings.HasPrefix(ch.Name, s.prefix)
 }
 
-// Load returns how much of its computer the Core uses, by a measure of the last 2
-// seconds. It is zero before Run. A Core whose channel limit refuses the metrics
-// channels has it too.
+// Load returns how much of its computer the Core uses, as of the last measure. It is
+// zero before Run. A Core whose channel limit refuses the metrics channels has it too.
 func (s *Service) Load() load.Load { return s.load.Load() }
 
 // Run measures the load, and writes the host metrics on each CollectionInterval until
-// Close or until ctx ends.
-// On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,
-// Run drops them. A second Run, or a Run after Close, returns an error.
+// Close or until ctx ends. On Close, Run flushes the metrics it collected and returns
+// nil. When ctx ends first, Run drops them. A second Run, or a Run after Close, returns
+// an error.
 func (s *Service) Run(ctx context.Context) (err error) {
 	pprof.Do(ctx, pprof.Labels("routine", "metrics"), func(ctx context.Context) {
 		err = s.run(ctx)
