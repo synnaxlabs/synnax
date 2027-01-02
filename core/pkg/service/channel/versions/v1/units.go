@@ -35,7 +35,7 @@ func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, 
 		(*unitWriter).compounds, (*unitWriter).casts,
 	} {
 		if err != nil || !ok {
-			return s, a, false, err
+			break
 		}
 		w := &unitWriter{Analysis: a}
 		w.castWriter = newCastWriter(s.Text, a.Shift, castSharing{})
@@ -44,7 +44,10 @@ func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, 
 			a, ok, err = c.analyze(ctx, s)
 		}
 	}
-	return s, a, ok, err
+	if err != nil {
+		return Source{}, Analysis{}, false, err
+	}
+	return s, a, ok, nil
 }
 
 func (c Casts) analyze(ctx context.Context, src Source) (Analysis, bool, error) {
