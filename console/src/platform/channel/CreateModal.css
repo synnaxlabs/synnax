@@ -1,0 +1,62 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Every kind has one width, and the dialog grows down, so the fields above the ones of a
+kind stay under the pointer when the kind changes. */
+.console-channel-create {
+    width: 145rem;
+
+    /* The description sits right under the name. */
+    --pluto-modal-title-gap: 1rem;
+
+    /* The space for an error fills the gap below the description, so an error moves no
+    field. This makes the gap a section gap. */
+    .console-channel-create__description {
+        margin-bottom: calc(var(--pluto-section-gap) - 2 * var(--pluto-field-gap));
+    }
+
+    /* The body is shorter than its content while the dialog grows. A line that shrank to
+    fit would move the lines below it a second time. In a short window, the expression
+    gives up its height before the body scrolls: all else, with the margins of the dialog,
+    takes 85rem. */
+    .console-channel-create__expression {
+        flex-shrink: 0;
+        height: clamp(18rem, 100vh - 85rem, 30rem);
+    }
+
+    /* A help text that always shows fills the gap below its field. This adds 2rem, so the
+    footer is as far from it as from the last field of the other kinds. */
+    .console-channel-create__primary {
+        margin-bottom: calc(2rem - var(--pluto-field-gap));
+    }
+
+    .console-calculated-editor {
+        position: relative;
+        min-height: 0;
+
+        .console-calculated-editor__code {
+            position: absolute;
+            inset: 0;
+        }
+    }
+
+    .console-operations {
+        flex-shrink: 0;
+        height: 13rem;
+
+        /* The window holds a seconds value; the reset channel holds channel names
+        and takes the width the window doesn't need. */
+        .console-operations__window {
+            width: 30rem;
+            min-width: 0;
+        }
+    }
+}

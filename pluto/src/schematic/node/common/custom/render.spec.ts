@@ -460,10 +460,10 @@ describe("Custom.useRender", () => {
           { paints: [createPaint(["#g"], "#ff0000", "#00ff00")], spec },
           container,
         );
-        inside(container).forEach((el) => {
+        for (const el of inside(container)) {
           expect(strokeColor(el)).toBe(css("#ff0000"));
           expect(el.getAttribute("fill")).toBe("#00ff00");
-        });
+        }
         expect(strokeColor(container.querySelector("#g") as SVGElement)).toBe("");
       });
 
@@ -483,15 +483,15 @@ describe("Custom.useRender", () => {
         const container = document.createElement("div");
         const hidden = [{ selectors: ["#g"], hidden: true }];
         const { rerender } = renderAttached({ paints: hidden, spec }, container);
-        inside(container).forEach((el) => expect(el.style.display).toBe("none"));
+        for (const el of inside(container)) expect(el.style.display).toBe("none");
         rerender({ paints: [], spec });
-        inside(container).forEach((el) => expect(el.style.display).toBe(""));
+        for (const el of inside(container)) expect(el.style.display).toBe("");
       });
 
       it("should hide each element that draws when the whole drawing hides", () => {
         const container = document.createElement("div");
         renderAttached({ paints: [{ hidden: true }], spec }, container);
-        inside(container).forEach((el) => expect(el.style.display).toBe("none"));
+        for (const el of inside(container)) expect(el.style.display).toBe("none");
         const tile = container.querySelector("#tile") as SVGElement;
         expect(tile.style.display).toBe("");
       });
@@ -557,9 +557,8 @@ describe("Custom.useRender", () => {
       const elements = container.querySelectorAll(
         "path, circle, rect, line, ellipse, polygon, polyline",
       );
-      elements.forEach((el) => {
+      for (const el of elements)
         expect(el.getAttribute("vector-effect")).toBe("non-scaling-stroke");
-      });
     });
   });
 

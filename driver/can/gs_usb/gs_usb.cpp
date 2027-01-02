@@ -368,6 +368,26 @@ public:
         return {adapter, x::errors::NIL};
     }
 
+    /// @brief finds the adapter of props on the host, opens it if no port has it open,
+    /// and checks that it has the interface of props. The caller holds mu.
+    std::pair<std::shared_ptr<Adapter>, x::errors::Error>
+    acquire(const synnax::can::bus::GsUSBAdapter &props) {
+        auto [found, list_err] = this->host->list();
+        if (list_err) return {nullptr, list_err};
+        std::erase_if(found, [&props](const Listed &l) {
+            return l.serial != props.serial;
+        });
+        if (const auto err = check_found(found.size(), props)) return {nullptr, err};
+        if (const auto err = check_driver(found.front(), props)) return {nullptr, err};
+        const auto &path = found.front().path;
+        const auto [adapter, open_err] = this->open(path);
+        if (open_err.matches(BUSY_ERROR)) return {nullptr, held(describe(props))};
+        if (open_err) return {nullptr, this->failed(props, path, "open", open_err)};
+        if (props.interface >= adapter->channels.size())
+            return {nullptr, check_found(0, props)};
+        return {adapter, x::errors::NIL};
+    }
+
     /// @returns the number of channels of the adapter at path, or 1 when it does not
     /// tell, as while another program has it open.
     std::size_t count(const std::string &path) {
@@ -377,6 +397,24 @@ public:
         if (err) return 1;
         const auto [channels, count_err] = count_channels(*device);
         return count_err ? 1 : channels;
+    }
+
+    /// @brief reads what the interface of props on adapter can do.
+    [[nodiscard]] std::pair<Limits, x::errors::Error>
+    limits(Adapter &adapter, const synnax::can::bus::GsUSBAdapter &props) const {
+        std::array<std::uint8_t, FD_LIMITS_SIZE> bytes{};
+        const std::span all(bytes);
+        auto err = adapter.usb()
+                       .receive(
+                           REQUEST_LIMITS,
+                           props.interface,
+                           all.first<LIMITS_SIZE>()
+                       )
+                       .second;
+        if (!err && parse_limits(bytes).has(FEATURE_FD_LIMITS))
+            err = adapter.usb().receive(REQUEST_FD_LIMITS, props.interface, all).second;
+        if (err) return {{}, this->failed(props, adapter.path, "read its limits", err)};
+        return {parse_limits(bytes), x::errors::NIL};
     }
 
     /// @returns an error of type with the text of err, after op failed on the channel
@@ -401,6 +439,58 @@ public:
 };
 
 namespace {
+/// @brief Setup is the control requests that give a channel the settings of a bus.
+struct Setup {
+    /// @brief timings is the requests that set the bit timings of the bus.
+    std::vector<std::pair<std::uint8_t, std::vector<std::uint8_t>>> timings;
+    /// @brief flags is the features that the channel starts with.
+    std::uint32_t flags = 0;
+};
+
+/// @returns the setup of bus on a channel with limits, or transport::CONFIG_ERROR when
+/// the channel lacks a mode or a bitrate of bus.
+/// @param name the name of the interface, as describe gives it.
+std::pair<Setup, x::errors::Error> setup_of(
+    const synnax::can::bus::Bus &bus,
+    const Limits &limits,
+    const std::string &name
+) {
+    if (const auto err = check_modes(
+            bus,
+            limits.has(FEATURE_FD),
+            limits.has(FEATURE_LISTEN_ONLY)
+        ))
+        return {Setup{}, err};
+    const auto nominal = bit_timing(
+        limits.nominal,
+        bus.bitrate,
+        bus.fd.has_value() ? FD_SAMPLE_POINT : classic_sample_point(bus.bitrate)
+    );
+    if (!nominal.has_value())
+        return {
+            Setup{},
+            x::errors::Error(
+                transport::CONFIG_ERROR,
+                "Interface " + name + " cannot run at " + std::to_string(bus.bitrate) +
+                    " bit/s. Change the bitrate of the bus."
+            ),
+        };
+    Setup setup{
+        .timings = {{REQUEST_TIMING, encode_timing(*nominal)}},
+        .flags = limits.features & (FEATURE_TIMESTAMPS | FEATURE_BUS_ERRORS),
+    };
+    if (bus.listen_only) setup.flags |= FEATURE_LISTEN_ONLY;
+    if (bus.fd.has_value()) {
+        const auto bitrate = bus.fd->data_bitrate;
+        const auto data = bit_timing(limits.data, bitrate, FD_SAMPLE_POINT);
+        if (!data.has_value())
+            return {Setup{}, unreachable_data_bitrate(name, bitrate)};
+        setup.timings.emplace_back(REQUEST_DATA_TIMING, encode_timing(*data));
+        setup.flags |= FEATURE_FD;
+    }
+    return {std::move(setup), x::errors::NIL};
+}
+
 /// @brief ChannelPort is an open channel of an adapter.
 class ChannelPort final : public can::Port {
     const std::shared_ptr<Adapters> adapters;
@@ -410,9 +500,7 @@ class ChannelPort final : public can::Port {
     const transport::Clock now;
     Channel &channel;
 
-    /// @brief timings is the control requests that set the bit timings of the bus.
-    std::vector<std::pair<std::uint8_t, std::vector<std::uint8_t>>> timings;
-    std::uint32_t flags = 0;
+    Setup setup;
     /// @brief polls is true when the adapter has REQUEST_STATE.
     bool polls = false;
     std::chrono::steady_clock::time_point next_poll;
@@ -438,25 +526,6 @@ class ChannelPort final : public can::Port {
         return this->adapter->usb().send(request, this->props.interface, data);
     }
 
-    /// @brief reads what the channel can do.
-    std::pair<Limits, x::errors::Error> limits() {
-        std::array<std::uint8_t, FD_LIMITS_SIZE> bytes{};
-        const std::span all(bytes);
-        auto err = this->adapter->usb()
-                       .receive(
-                           REQUEST_LIMITS,
-                           this->props.interface,
-                           all.first<LIMITS_SIZE>()
-                       )
-                       .second;
-        if (!err && parse_limits(bytes).has(FEATURE_FD_LIMITS))
-            err = this->adapter->usb()
-                      .receive(REQUEST_FD_LIMITS, this->props.interface, all)
-                      .second;
-        if (err) return {{}, this->failed("read its limits", err)};
-        return {parse_limits(bytes), x::errors::NIL};
-    }
-
     [[nodiscard]] x::errors::Error mode(const std::vector<std::uint8_t> &data) const {
         return this->adapter->mode(this->props.interface, data);
     }
@@ -465,7 +534,7 @@ class ChannelPort final : public can::Port {
     x::errors::Error start() {
         if (const auto err = this->mode(encode_reset()))
             return this->failed("stop its controller", err);
-        for (const auto &[request, data]: this->timings)
+        for (const auto &[request, data]: this->setup.timings)
             if (const auto err = this->send(request, data))
                 return this->failed("set its bitrate", err, transport::CONFIG_ERROR);
         {
@@ -474,7 +543,7 @@ class ChannelPort final : public can::Port {
             this->channel.health = {};
         }
         this->adapter->changed.notify_all();
-        if (const auto err = this->mode(encode_start(this->flags)))
+        if (const auto err = this->mode(encode_start(this->setup.flags)))
             return this->failed("start its controller", err);
         return x::errors::NIL;
     }
@@ -535,36 +604,14 @@ public:
 
     /// @brief puts the channel on the bus with the settings of bus.
     x::errors::Error start(const synnax::can::bus::Bus &bus) {
-        const auto [limits, limits_err] = this->limits();
-        if (limits_err) return limits_err;
-        if (const auto err = check_modes(
-                bus,
-                limits.has(FEATURE_FD),
-                limits.has(FEATURE_LISTEN_ONLY)
-            ))
-            return err;
-        const auto nominal = bit_timing(
-            limits.nominal,
-            bus.bitrate,
-            bus.fd.has_value() ? FD_SAMPLE_POINT : classic_sample_point(bus.bitrate)
+        const auto [limits, limits_err] = this->adapters->limits(
+            *this->adapter,
+            this->props
         );
-        if (!nominal.has_value())
-            return x::errors::Error(
-                transport::CONFIG_ERROR,
-                "Interface " + this->name + " cannot run at " +
-                    std::to_string(bus.bitrate) +
-                    " bit/s. Change the bitrate of the bus."
-            );
-        this->timings = {{REQUEST_TIMING, encode_timing(*nominal)}};
-        this->flags = limits.features & (FEATURE_TIMESTAMPS | FEATURE_BUS_ERRORS);
-        if (bus.listen_only) this->flags |= FEATURE_LISTEN_ONLY;
-        if (bus.fd.has_value()) {
-            const auto bitrate = bus.fd->data_bitrate;
-            const auto data = bit_timing(limits.data, bitrate, FD_SAMPLE_POINT);
-            if (!data.has_value()) return unreachable_data_bitrate(this->name, bitrate);
-            this->timings.emplace_back(REQUEST_DATA_TIMING, encode_timing(*data));
-            this->flags |= FEATURE_FD;
-        }
+        if (limits_err) return limits_err;
+        auto [wanted, err] = setup_of(bus, limits, this->name);
+        if (err) return err;
+        this->setup = std::move(wanted);
         this->polls = limits.has(FEATURE_STATE);
         {
             std::lock_guard lock(this->adapter->mu);
@@ -700,6 +747,17 @@ Listing Backend::list() {
     return all;
 }
 
+x::errors::Error Backend::verify(const synnax::can::bus::Bus &bus) {
+    const auto *props = std::get_if<synnax::can::bus::GsUSBAdapter>(&bus.adapter);
+    if (props == nullptr) return wrong_backend(bus, "gs_usb adapters");
+    std::lock_guard lock(this->adapters->mu);
+    const auto [adapter, err] = this->adapters->acquire(*props);
+    if (err) return err;
+    const auto [limits, limits_err] = this->adapters->limits(*adapter, *props);
+    if (limits_err) return limits_err;
+    return setup_of(bus, limits, describe(*props)).second;
+}
+
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
     const auto *props = std::get_if<synnax::can::bus::GsUSBAdapter>(&bus.adapter);
@@ -707,20 +765,8 @@ Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filte
     std::unique_ptr<ChannelPort> port;
     {
         std::lock_guard lock(this->adapters->mu);
-        auto [found, list_err] = this->adapters->host->list();
-        if (list_err) return {nullptr, list_err};
-        std::erase_if(found, [props](const Listed &l) {
-            return l.serial != props->serial;
-        });
-        if (const auto err = check_found(found.size(), *props)) return {nullptr, err};
-        if (const auto err = check_driver(found.front(), *props)) return {nullptr, err};
-        const auto &path = found.front().path;
-        const auto [adapter, open_err] = this->adapters->open(path);
-        if (open_err.matches(BUSY_ERROR)) return {nullptr, held(describe(*props))};
-        if (open_err)
-            return {nullptr, this->adapters->failed(*props, path, "open", open_err)};
-        if (props->interface >= adapter->channels.size())
-            return {nullptr, check_found(0, *props)};
+        const auto [adapter, err] = this->adapters->acquire(*props);
+        if (err) return {nullptr, err};
         std::lock_guard state(adapter->mu);
         auto &channel = adapter->channels[props->interface];
         if (channel.open)

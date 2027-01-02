@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type dimensions, direction, type xy } from "@synnaxlabs/x";
+import { box, type dimensions, direction, type xy } from "@synnaxlabs/x";
 
 import { CSS } from "@/css";
 import { offsetOf, type Sizes } from "@/table/sizing";
@@ -88,6 +88,16 @@ export const countAfter = (
 
 /** Where each row or column stays, in px from the edge of the view. */
 export type Places = (number | undefined)[];
+
+/** @returns the part of the zone of a table that one of its parts shows. */
+export const zoneOf = ({ size }: Frozen, stays: Stays, zone: box.Box): box.Box =>
+  box.construct(
+    { x: stays.x ? 0 : box.left(zone), y: stays.y ? 0 : box.top(zone) },
+    {
+      width: stays.x ? size.x : box.width(zone),
+      height: stays.y ? size.y : box.height(zone),
+    },
+  );
 
 /**
  * @returns the places of the rows or columns that stay in view, and undefined for the

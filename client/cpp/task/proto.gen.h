@@ -182,6 +182,9 @@ ChannelSlot::to_proto() const {
     for (const auto &item: this->accepts) {
         pb.add_accepts(item.to_proto());
     }
+    if (this->channel.has_value()) pb.set_channel(*this->channel);
+    pb.set_unit(this->unit);
+    if (this->unit_key.has_value()) pb.set_unit_key(*this->unit_key);
     return {pb, x::errors::NIL};
 }
 
@@ -195,6 +198,13 @@ ChannelSlot::from_proto(const ::service::task::pb::ChannelSlot &pb) {
         cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
     for (const auto &item: pb.accepts()) {
         cpp.accepts.push_back(::x::telem::DataType::from_proto(item));
+    }
+    if (pb.has_channel()) cpp.channel = pb.channel();
+    cpp.unit = pb.unit();
+    if (pb.has_unit_key()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
+        if (err) return {{}, err};
+        cpp.unit_key = v;
     }
     return {cpp, x::errors::NIL};
 }
@@ -222,6 +232,14 @@ inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() c
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
         *pb.mutable_status() = v;
+    }
+    if (this->channel_slots.has_value()) {
+        auto *wrapper = pb.mutable_channel_slots();
+        for (const auto &item: *this->channel_slots) {
+            auto [v, err] = item.to_proto();
+            if (err) return {{}, err};
+            *wrapper->add_values() = v;
+        }
     }
     return {pb, x::errors::NIL};
 }
@@ -251,6 +269,14 @@ Task::from_proto(const ::service::task::pb::Task &pb) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
         cpp.status = v;
+    }
+    if (pb.has_channel_slots()) {
+        cpp.channel_slots.emplace();
+        if (auto err = x::pb::from_proto_repeated<ChannelSlot>(
+                *cpp.channel_slots,
+                pb.channel_slots().values()
+            ))
+            return {{}, err};
     }
     return {cpp, x::errors::NIL};
 }
@@ -463,6 +489,7 @@ RetrieveRequest::to_proto() const {
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
     pb.set_include_status(this->include_status);
+    pb.set_include_channel_slots(this->include_channel_slots);
     return {pb, x::errors::NIL};
 }
 
@@ -487,6 +514,7 @@ RetrieveRequest::from_proto(const ::api::task::pb::RetrieveRequest &pb) {
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
     cpp.include_status = pb.include_status();
+    cpp.include_channel_slots = pb.include_channel_slots();
     return {cpp, x::errors::NIL};
 }
 

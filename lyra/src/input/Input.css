@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -129,10 +129,6 @@
         /* The scroll bar takes its room from the right padding. */
         padding-right: calc(1.5rem - var(--pluto-scrollbar-width, 0px));
         overflow-y: var(--pluto-scrollbar-overflow, auto);
-
-        &::placeholder {
-            padding-left: 2px;
-        }
     }
 
     .lyra-input__placeholder,

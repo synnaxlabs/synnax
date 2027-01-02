@@ -91,7 +91,13 @@ describe("Notifications", () => {
       const add = Status.useAdder();
       return (
         <>
-          <button onClick={() => crudes.forEach((c) => add(c))}>add</button>
+          <button
+            onClick={() => {
+              for (const c of crudes) add(c);
+            }}
+          >
+            add
+          </button>
           <Notifications.Feed notifications={[]} />
         </>
       );

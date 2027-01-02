@@ -29,6 +29,9 @@ import (
 )
 
 const (
+	// testConnectionCommand tests the connection to a Sift environment, which need not
+	// be stored.
+	testConnectionCommand = "test_connection"
 	// listAssetsCommand lists the assets that a Sift environment can see.
 	listAssetsCommand = "list_assets"
 	// uploadCommand queues an upload of the data of a range or a time range.
@@ -94,6 +97,8 @@ func (s scanner) Exec(
 	cmd task.Command,
 ) (msgpack.EncodedJSON, error) {
 	switch cmd.Type {
+	case testConnectionCommand:
+		return nil, s.testConnection(ctx, cmd)
 	case listAssetsCommand:
 		return s.listAssets(ctx, cmd)
 	case uploadCommand:
@@ -191,6 +196,8 @@ func withConnection(
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout.Duration())
 	defer cancel()
+	creds := &handshakeCreds{TransportCredentials: c.creds}
+	c.creds = creds
 	conn, err := c.open()
 	if err != nil {
 		return err
@@ -200,5 +207,11 @@ func withConnection(
 			cfg.L.Warn("failed to close connection", zap.Error(err))
 		}
 	}()
-	return failure(c.addr, f(ctx, conn))
+	if err = f(ctx, conn); err == nil {
+		return nil
+	}
+	if rejected := creds.rejected.Load(); rejected != nil {
+		return *rejected
+	}
+	return failure(c.addr, err)
 }

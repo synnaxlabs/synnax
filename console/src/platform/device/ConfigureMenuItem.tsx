@@ -13,12 +13,9 @@ import { Access } from "@synnaxlabs/pluto";
 import type { ComponentType, ReactElement } from "react";
 
 import type { Adapter } from "@/platform/device/adapter";
-import type { Tree } from "@/platform/tree";
+import type { SelectionProps } from "@/platform/device/types";
 
-export interface ConfigureMenuItemProps extends Pick<
-  Tree.ContextMenuProps,
-  "selection"
-> {
+export interface ConfigureMenuItemProps extends SelectionProps {
   onConfigure: (deviceKey: string) => void;
 }
 

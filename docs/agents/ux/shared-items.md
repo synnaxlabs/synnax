@@ -42,8 +42,8 @@
   Otherwise the change happens at once. The confirm lists the tasks that use the ICD
   under "Tasks that use <ICD>", because the Core lists users only per ICD. The Core
   never refuses the save, so the confirm stays enabled when the task lookup fails, and
-  shows the error. A blank name reads "this message" or "this ICD". The editor removes a
-  field at once: that is a direct edit of the ICD.
+  shows the error. A blank message name reads "this message". The editor removes a field
+  at once: that is a direct edit of the ICD.
 - A save of a task drops each link to a field that an ICD edit removed. It keeps each
   other break that the stored task has, and the task shows it as an error. The Core
   refuses a save that adds a new break, and a new task must have none.

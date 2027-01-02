@@ -10,6 +10,7 @@
 package gorp_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strconv"
@@ -371,6 +372,51 @@ var _ = Describe("Reference", func() {
 				MatchError(ContainSubstring("rack: rack 1 does not exist")),
 			))
 		})
+
+		It("Should look up a target that an entry holds many times once",
+			func(ctx SpecContext) {
+				gets := 0
+				store := memkv.NewHooked(pebblekv.Config{OnGet: func(k []byte) error {
+					if bytes.Contains(k, []byte("shared-label")) {
+						gets++
+					}
+					return nil
+				}})
+				db := DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
+				StartRun(db.Run)
+				labels := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[string, *refLabel]{DB: db, Name: "label"},
+				))
+				devices := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[string, *refDevice]{
+						DB:   db,
+						Name: "device",
+						References: []gorp.Reference[string, *refDevice]{
+							gorp.NewKeyReference(
+								gorp.KeyReferenceConfig[string, *refDevice, string]{
+									Name:     "labels",
+									Table:    "label",
+									OnDelete: gorp.Restrict,
+									Kind:     gorp.Use,
+									Targets:  func(d *refDevice) []string { return d.Labels },
+								},
+							),
+						},
+					},
+				))
+				Expect(labels.NewCreate().
+					Entry(&refLabel{Key: "shared-label"}).
+					Exec(ctx, db)).To(Succeed())
+				gets = 0
+				Expect(devices.NewCreate().Entry(&refDevice{
+					Key:    "d1",
+					Labels: slices.Repeat([]string{"shared-label"}, 50),
+				}).Exec(ctx, db)).To(Succeed())
+				Expect(gets).To(Equal(1))
+			},
+		)
 
 		It("Should accept a reference to an existing entry", func(ctx SpecContext) {
 			createRack(ctx, 1)

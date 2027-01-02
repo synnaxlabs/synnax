@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/handle/v0"
 
@@ -38,13 +39,17 @@ Chassis struct extends v0.Chassis {
             devices of its project.
         """
     }
-    name
+    name          resource.Name {
+        @doc value           "is a human-readable name for the chassis."
+        @validate min_length 1
+    }
     resource_name
     alias         string = "" {
         @doc value """
             is the NI-MAX alias of the chassis, such as cDAQ1. The scanner sets it on
             every scan, so it follows a rename. Empty when NI MAX has none.
         """
+        @go imex   omit
     }
     model
     status
@@ -56,4 +61,6 @@ Chassis struct extends v0.Chassis {
             is the project that holds the chassis. Absent when the chassis is global.
         """
     }
+
+    @go imex
 }

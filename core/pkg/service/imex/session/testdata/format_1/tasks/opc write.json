@@ -1,0 +1,26 @@
+{
+  "version": 3,
+  "type": "opc_write",
+  "name": "opc write",
+  "auto_start": true,
+  "channels": [
+    {
+      "key": "ch-opc-write-0",
+      "name": "fixture_opc_valve_cmd",
+      "disabled": false,
+      "node_id": "NS=2;S=fixture.node.valveCmd",
+      "node_name": "FixtureValveCmdNode",
+      "data_type": "uint16",
+      "cmd_channel": "plant_1"
+    },
+    {
+      "key": "ch-opc-write-1",
+      "name": "fixture_opc_heater_cmd",
+      "disabled": true,
+      "node_id": "NS=3;I=4242",
+      "node_name": "FixtureHeaterCmdNode",
+      "data_type": "uint8",
+      "cmd_channel": "plant_2"
+    }
+  ]
+}

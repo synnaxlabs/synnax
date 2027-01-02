@@ -11,6 +11,10 @@ package service_test
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"fmt"
 	"image"
@@ -114,6 +118,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
@@ -166,10 +171,10 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
-// forgetApplied records in db that the migration of the layer with key has not run.
-func forgetApplied(ctx context.Context, db *gorp.DB, key string) {
+// forgetApplied records in db that the migration of namespace with key has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
 	GinkgoHelper()
-	applied := []byte("gorp.migration.Composition")
+	applied := []byte("gorp.migration." + namespace)
 	raw, closer := MustSucceed2(db.Get(applied))
 	var keys []string
 	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
@@ -303,7 +308,12 @@ var _ = Describe("Layer", func() {
 				Listeners: []certificate.Listener{{
 					Address: "localhost:9090",
 					Source: MustSucceed(
-						file.NewSource(certsDir, "node.crt", "node.key"),
+						file.NewSource(
+							alamos.Instrumentation{},
+							certsDir,
+							"node.crt",
+							"node.key",
+						),
 					),
 				}},
 			}))
@@ -1578,6 +1588,22 @@ var _ = Describe("Layer", func() {
 				ReportRootPassword: func(string) error { return errReport },
 			})).Error().To(MatchError(errReport))
 		})
+		It("Should not store the root user when the start stops at the report", func(
+			ctx SpecContext,
+		) {
+			startCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			Expect(svclayer.Open(startCtx, node, service.LayerConfig{
+				RootCredentials: auth.Credentials{Username: "root"},
+				ReportRootPassword: func(string) error {
+					stop()
+					return nil
+				},
+			})).Error().To(MatchError("context canceled"))
+			l := open(ctx)
+			Expect(l.RootPasswordGenerated).To(BeTrue())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
 		It("Should require the file when no password is given", func(
 			ctx SpecContext,
 		) {
@@ -2438,6 +2464,10 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())
+		vid := defaults.Fill(video.Video{Name: "Video", Group: &g.Key})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Video.NewWriter(tx).Create(ctx, &vid)
+		})).To(Succeed())
 		owners = func(ctx SpecContext) []*project.Key {
 			GinkgoHelper()
 			Expect(l.Schematic.NewRetrieve().
@@ -2452,7 +2482,12 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(l.Table.NewRetrieve().
 				Where(table.MatchKeys(tb.Key)).Entry(&tb).Exec(ctx, db)).
 				To(Succeed())
-			return []*project.Key{sch.Project, lp.Project, lg.Project, tb.Project}
+			Expect(l.Video.NewRetrieve().
+				Where(video.MatchKeys(vid.Key)).Entry(&vid).Exec(ctx, db)).
+				To(Succeed())
+			return []*project.Key{
+				sch.Project, lp.Project, lg.Project, tb.Project, vid.Project,
+			}
 		}
 	})
 
@@ -2473,14 +2508,12 @@ var _ = Describe("Group moves", Ordered, func() {
 	)
 
 	It(
-		"Should reject a move of a group that holds visualizations to the top level",
+		"Should make the visualizations of a group global when it leaves its project",
 		func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, nil, g.Key)
-			})).To(MatchError(
-				"parent: a project group sits only under a project: validation error",
-			))
-			Expect(owners(ctx)).To(HaveEach(Equal(&dest.Key)))
+			})).To(Succeed())
+			Expect(owners(ctx)).To(HaveEach(BeNil()))
 		},
 	)
 })
@@ -2660,11 +2693,71 @@ var _ = Describe("Idempotency secret", func() {
 		Expect(first).ToNot(Equal(key[:]))
 	})
 
+	It("Should derive the secret with HKDF, so stored hashes stay valid", func(
+		ctx SpecContext,
+	) {
+		key := secret.NewEncryptionKey()
+		Expect(open(ctx, key)).To(Equal(MustSucceed(hkdf.Key(
+			sha256.New,
+			key[:],
+			nil,
+			"synnax idempotency",
+			32,
+		))))
+	})
+
 	It("Should derive another secret from another secrets key", func(
 		ctx SpecContext,
 	) {
 		Expect(open(ctx, secret.EncryptionKey{7})).
 			ToNot(Equal(open(ctx, secret.EncryptionKey{8})))
+	})
+})
+
+var _ = Describe("Idempotency seal", func() {
+	// seal returns the seal of a layer on node that closes before seal returns.
+	seal := func(
+		ctx SpecContext,
+		node testutil.Node,
+		key secret.EncryptionKey,
+	) cipher.AEAD {
+		GinkgoHelper()
+		l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{SecretsKey: key}))
+		Expect(l.Close(ctx)).To(Succeed())
+		return l.IdempotencySeal
+	}
+
+	It("Should open after a restart what it sealed before", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		key := secret.NewEncryptionKey()
+		sealed := seal(ctx, node, key).Seal(nil, nil, []byte("token"), []byte("key"))
+		Expect(seal(ctx, node, key).Open(nil, nil, sealed, []byte("key"))).
+			To(Equal([]byte("token")))
+	})
+
+	It("Should derive the seal with HKDF, so stored tokens stay readable", func(
+		ctx SpecContext,
+	) {
+		key := secret.NewEncryptionKey()
+		block := MustSucceed(aes.NewCipher(MustSucceed(hkdf.Key(
+			sha256.New,
+			key[:],
+			nil,
+			"synnax idempotency seal",
+			32,
+		))))
+		sealed := MustSucceed(cipher.NewGCMWithRandomNonce(block)).
+			Seal(nil, nil, []byte("token"), nil)
+		Expect(seal(ctx, testutil.NewNode(ctx), key).Open(nil, nil, sealed, nil)).
+			To(Equal([]byte("token")))
+	})
+
+	It("Should not open what another secrets key sealed", func(ctx SpecContext) {
+		sealed := seal(ctx, testutil.NewNode(ctx), secret.NewEncryptionKey()).
+			Seal(nil, nil, []byte("token"), nil)
+		other := seal(ctx, testutil.NewNode(ctx), secret.NewEncryptionKey())
+		Expect(other.Open(nil, nil, sealed, nil)).Error().
+			To(MatchError(ContainSubstring("message authentication failed")))
 	})
 })
 

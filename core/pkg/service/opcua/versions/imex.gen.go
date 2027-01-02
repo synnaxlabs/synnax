@@ -30,8 +30,9 @@ const Latest = v3.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "opcua.ReadConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "opcua_server"},
 		{Path: "channels.*.channel", Type: "channel"},
@@ -81,8 +82,9 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "opcua.WriteConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "opcua_server"},
 		{Path: "channels.*.cmd_channel", Type: "channel"},
@@ -126,9 +128,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v1.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "opcua.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(

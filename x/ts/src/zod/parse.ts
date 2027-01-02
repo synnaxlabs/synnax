@@ -274,21 +274,21 @@ const renderParentView = (
   // Compute alignment width for the reasons, capped so that one abnormally long
   // marked line doesn't push the column way to the right.
   let alignWidth = 0;
-  entries.forEach((e, i) => {
-    if (e.mark == null) return;
+  for (const [i, e] of entries.entries()) {
+    if (e.mark == null) continue;
     const trailing = i < entries.length - 1 ? 1 : 0;
     const w = e.content.length + trailing;
     if (w > alignWidth && w <= MAX_ALIGN_WIDTH) alignWidth = w;
-  });
+  }
 
-  entries.forEach((e, i) => {
+  for (const [i, e] of entries.entries()) {
     const comma = i < entries.length - 1 ? "," : "";
     const line = e.content + comma;
     if (e.mark != null) {
       const pad = " ".repeat(Math.max(2, alignWidth - line.length + 2));
       lines.push(`${marked}${line}${pad}× ${e.mark.reason}`);
     } else lines.push(`${inner}${line}`);
-  });
+  }
 
   lines.push(baseIndent + (isArray ? "]" : "}"));
   return lines;

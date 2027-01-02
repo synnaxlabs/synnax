@@ -51,8 +51,8 @@ const reportConflicts = <C extends Task.Channel & { device?: string }>(
   channels: C[],
   devices: Device.View[],
   report: Task.ReportIssue,
-): void =>
-  unique.unique(channels.map(({ device }) => device)).forEach((key) =>
+): void => {
+  for (const key of unique.unique(channels.map(({ device }) => device)))
     Task.Port.reportConflicts(
       claimsOf(
         kind,
@@ -62,8 +62,8 @@ const reportConflicts = <C extends Task.Channel & { device?: string }>(
       channels,
       report,
       { message: conflictMessage },
-    ),
-  );
+    );
+};
 
 const lower = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
 
@@ -87,29 +87,33 @@ const checkAnalogRate = (
   devices: Device.View[],
   report: Task.ReportIssue,
 ): void => {
-  devices.forEach(({ key, model, hardware }) => {
-    if (hardware == null) return;
+  for (const { key, model, hardware } of devices) {
+    if (hardware == null) continue;
     const enabled = config.channels.filter((c) => c.device === key && !c.disabled);
-    if (enabled.length === 0) return;
+    if (enabled.length === 0) continue;
     const min = hardware.aiMinRate;
-    if (min != null && config.sampleRate < min)
-      return report(["sampleRate"], `${model} samples at least ${formatMinRate(min)}`);
+    if (min != null && config.sampleRate < min) {
+      report(["sampleRate"], `${model} samples at least ${formatMinRate(min)}`);
+      continue;
+    }
     const single = hardware.aiMaxSingleChannelRate;
-    if (single != null && config.sampleRate > single)
-      return report(["sampleRate"], `${model} samples at most ${formatRate(single)}`);
+    if (single != null && config.sampleRate > single) {
+      report(["sampleRate"], `${model} samples at most ${formatRate(single)}`);
+      continue;
+    }
     const multi = hardware.aiMaxMultiChannelRate;
-    if (multi == null) return;
+    if (multi == null) continue;
     let count = enabled.length;
     if (enabled.some((c) => c.type === THERMOCOUPLE))
       count += SCAN_CHANNELS_PER_THERMOCOUPLE_DEVICE;
-    if (count < 2 || config.sampleRate <= multi / count) return;
+    if (count < 2 || config.sampleRate <= multi / count) continue;
     const max = formatRate(multi / count);
     report(
       ["sampleRate"],
       `${model} may not sample ${count} channels faster than ${max}`,
       "warning",
     );
-  });
+  }
 };
 
 const format = (value: number): number => Number(value.toPrecision(6));
@@ -143,13 +147,15 @@ export const analogReadHardwareZ = (devices: Device.View[]): z.ZodType =>
   Task.check<ni.AnalogReadConfig>((config, report) => {
     const { channels } = config;
     reportConflicts(ANALOG_INPUT, channels, devices, report);
-    channels.forEach((c, i) => {
+    for (const [i, c] of channels.entries()) {
       const hardware = hardwareOf(devices, c.device);
-      if (c.disabled || hardware == null || !("port" in c)) return;
+      if (c.disabled || hardware == null || !("port" in c)) continue;
       const name = `ai${c.port}`;
       const port = hardware.analogInputs.find((p) => p.port === c.port);
-      if (port == null)
-        return report(["channels", i, "port"], `The device has no port ${name}`);
+      if (port == null) {
+        report(["channels", i, "port"], `The device has no port ${name}`);
+        continue;
+      }
       if (!accepts(port.types, c.type))
         report(
           ["channels", i, "type"],
@@ -168,7 +174,7 @@ export const analogReadHardwareZ = (devices: Device.View[]): z.ZodType =>
         checkRange(c, hardware.aiVoltageRanges, "V", ["channels", i], report);
       if (c.type === "ai_current" && c.shuntResistorLoc !== "External")
         checkRange(c, hardware.aiCurrentRanges, "A", ["channels", i], report);
-    });
+    }
     checkAnalogRate(config, devices, report);
   });
 
@@ -176,13 +182,15 @@ export const analogReadHardwareZ = (devices: Device.View[]): z.ZodType =>
 export const analogWriteHardwareZ = (devices: Device.View[]): z.ZodType =>
   Task.check<ni.AnalogWriteConfig>(({ channels }, report) => {
     reportConflicts(ANALOG_OUTPUT, channels, devices, report);
-    channels.forEach((c, i) => {
+    for (const [i, c] of channels.entries()) {
       const hardware = hardwareOf(devices, c.device);
-      if (c.disabled || hardware == null) return;
+      if (c.disabled || hardware == null) continue;
       const name = `ao${c.port}`;
       const port = hardware.analogOutputs.find((p) => p.port === c.port);
-      if (port == null)
-        return report(["channels", i, "port"], `The device has no port ${name}`);
+      if (port == null) {
+        report(["channels", i, "port"], `The device has no port ${name}`);
+        continue;
+      }
       if (!accepts(port.types, c.type))
         report(
           ["channels", i, "type"],
@@ -192,26 +200,28 @@ export const analogWriteHardwareZ = (devices: Device.View[]): z.ZodType =>
         checkRange(c, hardware.aoVoltageRanges, "V", ["channels", i], report);
       if (c.type === "ao_current")
         checkRange(c, hardware.aoCurrentRanges, "A", ["channels", i], report);
-    });
+    }
   });
 
 /** Checks a counter read config against the counters of its devices. */
 export const counterReadHardwareZ = (devices: Device.View[]): z.ZodType =>
   Task.check<ni.CounterReadConfig>(({ channels }, report) => {
     reportConflicts(COUNTER_INPUT, channels, devices, report);
-    channels.forEach((c, i) => {
+    for (const [i, c] of channels.entries()) {
       const hardware = hardwareOf(devices, c.device);
-      if (c.disabled || hardware == null) return;
+      if (c.disabled || hardware == null) continue;
       const name = `ctr${c.port}`;
       const port = hardware.counterInputs.find((p) => p.port === c.port);
-      if (port == null)
-        return report(["channels", i, "port"], `The device has no counter ${name}`);
+      if (port == null) {
+        report(["channels", i, "port"], `The device has no counter ${name}`);
+        continue;
+      }
       if (!accepts(port.types, c.type))
         report(
           ["channels", i, "type"],
           `${name} does not take ${lower(CI_CHANNEL_TYPE_NAMES[c.type])} channels`,
         );
-    });
+    }
   });
 
 /**
@@ -223,29 +233,28 @@ export const digitalHardwareZ = (
   direction: "input" | "output",
 ): z.ZodType =>
   Task.check<{ channels: DigitalChannel[] }>(({ channels }, report) => {
-    unique
-      .unique(channels.map(({ device }) => device))
-      .forEach((key) =>
-        Task.Port.reportConflicts(
-          lineClaims(channels.filter(({ device }) => device === key)),
-          channels,
-          report,
-          { field: "line" },
-        ),
+    for (const key of unique.unique(channels.map(({ device }) => device)))
+      Task.Port.reportConflicts(
+        lineClaims(channels.filter(({ device }) => device === key)),
+        channels,
+        report,
+        { field: "line" },
       );
-    channels.forEach((c, i) => {
+    for (const [i, c] of channels.entries()) {
       const hardware = hardwareOf(devices, c.device);
-      if (c.disabled || hardware == null) return;
+      if (c.disabled || hardware == null) continue;
       const port = digitalPorts(hardware, direction).find((p) => p.port === c.port);
-      if (port == null)
-        return report(
+      if (port == null) {
+        report(
           ["channels", i, "port"],
           `The device has no digital ${direction} port${c.port}`,
         );
+        continue;
+      }
       if (c.line >= port.lines)
         report(
           ["channels", i, "line"],
           `port${c.port} has ${port.lines} lines, numbered 0 to ${port.lines - 1}`,
         );
-    });
+    }
   });

@@ -49,8 +49,10 @@ and the [write task](/reference/hardware/tcp/write-task) add the messages.
 5. In **Port**, enter the TCP port of the device.
 6. Click **Connect**.
 
-The Console saves the device, but it does not connect to it. The Driver connects when a
-task on the device starts, and closes the connection when the last task stops.
+Before it saves, the Console has the Driver connect to the device once. If the test
+fails, the dialog shows the reason and keeps your entries. To save a device that is off,
+click **Save anyway**. After that, the Driver connects when a task on the device starts,
+and closes the connection when the last task stops.
 
 <Video id="hardware/tcp/connect-server" label="Connect a TCP device" />
 

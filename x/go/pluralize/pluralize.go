@@ -85,7 +85,7 @@ var fVesWords = set.New(
 // pluralization rules including irregular forms, uncountable words, and already-plural
 // detection.
 func String(name string) string {
-	if len(name) == 0 {
+	if name == "" {
 		return name
 	}
 

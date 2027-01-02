@@ -31,7 +31,7 @@
 namespace driver::labjack::device {
 /// @brief how long a stream read waits before it reads again when no scans have
 /// arrived.
-const auto STREAM_POLL_INTERVAL = x::telem::MILLISECOND;
+inline constexpr auto STREAM_POLL_INTERVAL = x::telem::MILLISECOND;
 
 class Device {
 public:

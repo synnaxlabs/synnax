@@ -134,13 +134,12 @@ Panel struct {
         @index sibling project
         @search
     }
-    name    string        {
-        @doc value         "is a human-readable name for the panel."
-        @index exempt      owner
-        @index sibling     project
+    name    resource.Name {
+        @doc value     "is a human-readable name for the panel."
+        @index exempt  owner
+        @index sibling project
         @index sorted
         @search
-        @validate required
     }
     root    Node = { variant = "leaf", tabs = [] } {
         @doc value "is the root of the panel tree."
@@ -313,6 +312,7 @@ Panel struct {
     @create
     @doc value     "is a tree of visualization tabs in a project."
     @go entry
+    @go imex       schema
     @go marshal
     @go migrate
     @resource type "panel"

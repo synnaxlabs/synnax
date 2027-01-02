@@ -30,6 +30,7 @@ var _ = Describe("Migrations", func() {
 			"msgpack_to_orc",
 			"v62_color_alpha_byte",
 			"v63_color_ref",
+			"v63_trim_names",
 		}))
 	})
 })
