@@ -24,30 +24,32 @@ export interface ExpectListedStatusArgs {
   client: Synnax;
   /** A list that holds the record and includes statuses. */
   list: StatusedList;
-  /** The key of the record in the list. */
-  key: string;
-  /** The status that the record owns. */
-  status: { owner: resource.ID; name: string; details: unknown };
+  /** The record that owns the status. */
+  owner: resource.ID;
+  details: unknown;
 }
 
 const MESSAGE = "Listed record degraded";
 
-/** Sets a warning that the record owns, and expects the watched list to show it. */
+/** Sets a warning that the owner holds, and expects the watched list to show it. */
 export const expectListedStatus = async ({
   client,
   list,
-  key,
-  status,
+  owner,
+  details,
 }: ExpectListedStatusArgs): Promise<void> => {
   onTestFinished(list.onChange(() => {}));
   await list.retrieve();
   await client.statuses.set({
-    ...status,
+    owner,
+    details,
     variant: "warning",
     message: MESSAGE,
     time: TimeStamp.now(),
   });
   await expect
-    .poll(() => list.getCached()?.records.find((r) => r.key === key)?.status?.message)
+    .poll(
+      () => list.getCached()?.records.find((r) => r.key === owner.key)?.status?.message,
+    )
     .toBe(MESSAGE);
 };

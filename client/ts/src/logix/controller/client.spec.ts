@@ -200,12 +200,8 @@ describe("Logix controller", async () => {
           rack: rack.key,
           includeStatus: true,
         }),
-        key: c.key,
-        status: {
-          owner: logix.controller.resourceID(c.key),
-          name: c.name,
-          details: { rack: rack.key, controller: c.key, connected: false },
-        },
+        owner: logix.controller.resourceID(c.key),
+        details: { rack: rack.key, controller: c.key, connected: false },
       });
     });
 

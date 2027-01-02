@@ -121,12 +121,8 @@ describe("TCP server", async () => {
       await expectListedStatus({
         client,
         list: client.tcp.servers.watch({ rack: rack.key, includeStatus: true }),
-        key: s.key,
-        status: {
-          owner: tcp.server.resourceID(s.key),
-          name: s.name,
-          details: { rack: rack.key, server: s.key },
-        },
+        owner: tcp.server.resourceID(s.key),
+        details: { rack: rack.key, server: s.key },
       });
     });
 

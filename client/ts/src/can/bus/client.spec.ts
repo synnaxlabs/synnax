@@ -120,12 +120,8 @@ describe("CAN bus", async () => {
       await expectListedStatus({
         client,
         list: client.can.buses.watch({ rack: rack.key, includeStatus: true }),
-        key: s.key,
-        status: {
-          owner: can.bus.resourceID(s.key),
-          name: s.name,
-          details: { rack: rack.key, bus: s.key },
-        },
+        owner: can.bus.resourceID(s.key),
+        details: { rack: rack.key, bus: s.key },
       });
     });
 

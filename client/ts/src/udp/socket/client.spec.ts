@@ -126,12 +126,8 @@ describe("UDP socket", async () => {
       await expectListedStatus({
         client,
         list: client.udp.sockets.watch({ rack: rack.key, includeStatus: true }),
-        key: s.key,
-        status: {
-          owner: udp.socket.resourceID(s.key),
-          name: s.name,
-          details: { rack: rack.key, socket: s.key },
-        },
+        owner: udp.socket.resourceID(s.key),
+        details: { rack: rack.key, socket: s.key },
       });
     });
 

@@ -256,12 +256,8 @@ describe("LabJack device", async () => {
           rack: rack.key,
           includeStatus: true,
         }),
-        key: d.key,
-        status: {
-          owner: labjack.device.resourceID(d.key),
-          name: "",
-          details: { rack: rack.key, device: d.key },
-        },
+        owner: labjack.device.resourceID(d.key),
+        details: { rack: rack.key, device: d.key },
       });
     });
 

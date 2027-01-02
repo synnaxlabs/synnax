@@ -200,12 +200,8 @@ describe("OPC UA server", async () => {
       await expectListedStatus({
         client,
         list: client.opcua.servers.watch({ rack: rack.key, includeStatus: true }),
-        key: s.key,
-        status: {
-          owner: opcua.server.resourceID(s.key),
-          name: s.name,
-          details: { rack: rack.key, server: s.key, connected: false },
-        },
+        owner: opcua.server.resourceID(s.key),
+        details: { rack: rack.key, server: s.key, connected: false },
       });
     });
 

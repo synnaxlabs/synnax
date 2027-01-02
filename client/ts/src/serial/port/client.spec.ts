@@ -122,12 +122,8 @@ describe("Serial port", async () => {
       await expectListedStatus({
         client,
         list: client.serial.ports.watch({ rack: rack.key, includeStatus: true }),
-        key: s.key,
-        status: {
-          owner: serial.port.resourceID(s.key),
-          name: s.name,
-          details: { rack: rack.key, port: s.key },
-        },
+        owner: serial.port.resourceID(s.key),
+        details: { rack: rack.key, port: s.key },
       });
     });
 

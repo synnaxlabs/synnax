@@ -231,12 +231,8 @@ describe("NI device", async () => {
       await expectListedStatus({
         client,
         list: client.ni.devices.watch({ rack: rack.key, includeStatus: true }),
-        key: d.key,
-        status: {
-          owner: ni.device.resourceID(d.key),
-          name: "",
-          details: { rack: rack.key, device: d.key },
-        },
+        owner: ni.device.resourceID(d.key),
+        details: { rack: rack.key, device: d.key },
       });
     });
 
