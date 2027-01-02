@@ -1,0 +1,163 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/link"
+import "schemas/synnax/replication"
+import "schemas/synnax/resource"
+import "schemas/x/filter"
+import "schemas/x/patch"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/link/replication/policy"
+@py output "client/py/synnax/replication/policy"
+@ts output "client/ts/src/replication/policy"
+
+Key = replication.PolicyKey {
+    @doc value "is the key of a replication policy."
+}
+
+Source struct {
+    core       uuid          {
+        @doc value "is the cluster key of the Core to copy from."
+    }
+    everything bool = false {
+        @doc value "is true to copy every channel of that Core."
+    }
+    targets    resource.ID[] {
+        @doc value """
+            are the projects, channel folders, and channels of that Core to copy. The
+            nearest entry to a channel applies to it.
+        """
+    }
+    except     resource.ID[] {
+        @doc value """
+            are the parts of that Core to leave out. A nearer target inside one of them
+            is copied.
+        """
+    }
+
+    @doc value  "is what a policy copies from one linked Core."
+    @go marshal
+}
+
+Policy struct {
+    key     Key = create {
+        @doc value "is the key of the policy."
+        @key
+    }
+    saved   telem.TimeStamp = 0 {
+        @doc value """
+            is when the policy was last saved. Only the Core sets it, and each save sets
+            a later time. A linked Core does only the newest save that it got.
+        """
+    }
+    every   bool = false {
+        @doc value """
+            is true to also copy everything of each linked Core that the policy does not
+            name, also of one that is linked later.
+        """
+        @patch
+    }
+    cores   Source[]            {
+        @doc value "are the linked Cores to copy from, each at most once."
+        @patch
+    }
+    samples replication.Samples = all {
+        @doc value "is in what detail the samples are copied."
+        @patch
+    }
+
+    action Create {
+        policy Policy
+
+        @doc value """
+            replaces the policy with the given created state. Emitted by the Core when a
+            policy is created; clients never dispatch it.
+        """
+    }
+
+    action Saved {
+        saved telem.TimeStamp
+
+        @doc value """
+            sets when the policy was saved. Emitted by the Core with each change;
+            clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        tells this Core which channels of the linked Cores it keeps a copy of. This Core
+        sends it to each of them, and they make the copies.
+    """
+    @go entry      "replication_policy"
+    @go marshal
+    @go migrate
+    @resource type "replication_policy"
+    @retrieve
+}
+
+Gone struct {
+    key   Key             {
+        @doc value "is the key that the policy had."
+        @key
+    }
+    saved telem.TimeStamp {
+        @doc value "is when a person deleted the policy."
+    }
+
+    @doc value  """
+        is a policy that was deleted. It stays, so that a Core with no connection at
+        that time still hears of it.
+    """
+    @go entry   "gone_replication_policy"
+    @go marshal
+    @go migrate
+    @py omit
+    @ts omit
+}
+
+Details struct {
+    link    link.Key             {
+        @doc value "is the key of the link to the Core that gets the policies."
+    }
+    waiting uint32               {
+        @doc value """
+            is how many policies with something to copy that Core has not got yet, as
+            far as this Core knows since its start.
+        """
+    }
+    answers replication.Answer[] {
+        @doc value """
+            are the answers of that Core that need a person: a part that it does not
+            have, a refused policy, a rule that a person deleted there, one that follows
+            a later save, and one that no policy here asks for.
+        """
+    }
+
+    @doc value """
+        are the details of the status that tells a person how far the policies are on a
+        linked Core.
+    """
+}
+
+Where filter Policy {
+    key
+
+    @doc value         "is a filter that selects replication policies."
+    @go request_output "core/pkg/api/link/replication/policy"
+}

@@ -13,7 +13,13 @@ import type { Notifications } from "@/platform/notifications";
 /** Starts the key of the status of the copies over each link. */
 const REPLICATION_KEY_PREFIX = "replication:";
 
-/** Copies and backups notify only on a problem, on a warning only if it lasts 5 s. */
+/** Starts the key of the status of the replication policies on each link. */
+const POLICIES_KEY_PREFIX = "replication_policies:";
+
+/**
+ * Copies, policies, and backups notify only on a problem, on a warning only if it lasts
+ * 5 s.
+ */
 const COPY_RULE: Notifications.Rule = {
   kind: () => "state",
   warningsDelayed: true,
@@ -28,8 +34,9 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
   descriptionsSilent: true,
 };
 
-/** The notification rules of copies and backups over a link, which no thing owns. */
+/** The notification rules of what goes over a link, which no thing owns. */
 export const NOTIFICATION_KEY_RULES: Notifications.KeyRules = {
   [REPLICATION_KEY_PREFIX]: COPY_RULE,
+  [POLICIES_KEY_PREFIX]: COPY_RULE,
   [CoreLink.BACKUP_KEY_PREFIX]: COPY_RULE,
 };

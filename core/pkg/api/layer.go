@@ -65,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
+	replicationpolicy "github.com/synnaxlabs/synnax/pkg/api/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/api/metrics"
@@ -498,13 +499,21 @@ type Transport struct {
 		linkbackup.DownloadResponse,
 	]
 	LinkBackupDelete        freighter.UnaryServer[linkbackup.DeleteRequest, struct{}]
-	ReplicationRuleCreate   freighter.UnaryServer[replication.CreateRequest, replication.CreateResponse]
 	ReplicationRuleRetrieve freighter.UnaryServer[replication.RetrieveRequest, replication.RetrieveResponse]
 	ReplicationRuleDelete   freighter.UnaryServer[replication.DeleteRequest, struct{}]
-	// ReplicationRuleDispatch applies path actions to a replication rule.
-	ReplicationRuleDispatch freighter.UnaryServer[replication.DispatchRequest, struct{}]
+	// ReplicationTake does what the policies of a linked Core ask of this one.
+	ReplicationTake           freighter.UnaryServer[replication.TakeRequest, replication.TakeResponse]
+	ReplicationPolicyCreate   freighter.UnaryServer[replicationpolicy.CreateRequest, replicationpolicy.CreateResponse]
+	ReplicationPolicyRetrieve freighter.UnaryServer[replicationpolicy.RetrieveRequest, replicationpolicy.RetrieveResponse]
+	ReplicationPolicyDelete   freighter.UnaryServer[replicationpolicy.DeleteRequest, struct{}]
+	// ReplicationPolicyDispatch applies path actions to a replication policy.
+	ReplicationPolicyDispatch freighter.UnaryServer[replicationpolicy.DispatchRequest, struct{}]
 	// ReplicationRulePreview returns what a replication rule would change.
 	ReplicationRulePreview freighter.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]
+	// ReplicationRulePreviewProjects returns where the copies of a rule would go.
+	ReplicationRulePreviewProjects freighter.UnaryServer[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse]
+	// ReplicationRulePreviewPaths returns the paths of the channels that a rule copies.
+	ReplicationRulePreviewPaths freighter.UnaryServer[replication.PreviewPathsRequest, replication.PreviewPathsResponse]
 	// ReplicationRuleApplied returns what the rules of each link do with channels.
 	ReplicationRuleApplied freighter.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]
 	// ReplicationDestinationRetrieve returns what holds for other Cores as a whole.
@@ -788,18 +797,19 @@ type Layer struct {
 	namer  *channel.Namer
 	config config.LayerConfig
 
-	Link            *link.Service
-	LinkBackup      *linkbackup.Service
-	Replication     *replication.Service
-	SiftEnvironment *environment.Service
-	GitRemote       *remote.Service
-	GitUnit         *unit.Service
-	TCPServer       *tcpserver.Service
-	UDPSocket       *udpsocket.Service
-	SerialPort      *serialport.Service
-	CANBus          *canbus.Service
-	WebSocketServer *websocketserver.Service
-	RTSPCamera      *rtspcamera.Service
+	Link              *link.Service
+	LinkBackup        *linkbackup.Service
+	Replication       *replication.Service
+	ReplicationPolicy *replicationpolicy.Service
+	SiftEnvironment   *environment.Service
+	GitRemote         *remote.Service
+	GitUnit           *unit.Service
+	TCPServer         *tcpserver.Service
+	UDPSocket         *udpsocket.Service
+	SerialPort        *serialport.Service
+	CANBus            *canbus.Service
+	WebSocketServer   *websocketserver.Service
+	RTSPCamera        *rtspcamera.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -1174,11 +1184,16 @@ func (l *Layer) BindTo(t Transport) {
 		t.LinkBackupRetrieve,
 		t.LinkBackupDownload,
 		t.LinkBackupDelete,
-		t.ReplicationRuleCreate,
 		t.ReplicationRuleRetrieve,
 		t.ReplicationRuleDelete,
-		t.ReplicationRuleDispatch,
+		t.ReplicationTake,
+		t.ReplicationPolicyCreate,
+		t.ReplicationPolicyRetrieve,
+		t.ReplicationPolicyDelete,
+		t.ReplicationPolicyDispatch,
 		t.ReplicationRulePreview,
+		t.ReplicationRulePreviewProjects,
+		t.ReplicationRulePreviewPaths,
 		t.ReplicationRuleApplied,
 		t.ReplicationDestinationRetrieve,
 		t.ReplicationDestinationSet,
@@ -1775,14 +1790,23 @@ func (l *Layer) BindTo(t Transport) {
 	// REPLICATION
 	bind.Create(
 		l.binder,
-		t.ReplicationRuleCreate,
-		l.Replication.Create,
-		l.Replication.Replay(),
+		t.ReplicationPolicyCreate,
+		l.ReplicationPolicy.Create,
+		l.ReplicationPolicy.Replay(),
 	)
+	bind.Retrieve(l.binder, t.ReplicationPolicyRetrieve, l.ReplicationPolicy.Retrieve)
+	t.ReplicationPolicyDelete.BindHandler(
+		bind.Write(l.binder, l.ReplicationPolicy.Delete),
+	)
+	t.ReplicationPolicyDispatch.BindHandler(
+		bind.Write(l.binder, l.ReplicationPolicy.Dispatch),
+	)
+	t.ReplicationTake.BindHandler(l.Replication.Take)
 	bind.Retrieve(l.binder, t.ReplicationRuleRetrieve, l.Replication.Retrieve)
 	t.ReplicationRuleDelete.BindHandler(bind.Write(l.binder, l.Replication.Delete))
-	t.ReplicationRuleDispatch.BindHandler(bind.Write(l.binder, l.Replication.Dispatch))
 	t.ReplicationRulePreview.BindHandler(l.Replication.Preview)
+	t.ReplicationRulePreviewProjects.BindHandler(l.Replication.PreviewProjects)
+	t.ReplicationRulePreviewPaths.BindHandler(l.Replication.PreviewPaths)
 	bind.Retrieve(l.binder, t.ReplicationRuleApplied, l.Replication.Applied)
 	bind.Retrieve(
 		l.binder,
@@ -1992,6 +2016,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			svcchannel.MirrorTables(),
 			git.MirrorTables(),
 			auth.MirrorTables(),
+			replication.MirrorTables(),
 		),
 		Compound:  calculation.CompoundTables(),
 		Vouched:   secret.Vouched(cfg.Service.Certificate),
@@ -2402,11 +2427,20 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.Replication, err = replication.NewService(replication.ServiceConfig{
 		Replication: cfg.Service.Replication,
 		Runtime:     cfg.Service.ReplicationRuntime,
+		ClusterKey:  cfg.Distribution.Identity.Key,
 		Link:        cfg.Service.Link,
 		Status:      cfg.Service.Status,
 		DB:          cfg.Distribution.DB,
 		RBAC:        cfg.Service.RBAC,
 	}); err != nil {
+		return nil, err
+	}
+	if l.ReplicationPolicy, err = replicationpolicy.NewService(
+		replicationpolicy.ServiceConfig{
+			Policy: cfg.Service.ReplicationPolicy,
+			RBAC:   cfg.Service.RBAC,
+		},
+	); err != nil {
 		return nil, err
 	}
 	if l.GitRemote, err = remote.NewService(remote.ServiceConfig{

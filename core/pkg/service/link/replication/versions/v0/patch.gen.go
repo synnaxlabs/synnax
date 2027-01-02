@@ -14,27 +14,6 @@ package v0
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
-func (r *Rule) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "everything":
-		return patch.Value(&r.Everything, c.Next())
-	case "targets":
-		return patch.List(&r.Targets, c.Next())
-	case "except":
-		return patch.List(&r.Except, c.Next())
-	case "samples":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&r.Samples, c, func(def *Rule) {
-				r.Samples = def.Samples
-			})
-		}
-		return r.Samples.Patch(c)
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (s *Samples) Patch(c patch.Cursor) error {
 	switch v := s.Variant.(type) {
 	case AllSamples:

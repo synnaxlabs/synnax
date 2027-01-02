@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -656,9 +656,19 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/retention/rule/applied",
 			),
 			Entry(
-				"unary replication rule create",
+				"unary replication policy create",
 				http.MethodPost,
-				"/api/v1/link/replication/rule/create",
+				"/api/v1/link/replication/policy/create",
+			),
+			Entry(
+				"unary replication policy dispatch",
+				http.MethodPost,
+				"/api/v1/link/replication/policy/dispatch",
+			),
+			Entry(
+				"unary replication take",
+				http.MethodPost,
+				"/api/v1/link/replication/take",
 			),
 			Entry(
 				"unary replication rule preview",

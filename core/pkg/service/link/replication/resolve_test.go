@@ -10,6 +10,7 @@
 package replication_test
 
 import (
+	"context"
 	"strings"
 	"uuid"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
@@ -65,7 +67,7 @@ var _ = Describe("Resolve", func() {
 		if r.Everything = target.IsZero(); !r.Everything {
 			r.Targets = []resource.ID{target}
 		}
-		Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+		Expect(Store(ctx, svc, tx, &r)).To(Succeed())
 		return r.Key
 	}
 
@@ -115,7 +117,7 @@ var _ = Describe("Resolve", func() {
 				To(Succeed())
 			create(ctx, plant, group.ResourceID(rig), every())
 			Expect(lo.Keys(copied(ctx))).To(ConsistOf(inRig, inMotor))
-			Expect(svc.NewWriter(tx).Create(ctx, &replication.Rule{
+			Expect(Store(ctx, svc, tx, &replication.Rule{
 				Link: plant, Targets: []resource.ID{channel.ResourceID(moved.Key())},
 				Samples: every(),
 			})).To(beInvalid(moved.Name + " cannot be copied. It is a metric"))
@@ -155,7 +157,7 @@ var _ = Describe("Resolve", func() {
 		})
 
 		It("Should let the nearest entry of one rule decide", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Create(ctx, &replication.Rule{
+			Expect(Store(ctx, svc, tx, &replication.Rule{
 				Link: plant, Everything: true, Samples: every(),
 				Targets: []resource.ID{channel.ResourceID(inMotor)},
 				Except: []resource.ID{
@@ -177,7 +179,7 @@ var _ = Describe("Resolve", func() {
 				},
 				Except: []resource.ID{group.ResourceID(motor)},
 			}
-			Expect(svc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+			Expect(Store(ctx, svc, tx, &r)).To(Succeed())
 			Expect(core.Group.NewWriter(tx).
 				SetParent(ctx, new(group.ResourceID(tanks)), motor)).To(Succeed())
 			Expect(copied(ctx)).To(Equal(map[channel.Key]replication.Samples{
@@ -271,7 +273,71 @@ var _ = Describe("Resolve", func() {
 		})
 	})
 
+	Describe("PreviewPaths", func() {
+		// rule is a draft for everything.
+		rule := func() replication.Rule {
+			return replication.Rule{
+				Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+			}
+		}
+		nameOf := func(ctx SpecContext, key channel.Key) string {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(core.Channel.NewRetrieve().
+				Where(channel.MatchKeys(key)).
+				Entry(&ch).
+				Exec(ctx, tx)).To(Succeed())
+			return ch.Name
+		}
+
+		It("Should give the paths of the projects it is asked for", func(
+			ctx SpecContext,
+		) {
+			empty := project.Project{Name: "Tank farm"}
+			Expect(core.Project.NewWriter(tx).Create(ctx, &empty)).To(Succeed())
+			other := empty.Key
+			Expect(svc.PreviewPaths(
+				ctx, tx, rule(), []*project.Key{&engine, nil, &other},
+			)).To(HaveExactElements(
+				replication.ProjectPaths{Project: &engine, Paths: []string{
+					"Vibration rig." + nameOf(ctx, inRig),
+					"Vibration rig.Motor." + nameOf(ctx, inMotor),
+					nameOf(ctx, inEngine),
+				}},
+				replication.ProjectPaths{Paths: []string{nameOf(ctx, global)}},
+				replication.ProjectPaths{Project: &other, Paths: []string{}},
+			))
+		})
+
+		It("Should leave out what a nearer rule copies", func(ctx SpecContext) {
+			create(ctx, plant, group.ResourceID(motor), every())
+			r := rule()
+			r.Except = []resource.ID{project.ResourceID(engine)}
+			Expect(svc.PreviewPaths(ctx, tx, r, []*project.Key{&engine})).
+				To(HaveExactElements(HaveField("Paths", BeEmpty())))
+			Expect(svc.PreviewPaths(ctx, tx, rule(), []*project.Key{&engine})).
+				To(HaveExactElements(HaveField("Paths", HaveLen(2))))
+		})
+
+		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
+			r := rule()
+			r.Link = uuid.New()
+			Expect(svc.PreviewPaths(ctx, tx, r, []*project.Key{nil})).Error().
+				To(beInvalid("link: "))
+		})
+	})
+
 	Describe("Draft", func() {
+		policyOf := func(ctx context.Context, key replication.Key) replication.PolicyKey {
+			GinkgoHelper()
+			var r replication.Rule
+			Expect(svc.NewRetrieve().
+				Where(replication.MatchKeys(key)).
+				Entry(&r).
+				Exec(ctx, tx)).To(Succeed())
+			return r.Policy
+		}
+
 		It("Should give one change for each way that channels are copied now", func(
 			ctx SpecContext,
 		) {
@@ -283,7 +349,9 @@ var _ = Describe("Resolve", func() {
 			p, keys := MustSucceed2(svc.Draft(
 				ctx,
 				tx,
-				replication.Rule{Link: plant, Everything: true, Samples: every()},
+				replication.Rule{
+					Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+				},
 			))
 			Expect(p).To(Equal(replication.Preview{
 				Changes: []replication.Change{{Channels: 1}},
@@ -292,6 +360,7 @@ var _ = Describe("Resolve", func() {
 			Expect(p.Nearer).To(ConsistOf(whole, own))
 			Expect(keys).To(ConsistOf(global))
 			p, keys = MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
+				Policy:  uuid.New(),
 				Link:    plant,
 				Targets: []resource.ID{group.ResourceID(rig)},
 				Samples: every(),
@@ -316,10 +385,11 @@ var _ = Describe("Resolve", func() {
 					channel.ResourceID(global), channel.ResourceID(inMotor),
 				},
 			}
-			Expect(svc.NewWriter(tx).Create(ctx, &second)).To(Succeed())
+			Expect(Store(ctx, svc, tx, &second)).To(Succeed())
 			create(ctx, plant, channel.ResourceID(createChannel(ctx, tx, nil)), every())
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Link: plant, Samples: every(), Targets: []resource.ID{
+				Policy: uuid.New(),
+				Link:   plant, Samples: every(), Targets: []resource.ID{
 					project.ResourceID(engine), group.ResourceID(motor),
 				},
 			}))
@@ -333,7 +403,13 @@ var _ = Describe("Resolve", func() {
 			create(ctx, cloud, resource.ID{}, every())
 			own := create(ctx, plant, resource.ID{}, every(), group.ResourceID(rig))
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Key: own, Link: plant, Everything: true, Samples: every(),
+				Policy: policyOf(
+					ctx,
+					own,
+				),
+				Link:       plant,
+				Everything: true,
+				Samples:    every(),
 			}))
 			Expect(p).To(Equal(replication.Preview{Changes: []replication.Change{
 				{Channels: 2},
@@ -347,8 +423,8 @@ var _ = Describe("Resolve", func() {
 		) {
 			own := create(ctx, plant, resource.ID{}, every())
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Key:  own,
-				Link: plant, Everything: true,
+				Policy: policyOf(ctx, own),
+				Link:   plant, Everything: true,
 				Except:  []resource.ID{group.ResourceID(rig)},
 				Samples: every(),
 			}))
@@ -373,7 +449,7 @@ var _ = Describe("Resolve", func() {
 				ctx, new(project.ResourceID(engine)), motor,
 			)).To(Succeed())
 			p, keys := MustSucceed2(svc.Draft(ctx, tx, replication.Rule{
-				Key:     own,
+				Policy:  policyOf(ctx, own),
 				Link:    plant,
 				Targets: []resource.ID{group.ResourceID(rig)},
 				Except:  []resource.ID{group.ResourceID(motor)},
@@ -392,6 +468,7 @@ var _ = Describe("Resolve", func() {
 			ctx SpecContext,
 		) {
 			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
+				Policy:     uuid.New(),
 				Link:       plant,
 				Everything: true,
 				Except:     []resource.ID{group.ResourceID(uuid.New())},
@@ -406,13 +483,16 @@ var _ = Describe("Resolve", func() {
 			MustSucceed2(svc.Draft(
 				ctx,
 				tx,
-				replication.Rule{Link: plant, Everything: true, Samples: every()},
+				replication.Rule{
+					Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+				},
 			))
 			Expect(svc.NewRetrieve().Count(ctx, tx)).To(BeZero())
 		})
 
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
 			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
+				Policy:     uuid.New(),
 				Link:       plant,
 				Everything: true,
 				Samples:    reduced(0, telem.AggregationMinMax),
@@ -422,17 +502,27 @@ var _ = Describe("Resolve", func() {
 			Expect(keys).To(BeEmpty())
 		})
 
-		DescribeTable("Should refuse, as a save does,",
+		It("Should refuse the folder of the metrics", func(ctx SpecContext) {
+			Expect(svc.ResolveDraft(ctx, tx, replication.Rule{
+				Policy: uuid.New(), Link: plant, Samples: every(),
+				Targets: []resource.ID{group.ResourceID(core.Metrics.Folder())},
+			})).Error().To(beInvalid(
+				"targets.0: the metrics of a Core are never copied",
+			))
+		})
+
+		DescribeTable("Should refuse",
 			func(ctx SpecContext, r func() replication.Rule, path string) {
-				refusal := SatisfyAll(beInvalid(path), beInvalid("does not exist"))
 				p, keys, err := svc.Draft(ctx, tx, r())
-				Expect(err).To(refusal)
+				Expect(err).To(
+					SatisfyAll(beInvalid(path), beInvalid("does not exist")),
+				)
 				Expect(p).To(BeZero())
 				Expect(keys).To(BeEmpty())
-				Expect(svc.NewWriter(tx).Create(ctx, new(r()))).To(refusal)
 			},
 			Entry("a link that does not exist", func() replication.Rule {
 				return replication.Rule{
+					Policy:     uuid.New(),
 					Link:       uuid.New(),
 					Everything: true,
 					Samples:    every(),
@@ -440,7 +530,8 @@ var _ = Describe("Resolve", func() {
 			}, "link: "),
 			Entry("a target that does not exist", func() replication.Rule {
 				return replication.Rule{
-					Link: plant, Targets: []resource.ID{group.ResourceID(uuid.New())},
+					Policy: uuid.New(), Link: plant,
+					Targets: []resource.ID{group.ResourceID(uuid.New())},
 					Samples: every(),
 				}
 			}, "targets.0: "),

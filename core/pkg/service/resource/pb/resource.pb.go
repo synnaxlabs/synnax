@@ -93,6 +93,7 @@ const (
 	Type_TYPE_CORE_LINK               Type = 56
 	Type_TYPE_REPLICATION_RULE        Type = 57
 	Type_TYPE_REPLICATION_DESTINATION Type = 58
+	Type_TYPE_REPLICATION_POLICY      Type = 59
 )
 
 // Enum value maps for Type.
@@ -155,6 +156,7 @@ var (
 		56: "TYPE_CORE_LINK",
 		57: "TYPE_REPLICATION_RULE",
 		58: "TYPE_REPLICATION_DESTINATION",
+		59: "TYPE_REPLICATION_POLICY",
 	}
 	Type_value = map[string]int32{
 		"TYPE_ARC":                     0,
@@ -214,6 +216,7 @@ var (
 		"TYPE_CORE_LINK":               56,
 		"TYPE_REPLICATION_RULE":        57,
 		"TYPE_REPLICATION_DESTINATION": 58,
+		"TYPE_REPLICATION_POLICY":      59,
 	}
 )
 
@@ -314,7 +317,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\x80\t\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\x9d\t\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -381,7 +384,8 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\x0fTYPE_ARC_FOLDER\x107\x12\x12\n" +
 	"\x0eTYPE_CORE_LINK\x108\x12\x19\n" +
 	"\x15TYPE_REPLICATION_RULE\x109\x12 \n" +
-	"\x1cTYPE_REPLICATION_DESTINATION\x10:\"\x04\b\x0f\x10\x0f\"\x04\b \x10 B\xcc\x01\n" +
+	"\x1cTYPE_REPLICATION_DESTINATION\x10:\x12\x1b\n" +
+	"\x17TYPE_REPLICATION_POLICY\x10;\"\x04\b\x0f\x10\x0f\"\x04\b \x10 B\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (

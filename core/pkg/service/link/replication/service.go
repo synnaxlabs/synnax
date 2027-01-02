@@ -88,6 +88,7 @@ type Service struct {
 	table        *gorp.Table[Key, *Rule]
 	indexes      indexes
 	destinations *gorp.Table[link.Key, *Destination]
+	taken        *gorp.Table[PolicyKey, *Taken]
 	state        *actions.State[Key, Action]
 }
 
@@ -120,6 +121,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.destinations) {
 		return nil, err
 	}
+	if s.taken, err = openTaken(ctx, cfg.DB, cfg.Instrumentation); !ok(err, s.taken) {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -134,18 +138,13 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Rule] {
 // Actions returns the action batches that Writer attaches to its transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
-// Idempotency returns the idempotency index of rules.
-func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] {
-	return s.table.Idempotency()
-}
-
 // NewRetrieve opens a query for rules.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
 }
 
-// NewWriter opens a Writer that creates, changes, and deletes rules, and sets
-// destinations, in tx.
+// NewWriter opens a Writer that does the orders of other Cores, deletes rules, and
+// sets destinations, in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx, dispatcher: s.state.Dispatcher()}
 }

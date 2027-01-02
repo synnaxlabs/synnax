@@ -1,0 +1,93 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/replication/v0"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/telem/v0"
+
+Key = replication.PolicyKey {
+    @doc value "is the key of a replication policy."
+}
+
+Source struct {
+    core       uuid          {
+        @doc value         "is the cluster key of the Core to copy from."
+        @validate required
+    }
+    everything bool = false {
+        @doc value "is true to copy every channel of that Core."
+    }
+    targets    resource.ID[] {
+        @doc value """
+            are the projects, channel folders, and channels of that Core to copy. The
+            nearest entry to a channel applies to it.
+        """
+    }
+    except     resource.ID[] {
+        @doc value """
+            are the parts of that Core to leave out. A nearer target inside one of them
+            is copied.
+        """
+    }
+
+    @doc value  "is what a policy copies from one linked Core."
+    @go marshal
+}
+
+Policy struct {
+    key     Key = create {
+        @doc value "is the key of the policy."
+        @key
+    }
+    saved   telem.TimeStamp = 0 {
+        @doc value """
+            is when the policy was last saved. Only the Core sets it, and each save sets
+            a later time. A linked Core does only the newest save that it got.
+        """
+    }
+    every   bool = false {
+        @doc value """
+            is true to also copy everything of each linked Core that the policy does not
+            name, also of one that is linked later.
+        """
+    }
+    cores   Source[]            {
+        @doc value "are the linked Cores to copy from, each at most once."
+    }
+    samples replication.Samples = all {
+        @doc value "is in what detail the samples are copied."
+    }
+
+    @doc value     """
+        tells this Core which channels of the linked Cores it keeps a copy of. This Core
+        sends it to each of them, and they make the copies.
+    """
+    @go entry      "replication_policy"
+    @go marshal
+    @go migrate
+    @resource type "replication_policy"
+}
+
+Gone struct {
+    key   Key             {
+        @doc value "is the key that the policy had."
+        @key
+    }
+    saved telem.TimeStamp {
+        @doc value "is when a person deleted the policy."
+    }
+
+    @doc value  """
+        is a policy that was deleted. It stays, so that a Core with no connection at
+        that time still hears of it.
+    """
+    @go entry   "gone_replication_policy"
+    @go marshal
+    @go migrate
+}

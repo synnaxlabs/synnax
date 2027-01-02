@@ -32,6 +32,10 @@ func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeReplicationRule, Key: k.String()}
 }
 
+// MirrorTables returns the names of the tables that go with a link and that no person
+// changes.
+func MirrorTables() []string { return []string{takenTableName} }
+
 // FolderEntries returns what a delete of the channel folders does to the rules, as seen
 // by snap: a rule that copies one of folders, or leaves one out, no longer names it.
 func (s *Service) FolderEntries(

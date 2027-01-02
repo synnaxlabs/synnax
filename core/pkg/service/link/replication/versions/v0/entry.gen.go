@@ -29,3 +29,9 @@ func (Destination) CustomTypeName() string { return "replication_destination" }
 
 // GorpKey implements gorp.Entry.
 func (d Destination) GorpKey() Key { return d.Link }
+
+// CustomTypeName returns the name of the Gorp table that stores Taken.
+func (Taken) CustomTypeName() string { return "replication_taken" }
+
+// GorpKey implements gorp.Entry.
+func (t Taken) GorpKey() PolicyKey { return t.Policy }

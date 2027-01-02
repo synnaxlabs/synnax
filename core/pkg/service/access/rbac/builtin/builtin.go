@@ -138,6 +138,7 @@ var linkObjects = append(
 var replicationObjects = []resource.ID{
 	{Type: resource.TypeReplicationRule},
 	{Type: resource.TypeReplicationDestination},
+	{Type: resource.TypeReplicationPolicy},
 }
 
 var (

@@ -284,6 +284,30 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
+			"Owner replication policies",
+			"Owner Link Access",
+			resource.TypeReplicationPolicy,
+			access.AllActions,
+		),
+		Entry(
+			"Engineer replication policies",
+			"Engineer Replication Access",
+			resource.TypeReplicationPolicy,
+			access.AllActions,
+		),
+		Entry(
+			"Operator replication policies",
+			"Operator Link View Access",
+			resource.TypeReplicationPolicy,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer replication policies",
+			"Viewer Link View Access",
+			resource.TypeReplicationPolicy,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
 			"Driver ICDs",
 			"Driver ICD View Access",
 			resource.TypeICD,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -170,6 +170,9 @@ Type enum {
     }
     replication_destination = "replication_destination" {
         @doc value "identifies what holds for all copies on a linked Core."
+    }
+    replication_policy      = "replication_policy" {
+        @doc value "is a policy for the copies of linked Cores on this Core."
     }
 
     @doc value             "is the type of the resource."

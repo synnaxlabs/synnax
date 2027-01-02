@@ -11,53 +11,22 @@
 
 package replication
 
-import (
-	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/union"
-)
+import "github.com/synnaxlabs/x/union"
 
-const (
-	// ActionTypeCreate is the Type of an Action that carries CreatePayload.
-	ActionTypeCreate = "create"
-	// ActionTypeSet is the Type of an Action that carries SetPayload.
-	ActionTypeSet = "set"
-	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
-	ActionTypeRemove = "remove"
-	// ActionTypeInsert is the Type of an Action that carries InsertPayload.
-	ActionTypeInsert = "insert"
-	// ActionTypeMove is the Type of an Action that carries MovePayload.
-	ActionTypeMove = "move"
-)
+// ActionTypeCreate is the Type of an Action that carries CreatePayload.
+const ActionTypeCreate = "create"
 
-// CreatePayload replaces the rule with the given created state. Emitted by the Core
-// when a rule is created; clients never dispatch it.
+// CreatePayload replaces the rule with the given state. Emitted by the Core when it
+// does an order of a policy; clients never dispatch it.
 type CreatePayload struct {
 	Rule Rule `json:"rule" msgpack:"rule"`
 }
-
-// SetPayload replaces the value at a path. It creates the absent objects on the path,
-// and does nothing when the path goes through a missing list entry.
-type SetPayload patch.Set
-
-// RemovePayload removes an entry from a list or a field from an object.
-type RemovePayload patch.Remove
-
-// InsertPayload adds an entry to a list. It does nothing when an entry with the same
-// key exists.
-type InsertPayload patch.Insert
-
-// MovePayload moves an entry in a list. It does nothing when the entry is missing.
-type MovePayload patch.Move
 
 // Action is a discriminated union for all Rule mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
 	Type   string         `json:"type" msgpack:"type"`
 	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -73,26 +42,6 @@ func Reduce(state Rule, actions ...Action) (Rule, error) {
 				return Rule{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Create.Handle(state)
-		case ActionTypeSet:
-			if a.Set == nil {
-				return Rule{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.Set.Handle(state)
-		case ActionTypeRemove:
-			if a.Remove == nil {
-				return Rule{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.Remove.Handle(state)
-		case ActionTypeInsert:
-			if a.Insert == nil {
-				return Rule{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.Insert.Handle(state)
-		case ActionTypeMove:
-			if a.Move == nil {
-				return Rule{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.Move.Handle(state)
 		default:
 			return Rule{}, union.UnknownVariant(a.Type)
 		}
@@ -106,24 +55,4 @@ func Reduce(state Rule, actions ...Action) (Rule, error) {
 // NewCreateAction wraps a CreatePayload in an Action envelope.
 func NewCreateAction(p CreatePayload) Action {
 	return Action{Type: ActionTypeCreate, Create: &p}
-}
-
-// NewSetAction wraps a SetPayload in an Action envelope.
-func NewSetAction(p SetPayload) Action {
-	return Action{Type: ActionTypeSet, Set: &p}
-}
-
-// NewRemoveAction wraps a RemovePayload in an Action envelope.
-func NewRemoveAction(p RemovePayload) Action {
-	return Action{Type: ActionTypeRemove, Remove: &p}
-}
-
-// NewInsertAction wraps a InsertPayload in an Action envelope.
-func NewInsertAction(p InsertPayload) Action {
-	return Action{Type: ActionTypeInsert, Insert: &p}
-}
-
-// NewMoveAction wraps a MovePayload in an Action envelope.
-func NewMoveAction(p MovePayload) Action {
-	return Action{Type: ActionTypeMove, Move: &p}
 }

@@ -131,6 +131,8 @@ type Copied struct {
 	channel.Channel
 	// Path is where the channel sits.
 	Path channel.Path
+	// Rule is the key of the rule that copies the channel.
+	Rule Key
 	// Samples is in what detail the other Core gets the samples.
 	Samples Samples
 }
@@ -157,6 +159,77 @@ func (s *Service) Resolve(
 	if err != nil {
 		return Resolution{}, err
 	}
+	return s.resolve(ctx, snap, stored)
+}
+
+// ResolveDraft returns what r alone would copy after a save, as seen by snap. It stores
+// nothing. r takes the place of the stored rule of its policy, and the other rules of
+// its link keep what they are nearer to. ResolveDraft returns the validation errors
+// that a save of r returns.
+func (s *Service) ResolveDraft(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Rule,
+) (Resolution, error) {
+	others, own, err := s.draft(ctx, snap, r)
+	if err != nil {
+		return Resolution{}, err
+	}
+	if err = s.checkDraft(ctx, snap, r, own); err != nil {
+		return Resolution{}, err
+	}
+	r.Key = uuid.New()
+	res, err := s.resolve(ctx, snap, append(others, r))
+	res.Copied = lo.Filter(res.Copied, func(c Copied, _ int) bool {
+		return c.Rule == r.Key
+	})
+	return res, err
+}
+
+// PreviewPaths returns the path of each channel that r alone would copy after a save,
+// as seen by snap: one answer for each of projects, in their order, where nil is the
+// Global tier. It returns the errors of ResolveDraft.
+func (s *Service) PreviewPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Rule,
+	projects []*project.Key,
+) ([]ProjectPaths, error) {
+	res, err := s.ResolveDraft(ctx, snap, r)
+	if err != nil {
+		return nil, err
+	}
+	paths := make(map[project.Key][]channel.Path)
+	for _, c := range res.Copied {
+		paths[c.Path.Project] = append(paths[c.Path.Project], c.Path)
+	}
+	return lo.Map(projects, func(p *project.Key, _ int) ProjectPaths {
+		return ProjectPaths{
+			Project: p, Paths: channel.PathTexts(paths[lo.FromPtr(p)]),
+		}
+	}), nil
+}
+
+// draft returns the stored rules of the link of r, split into those that stay after a
+// save of r and those that r takes the place of.
+func (s *Service) draft(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Rule,
+) (others, own []Rule, err error) {
+	stored, err := s.rulesOf(ctx, snap, r.Link)
+	others, own = lo.FilterReject(stored, func(o Rule, _ int) bool {
+		return o.Policy != r.Policy
+	})
+	return others, own, err
+}
+
+// resolve returns what stored, the rules of one link, copy.
+func (s *Service) resolve(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	stored []Rule,
+) (Resolution, error) {
 	channels, paths, err := s.channels(ctx, snap)
 	if err != nil {
 		return Resolution{}, err
@@ -170,9 +243,9 @@ func (s *Service) Resolve(
 	for i, ch := range channels {
 		out, r := s.outcome(rules, ch, paths[i])
 		if _, ok := out.Variant.(CopiedOutcome); ok {
-			res.Copied = append(
-				res.Copied, Copied{Channel: ch, Path: paths[i], Samples: r.Samples},
-			)
+			res.Copied = append(res.Copied, Copied{
+				Channel: ch, Path: paths[i], Rule: r.Key, Samples: r.Samples,
+			})
 		}
 	}
 	return res, nil
@@ -285,19 +358,16 @@ func (s *Service) Covers(
 
 // Draft returns what a save of r would change, as seen by snap, without the sizes, and
 // the channels that r would copy. It stores nothing. r takes the place of the stored
-// rule with its key. Draft returns the validation errors that a save of r returns.
+// rule of its policy. Draft returns the validation errors that a save of r returns.
 func (s *Service) Draft(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	r Rule,
 ) (Preview, channel.Keys, error) {
-	stored, err := s.rulesOf(ctx, snap, r.Link)
+	others, own, err := s.draft(ctx, snap, r)
 	if err != nil {
 		return Preview{}, nil, err
 	}
-	others, own := lo.FilterReject(stored, func(o Rule, _ int) bool {
-		return o.Key != r.Key
-	})
 	if err = s.checkDraft(ctx, snap, r, own); err != nil {
 		return Preview{}, nil, err
 	}
@@ -308,7 +378,7 @@ func (s *Service) Draft(
 		return Preview{}, nil, err
 	}
 	var (
-		now     = newByTarget(stored)
+		now     = newByTarget(slices.Concat(others, own))
 		then    = newByTarget(append(others, r))
 		changes = make(map[Key]*Change)
 		p       Preview

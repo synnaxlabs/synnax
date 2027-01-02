@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -28,82 +27,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates, changes, and deletes replication rules, and sets destinations.
+// Writer deletes replication rules, does the orders of other Cores that make them, and
+// sets destinations.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
 	dispatcher actions.Dispatcher[Key, Action]
-}
-
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// broadcasts it emits, so the client that sent the write recognizes its own echo.
-func (w Writer) WithDispatchKey(dispatchKey string) Writer {
-	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
-	return w
-}
-
-// Create creates the rule, and gives it a key when it has none. The commit carries a
-// create action that holds the rule. Create returns an error wrapping
-// validate.ErrValidation in these cases:
-//   - A rule has the key, or another rule of the link has one of the targets, or copies
-//     everything as this one does.
-//   - The link, a target, or an entry of Except does not exist.
-//   - The rule names nothing to copy, or has a target or an entry of Except twice.
-//   - A target is a folder of another type than channels, or a channel that no rule can
-//     copy.
-//   - An entry of Except is a target, or is inside none of them.
-//   - The rate of samples gives no slot of time.
-func (w Writer) Create(ctx context.Context, r *Rule) error {
-	if r.Key == uuid.Nil() {
-		r.Key = uuid.New()
-	}
-	if err := w.svc.check(ctx, w.tx, *r); err != nil {
-		return err
-	}
-	if err := w.svc.table.NewCreate().
-		Exclusive().
-		Entry(r).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Rule: *r}))
-	return nil
-}
-
-// CreateMany creates the rules, as Create does.
-func (w Writer) CreateMany(ctx context.Context, rules *[]Rule) error {
-	for i := range *rules {
-		if err := w.Create(ctx, &(*rules)[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Apply applies the actions to the rule with the given key and attaches them to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
-// returns an error wrapping validate.ErrValidation when only the Core sends an action
-// or the result is not valid, and an error wrapping query.ErrNotFound when no rule has
-// the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.svc.table.
-		NewUpdate().
-		Where(gorp.MatchKeys[Key, *Rule](key)).
-		ChangeErr(func(_ gorp.Context, r *Rule) (*Rule, error) {
-			next, err := Reduce(*r, acts...)
-			if err != nil {
-				return nil, err
-			}
-			if err := w.svc.check(ctx, w.tx, next, *r); err != nil {
-				return nil, err
-			}
-			return &next, nil
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
 }
 
 // Delete deletes the rules with the given keys. The other Core keeps its copies. Delete
@@ -115,8 +44,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 }
 
 // check returns a validation error when r cannot be saved, for each reason but those
-// that the store finds. stored is the rule whose place r takes, if any. check accepts
-// what it names already, since a move can put that where no new rule can name it.
+// that the store finds. check accepts the parts of stored as they are, since a move can
+// put them where no new rule can name them.
 func (s *Service) check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -126,7 +55,7 @@ func (s *Service) check(
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	if err := checkSamples(r.Samples); err != nil {
+	if err := CheckSamples(r.Samples); err != nil {
 		return err
 	}
 	if err := s.checkTargets(ctx, snap, r, stored); err != nil {
@@ -143,8 +72,8 @@ func (s *Service) check(
 func copiesNothing(r Rule) bool { return !r.Everything && len(r.Targets) == 0 }
 
 // checkTargets returns a validation error when r names nothing to copy, unless stored
-// does not either, and for the first target that is in the list twice, that another
-// rule of the link has, or that is new and that no rule can copy.
+// does not either, and for the first target that is in the list twice, or that is new
+// and that no rule can copy.
 func (s *Service) checkTargets(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -157,29 +86,7 @@ func (s *Service) checkTargets(
 			"targets",
 		)
 	}
-	rules, err := s.rulesOf(ctx, snap, r.Link)
-	if err != nil {
-		return err
-	}
-	var (
-		taken = make(set.Set[resource.ID])
-		had   = make(set.Set[resource.ID])
-	)
-	for _, o := range rules {
-		if o.Key == r.Key {
-			continue
-		}
-		taken.Add(o.Targets...)
-		if r.Everything && o.Everything {
-			return validate.PathedError(
-				errors.Wrap(
-					validate.ErrValidation,
-					"the link already has a policy for everything",
-				),
-				"everything",
-			)
-		}
-	}
+	had := make(set.Set[resource.ID])
 	for _, o := range stored {
 		had.Add(o.Targets...)
 	}
@@ -189,10 +96,6 @@ func (s *Service) checkTargets(
 		switch {
 		case seen.Contains(id):
 			err = errors.Wrap(validate.ErrValidation, "must not be in the list twice")
-		case taken.Contains(id):
-			err = errors.Wrap(
-				validate.ErrValidation, "the link already has a policy for this target",
-			)
 		case !had.Contains(id):
 			err = s.checkTarget(ctx, snap, id)
 		}
@@ -204,9 +107,37 @@ func (s *Service) checkTargets(
 	return nil
 }
 
-// checkSamples returns a validation error when no slot of time has the length that the
+// CheckParts returns a validation error for the first entry of targets or except that
+// is no key of a project, a folder, or a channel. It does not look for the part.
+func CheckParts(targets, except []resource.ID) error {
+	check := func(field string, ids []resource.ID) error {
+		for i, id := range ids {
+			var err error
+			switch {
+			case id.Type == resource.TypeChannel:
+				_, err = channel.ParseKey(id.Key)
+			case id.Type == resource.TypeGroup, id.Type == resource.TypeProject:
+				_, err = resource.ParseUUIDKey(id)
+			default:
+				err = errors.Wrap(
+					validate.ErrValidation, "must be a project, a folder, or a channel",
+				)
+			}
+			if err != nil {
+				return validate.PathedError(err, field, strconv.Itoa(i))
+			}
+		}
+		return nil
+	}
+	if err := check("targets", targets); err != nil {
+		return err
+	}
+	return check("except", except)
+}
+
+// CheckSamples returns a validation error when no slot of time has the length that the
 // rate of samples gives.
-func checkSamples(s Samples) error {
+func CheckSamples(s Samples) error {
 	if _, ok := SlotOf(s); ok {
 		return nil
 	}
@@ -254,7 +185,7 @@ func (s *Service) checkTarget(
 		}
 		if s.isInMetrics(paths[key]) {
 			return errors.Wrap(
-				validate.ErrValidation, "the metrics of this Core stay on this Core",
+				validate.ErrValidation, "the metrics of a Core are never copied",
 			)
 		}
 	}

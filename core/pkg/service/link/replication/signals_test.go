@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -71,7 +72,7 @@ var _ = Describe("Signals", Ordered, func() {
 		func(
 			ctx SpecContext,
 			name string,
-			write func(context.Context, replication.Writer) (resource.ID, error),
+			write func(context.Context, gorp.Tx) (resource.ID, error),
 		) {
 			var ch channel.Channel
 			Expect(layer.Channel.NewRetrieve().
@@ -81,7 +82,7 @@ var _ = Describe("Signals", Ordered, func() {
 			responses := svctestutil.OpenStreamer(ctx, layer.Framer, ch.Key())
 			var written resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				written, err = write(ctx, layer.Replication.NewWriter(tx))
+				written, err = write(ctx, tx)
 				return err
 			})).To(Succeed())
 			var res framer.StreamerResponse
@@ -96,22 +97,23 @@ var _ = Describe("Signals", Ordered, func() {
 		},
 		Entry("of a set rule", "sy_replication_rule_set", func(
 			ctx context.Context,
-			w replication.Writer,
+			tx gorp.Tx,
 		) (resource.ID, error) {
 			r := replication.Rule{
 				Link: line, Everything: true,
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			}
-			err := w.Create(ctx, &r)
+			err := Store(ctx, layer.Replication, tx, &r)
 			return replication.ResourceID(r.Key), err
 		}),
 		Entry("of a set destination", "sy_replication_destination_set", func(
 			ctx context.Context,
-			w replication.Writer,
+			tx gorp.Tx,
 		) (resource.ID, error) {
-			return replication.DestinationID(line), w.SetDestination(
-				ctx, replication.Destination{Link: line, From: telem.SecondTS},
-			)
+			return replication.DestinationID(line), layer.Replication.NewWriter(tx).
+				SetDestination(
+					ctx, replication.Destination{Link: line, From: telem.SecondTS},
+				)
 		}),
 	)
 })

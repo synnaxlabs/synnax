@@ -16,6 +16,10 @@ Key = uuid {
     @doc value "is the key of a replication rule."
 }
 
+PolicyKey = uuid {
+    @doc value "is the key of a policy on the Core that gets the copies."
+}
+
 Samples union on type {
     all {
         @doc value "is every sample."
@@ -52,6 +56,13 @@ Rule struct {
     }
     link       link.Key      {
         @doc value "is the key of the link to the Core that gets the copies."
+    }
+    policy     PolicyKey     {
+        @doc value         """
+            is the key of the policy on the other Core that this rule follows. That Core
+            alone creates and changes the rule.
+        """
+        @validate required
     }
     everything bool = false {
         @doc value """
@@ -99,7 +110,8 @@ ProjectPair struct {
 
     @doc value  """
         is the project on another Core that gets the copies of the channels of a project
-        on this Core.
+        on this Core. New copies go there. A copy that is there already stays where it
+        is.
     """
     @go marshal
 }
@@ -135,6 +147,28 @@ Destination struct {
         with the link.
     """
     @go entry   "replication_destination"
+    @go marshal
+    @go migrate
+}
+
+Taken struct {
+    policy PolicyKey       {
+        @doc value "is the key of the policy."
+        @key
+    }
+    link   link.Key        {
+        @doc value "is the key of the link to the Core that holds the policy."
+    }
+    saved  telem.TimeStamp {
+        @doc value "is when that Core saved the policy, or deleted it."
+    }
+
+    @doc value  """
+        is the newest order of a policy that this Core did. It stays when a person
+        deletes the rule here, so the rule comes back only when the policy is saved
+        again.
+    """
+    @go entry   "replication_taken"
     @go marshal
     @go migrate
 }

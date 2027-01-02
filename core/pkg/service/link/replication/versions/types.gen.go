@@ -16,6 +16,9 @@ import "github.com/synnaxlabs/synnax/pkg/service/link/replication/versions/v0"
 // Key is the key of a replication rule.
 type Key = v0.Key
 
+// PolicyKey is the key of a policy on the Core that gets the copies.
+type PolicyKey = v0.PolicyKey
+
 // Samples is in what detail the other Core gets the samples of a channel.
 type Samples = v0.Samples
 
@@ -43,9 +46,14 @@ type ReducedSamples = v0.ReducedSamples
 type Rule = v0.Rule
 
 // ProjectPair is the project on another Core that gets the copies of the channels of a
-// project on this Core.
+// project on this Core. New copies go there. A copy that is there already stays where
+// it is.
 type ProjectPair = v0.ProjectPair
 
 // Destination is what holds for all copies on the Core at the other end of a link. It
 // goes with the link.
 type Destination = v0.Destination
+
+// Taken is the newest order of a policy that this Core did. It stays when a person
+// deletes the rule here, so the rule comes back only when the policy is saved again.
+type Taken = v0.Taken

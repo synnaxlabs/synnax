@@ -30,6 +30,9 @@ import (
 // Key is the key of a replication rule.
 type Key = uuid.UUID
 
+// PolicyKey is the key of a policy on the Core that gets the copies.
+type PolicyKey = uuid.UUID
+
 // SamplesType is the "type" value that selects a variant of Samples.
 type SamplesType string
 
@@ -185,6 +188,9 @@ type Rule struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Link is the key of the link to the Core that gets the copies.
 	Link link.Key `json:"link" msgpack:"link"`
+	// Policy is the key of the policy on the other Core that this rule follows. That
+	// Core alone creates and changes the rule.
+	Policy PolicyKey `json:"policy" msgpack:"policy"`
 	// Everything is true when the rule copies every channel of this Core that no nearer
 	// rule of the link covers. A link has at most one such rule.
 	Everything bool `json:"everything" msgpack:"everything"`
@@ -229,6 +235,7 @@ func (r *Rule) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r Rule) Validate() error {
 	v := validate.New()
+	v.NonZero("policy", r.Policy)
 	for i := range r.Targets {
 		v.Exec(func() error { return validate.PathedError(r.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
@@ -240,7 +247,8 @@ func (r Rule) Validate() error {
 }
 
 // ProjectPair is the project on another Core that gets the copies of the channels of a
-// project on this Core.
+// project on this Core. New copies go there. A copy that is there already stays where
+// it is.
 type ProjectPair struct {
 	// Project is the project on this Core. Absent for the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
@@ -282,4 +290,15 @@ func (d Destination) Validate() error {
 		v.Exec(func() error { return validate.PathedError(d.Projects[i].Validate(), "projects", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// Taken is the newest order of a policy that this Core did. It stays when a person
+// deletes the rule here, so the rule comes back only when the policy is saved again.
+type Taken struct {
+	// Policy is the key of the policy.
+	Policy PolicyKey `json:"policy" msgpack:"policy"`
+	// Link is the key of the link to the Core that holds the policy.
+	Link link.Key `json:"link" msgpack:"link"`
+	// Saved is when that Core saved the policy, or deleted it.
+	Saved telem.TimeStamp `json:"saved" msgpack:"saved"`
 }

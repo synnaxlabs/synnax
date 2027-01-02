@@ -13,13 +13,14 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
-import { AccessDeniedError, LinkDownError, NotFoundError, PathError } from "@/index";
+import { LinkDownError, NotFoundError, PathError } from "@/index";
 import type { link } from "@/link";
 import { replication } from "@/replication";
 import type { resource } from "@/resource";
 import {
   createTestClient,
-  createTestClientWithPolicy,
+  createTestUser,
+  testClientParams,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -55,11 +56,67 @@ describe("replication", () => {
     return key;
   };
 
+  /** What a policy of the other Core asks for. */
+  type Order = Partial<
+    Pick<replication.PreviewInput, "everything" | "targets" | "except" | "samples">
+  >;
+
+  /** Makes a link that a new user opens, and sends orders as the Core of that user. */
+  const createSender = async () => {
+    const roles = await client.access.roles.retrieve({});
+    const role = roles.find(({ name }) => name === "Owner");
+    if (role == null) throw new NotFoundError("the Core has no role Owner");
+    const { user, username, password } = await createTestUser(client, {
+      role: role.key,
+    });
+    const caller = createTestClient({ username, password, sessionPersistent: true });
+    await caller.auth.sessions.retrieve();
+    const { key: link } = await client.links.create({
+      name: uniqueName("Core A"),
+      route: { type: "answer", user: user.key },
+      secret,
+    });
+    const { host, port } = testClientParams();
+    /** Sends the order of a policy, and returns the rule that it made. */
+    const take = async (
+      order: Order,
+      saved: number = 1,
+      policy: replication.PolicyKey = uuid.create(),
+    ): Promise<replication.Rule> => {
+      const res = await fetch(`http://${host}:${port}/api/v1/link/replication/take`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${caller.auth.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          core: client.connection.status.details.clusterKey,
+          orders: [{ policy, saved, rule: { samples: { type: "all" }, ...order } }],
+        }),
+      });
+      await expect(res.json()).resolves.toMatchObject({
+        answers: expect.arrayContaining([
+          expect.objectContaining({
+            policy,
+            result: expect.objectContaining({ type: "follows" }),
+          }),
+        ]),
+      });
+      const reader = createTestClient();
+      const rules = await reader.replication.rules.retrieve({ links: link });
+      const rule = rules.find((r) => r.policy === policy);
+      if (rule == null) throw new NotFoundError("the policy has no rule");
+      return rule;
+    };
+    return { link, take };
+  };
+
   describe("rules", () => {
-    it("should create a rule that copies every sample, and retrieve it", async () => {
-      const link = await createLink();
+    it("should retrieve the rules of a link", async () => {
+      const { link, take } = await createSender();
       const target = await createFolder();
-      const rule = await client.replication.rules.create({ link, targets: [target] });
+      const whole = await take({ everything: true });
+      const rule = await take({ targets: [target] });
       expect(rule).toMatchObject({
         link,
         everything: false,
@@ -67,118 +124,57 @@ describe("replication", () => {
         except: [],
         samples: { type: "all" },
       });
-      await expect(client.replication.rules.retrieve(rule.key)).resolves.toEqual(rule);
-      await expect(
-        client.replication.rules.retrieve({ links: link, targets: target }),
-      ).resolves.toEqual([rule]);
-      await expect(
-        client.replication.rules.retrieve({ links: link, everything: true }),
-      ).resolves.toEqual([]);
+      const { rules } = client.replication;
+      await expect(rules.retrieve(rule.key)).resolves.toEqual(rule);
+      await expect(rules.retrieve({ links: link, targets: target })).resolves.toEqual([
+        rule,
+      ]);
+      await expect(rules.retrieve({ links: link, everything: true })).resolves.toEqual([
+        whole,
+      ]);
     });
 
-    it("should create a rule for the whole Core", async () => {
-      const link = await createLink();
-      const rule = await client.replication.rules.create({ link, everything: true });
-      expect(rule).toMatchObject({ everything: true, targets: [] });
-      await expect(
-        client.replication.rules.retrieve({ links: link, everything: true }),
-      ).resolves.toEqual([rule]);
-    });
-
-    it("should refuse a second rule of a link for a target", async () => {
-      const link = await createLink();
-      const target = await createFolder();
-      await client.replication.rules.create({ link, targets: [target] });
-      await expect(
-        client.replication.rules.create({ link, targets: [target] }),
-      ).rejects.toSatisfy(PathError.matches);
-    });
-
-    it("should refuse a caller who may not read samples", async () => {
-      const link = await createLink();
-      const target = await createFolder();
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [
-          replication.TYPE_RESOURCE_ID,
-          group.TYPE_RESOURCE_ID,
-          { type: "core_link", key: "" },
-        ],
-        actions: ["create", "retrieve", "update"],
-      });
-      await expect(
-        userClient.replication.rules.create({ link, targets: [target] }),
-      ).rejects.toSatisfy(AccessDeniedError.matches);
-    });
-
-    it("should send an edit to the Core and to another client", async () => {
-      const link = await createLink();
+    it("should list a new rule, and then its change", async () => {
+      const { link, take } = await createSender();
       const target = await createFolder();
       const part = await createFolder(target);
-      const { key } = await client.replication.rules.create({
-        link,
-        targets: [target],
-      });
-      const other = createTestClient();
-      await other.replication.rules.retrieve(key);
-      await waitForStreamLive(other.connection);
-      const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
-      await client.replication.rules.dispatch(key, [
-        replication.set({ path: ["except"], value: [part] }),
-        replication.set({ path: ["samples"], value: samples }),
-      ]);
-      await expect
-        .poll(async () => await other.replication.rules.retrieve(key))
-        .toMatchObject({ except: [part], samples: { ...samples, rate: new Rate(10) } });
-    });
-
-    it("should change what a rule copies", async () => {
-      const [first, second] = [await createFolder(), await createFolder()];
-      const { key } = await client.replication.rules.create({
-        link: await createLink(),
-        targets: [first],
-      });
-      const change = async (path: string, value: unknown) => {
-        await client.replication.rules.dispatch(
-          key,
-          replication.set({ path: [path], value }),
-        );
-        return await client.replication.rules.retrieve(key);
-      };
-      await expect(change("targets", [first, second])).resolves.toMatchObject({
-        everything: false,
-        targets: [first, second],
-      });
-      await expect(change("everything", true)).resolves.toMatchObject({
-        everything: true,
-        targets: [first, second],
-      });
-    });
-
-    it("should list a rule once another client makes it copy everything", async () => {
-      const link = await createLink();
-      const { key } = await client.replication.rules.create({
-        link,
-        targets: [await createFolder()],
-      });
-      const other = createTestClient();
-      // Opening the stream makes each list fetch again, so it comes before the list.
-      await other.replication.rules.retrieve({ links: await createLink() });
-      await waitForStreamLive(other.connection);
-      const params = { links: link, everything: true };
-      const list = other.replication.rules.watch(params);
+      const reader = createTestClient();
+      const list = reader.replication.rules.watch({ links: link });
       onTestFinished(list.onChange(() => {}));
-      expect((await list.retrieve()).records).toEqual([]);
-      await client.replication.rules.dispatch(
-        key,
-        replication.set({ path: ["everything"], value: true }),
+      await list.retrieve();
+      await waitForStreamLive(reader.connection);
+      const first = await take({ targets: [target] });
+      await expect.poll(() => list.getCached()?.records).toEqual([first]);
+      const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
+      const second = await take(
+        { targets: [target], except: [part], samples },
+        2,
+        first.policy,
       );
-      await expect.poll(() => list.getCached()?.records).toMatchObject([{ key }]);
+      expect(second).toMatchObject({
+        key: first.key,
+        except: [part],
+        samples: { ...samples, rate: new Rate(10) },
+      });
+      await expect.poll(() => list.getCached()?.records).toEqual([second]);
+    });
+
+    it("should list a rule once its policy makes it copy everything", async () => {
+      const { link, take } = await createSender();
+      const reader = createTestClient();
+      const list = reader.replication.rules.watch({ links: link, everything: true });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await waitForStreamLive(reader.connection);
+      const { policy } = await take({ targets: [await createFolder()] });
+      expect(list.getCached()?.records).toEqual([]);
+      const rule = await take({ everything: true }, 2, policy);
+      await expect.poll(() => list.getCached()?.records).toEqual([rule]);
     });
 
     it("should delete a rule", async () => {
-      const link = await createLink();
-      const { key } = await client.replication.rules.create({ link, everything: true });
+      const { take } = await createSender();
+      const { key } = await take({ everything: true });
       await client.replication.rules.delete(key);
       await expect(client.replication.rules.retrieve(key)).rejects.toThrow(
         NotFoundError,
@@ -188,7 +184,7 @@ describe("replication", () => {
 
   describe("preview and applied", () => {
     it("should tell what a rule would do, and what the rules do", async () => {
-      const link = await createLink();
+      const { link, take } = await createSender();
       const folder = await createFolder();
       const ch = await client.channels.create({
         name: uniqueName("replicated"),
@@ -203,16 +199,12 @@ describe("replication", () => {
         (await client.replication.applied(ch.key)).find((a) => a.link === link)
           ?.outcome;
       await expect(outcomeOf()).resolves.toEqual({ type: "uncovered" });
-      const { key } = await client.replication.rules.create({
-        link,
+      const { key, policy } = await take({
         targets: [folder],
         except: [channel.resourceID(ch.key)],
       });
       await expect(outcomeOf()).resolves.toEqual({ type: "left_out", rule: key });
-      await client.replication.rules.dispatch(
-        key,
-        replication.set({ path: ["except"], value: [] }),
-      );
+      await take({ targets: [folder] }, 2, policy);
       await expect(outcomeOf()).resolves.toEqual({ type: "copied", rule: key });
     });
 
@@ -225,20 +217,15 @@ describe("replication", () => {
           targets: [group.resourceID(uuid.create())],
         }),
       ],
-    ])("should refuse a %s that does not exist, as a save does", async (path, make) => {
+    ])("should refuse a %s that does not exist", async (path, make) => {
       const rule = await make();
       const refusal = { path: expect.arrayContaining([path]) };
       await expect(client.replication.preview(rule)).rejects.toMatchObject(refusal);
-      await expect(client.replication.rules.create(rule)).rejects.toMatchObject(
-        refusal,
-      );
     });
 
     it("should preview a saved rule of the whole Core", async () => {
-      const rule = await client.replication.rules.create({
-        link: await createLink(),
-        everything: true,
-      });
+      const { take } = await createSender();
+      const rule = await take({ everything: true });
       await client.channels.create({
         name: uniqueName("replicated"),
         dataType: "float32",
@@ -253,24 +240,21 @@ describe("replication", () => {
       const rule = { link: await createLink() };
       const refusal = { path: ["targets"] };
       await expect(client.replication.preview(rule)).rejects.toMatchObject(refusal);
-      await expect(client.replication.rules.create(rule)).rejects.toMatchObject(
-        refusal,
-      );
     });
 
     it("should preview a change of a saved rule to other targets", async () => {
       const [first, second] = [await createFolder(), await createFolder()];
-      const rule = await client.replication.rules.create({
-        link: await createLink(),
-        targets: [first],
-      });
+      const { take } = await createSender();
+      const rule = await take({ targets: [first] });
       await client.channels.create({
         name: uniqueName("replicated"),
         dataType: "float32",
         group: second.key,
       });
+      const { link, policy } = rule;
       const preview = await client.replication.preview({
-        ...rule,
+        link,
+        policy,
         targets: [first, second],
       });
       expect(preview.changes).toEqual([{ channels: 1 }]);

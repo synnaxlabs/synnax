@@ -110,6 +110,7 @@ func (pp *ProjectPair) DecodeOrc(r *orc.Reader) error {
 func (rv Rule) EncodeOrc(w *orc.Writer) error {
 	w.Write(rv.Key[:])
 	w.Write(rv.Link[:])
+	w.Write(rv.Policy[:])
 	w.Bool(rv.Everything)
 	w.Bool(rv.Targets != nil)
 	if rv.Targets != nil {
@@ -142,6 +143,9 @@ func (rv *Rule) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if _, err := r.Read(rv.Link[:]); err != nil {
+		return err
+	}
+	if _, err := r.Read(rv.Policy[:]); err != nil {
 		return err
 	}
 	if rv.Everything, err = r.Bool(); err != nil {
@@ -233,6 +237,32 @@ func (s *Samples) DecodeOrc(r *orc.Reader) error {
 		s.Variant = v
 	default:
 		return errors.Newf("Samples: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (t Taken) EncodeOrc(w *orc.Writer) error {
+	w.Write(t.Policy[:])
+	w.Write(t.Link[:])
+	w.Int64(int64(t.Saved))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (t *Taken) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(t.Policy[:]); err != nil {
+		return err
+	}
+	if _, err := r.Read(t.Link[:]); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		t.Saved = telem.TimeStamp(rawV)
 	}
 	return nil
 }

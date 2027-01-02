@@ -29,13 +29,45 @@ type ProjectPairZSchema = typeof projectPairZSchema;
 export interface ProjectPairZ extends ProjectPairZSchema {}
 /**
  * ProjectPair is the project on another Core that gets the copies of the channels of a
- * project on this Core.
+ * project on this Core. New copies go there. A copy that is there already stays where
+ * it is.
  */
 export const projectPairZ: ProjectPairZ = projectPairZSchema;
 export interface ProjectPair extends z.infer<typeof projectPairZ> {}
+const takenPathZSchema = z.object({
+  /** path is the path on the other Core. The name of its project comes first. */
+  path: z.string(),
+  /** reason says what has the path, and what a person can do. */
+  reason: z.string(),
+});
+type TakenPathZSchema = typeof takenPathZSchema;
+export interface TakenPathZ extends TakenPathZSchema {}
+/** TakenPath is a path on the other Core that a copy needs and cannot have. */
+export const takenPathZ: TakenPathZ = takenPathZSchema;
+export interface TakenPath extends z.infer<typeof takenPathZ> {}
+const projectPathsZSchema = z.object({
+  /** project is the project on this Core. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /**
+   * paths are the paths of the channels that the rule copies. A path starts below the
+   * project.
+   */
+  paths: z
+    .string()
+    .array()
+    .default(() => []),
+});
+type ProjectPathsZSchema = typeof projectPathsZSchema;
+export interface ProjectPathsZ extends ProjectPathsZSchema {}
+/** ProjectPaths is where the channels of a project that a rule copies sit in it. */
+export const projectPathsZ: ProjectPathsZ = projectPathsZSchema;
+export interface ProjectPaths extends z.infer<typeof projectPathsZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
+
+export const policyKeyZ = z.uuid();
+export type PolicyKey = z.infer<typeof policyKeyZ>;
 
 const allSamplesZSchema = z.object({
   type: z.literal("all"),
@@ -87,6 +119,175 @@ export const SAMPLES_SCHEMAS: {
 } = {
   all: allSamplesZ,
   reduced: reducedSamplesZ,
+};
+
+const followsResultZSchema = z.object({
+  type: z.literal("follows"),
+  /** missing are the targets and exceptions that this Core does not have. */
+  missing: resource.idZ.array().default(() => []),
+});
+type FollowsResultZSchema = typeof followsResultZSchema;
+export interface FollowsResultZ extends FollowsResultZSchema {}
+/** FollowsResult is an order that this Core does. */
+export const followsResultZ: FollowsResultZ = followsResultZSchema;
+export interface FollowsResult extends z.infer<typeof followsResultZ> {}
+
+const stoppedResultZSchema = z.object({
+  type: z.literal("stopped"),
+});
+type StoppedResultZSchema = typeof stoppedResultZSchema;
+export interface StoppedResultZ extends StoppedResultZSchema {}
+/**
+ * StoppedResult is a policy with no rule on this Core: the order takes it away, or a
+ * person deleted it here since the policy was saved.
+ */
+export const stoppedResultZ: StoppedResultZ = stoppedResultZSchema;
+export interface StoppedResult extends z.infer<typeof stoppedResultZ> {}
+
+const newerResultZSchema = z.object({
+  type: z.literal("newer"),
+});
+type NewerResultZSchema = typeof newerResultZSchema;
+export interface NewerResultZ extends NewerResultZSchema {}
+/** NewerResult is an order older than the one that this Core did. */
+export const newerResultZ: NewerResultZ = newerResultZSchema;
+export interface NewerResult extends z.infer<typeof newerResultZ> {}
+
+const unlistedResultZSchema = z.object({
+  type: z.literal("unlisted"),
+});
+type UnlistedResultZSchema = typeof unlistedResultZSchema;
+export interface UnlistedResultZ extends UnlistedResultZSchema {}
+/**
+ * UnlistedResult is a policy that has a rule on this Core and that the other Core did
+ * not name, as after a restore of an older backup there. The rule stays.
+ */
+export const unlistedResultZ: UnlistedResultZ = unlistedResultZSchema;
+export interface UnlistedResult extends z.infer<typeof unlistedResultZ> {}
+
+const refusedResultZSchema = z.object({
+  type: z.literal("refused"),
+  /** reason says why this Core does not do the order. */
+  reason: z.string(),
+});
+type RefusedResultZSchema = typeof refusedResultZSchema;
+export interface RefusedResultZ extends RefusedResultZSchema {}
+/** RefusedResult is an order that changed nothing. */
+export const refusedResultZ: RefusedResultZ = refusedResultZSchema;
+export interface RefusedResult extends z.infer<typeof refusedResultZ> {}
+
+export const RESULT_TYPES = [
+  "follows",
+  "stopped",
+  "newer",
+  "unlisted",
+  "refused",
+] as const;
+const resultTypeZSchema = z.enum(RESULT_TYPES);
+type ResultTypeZSchema = typeof resultTypeZSchema;
+export interface ResultTypeZ extends ResultTypeZSchema {}
+export const resultTypeZ: ResultTypeZ = resultTypeZSchema;
+export type ResultType = z.infer<typeof resultTypeZ>;
+
+const resultZSchema = z.discriminatedUnion("type", [
+  followsResultZ,
+  stoppedResultZ,
+  newerResultZ,
+  unlistedResultZ,
+  refusedResultZ,
+]);
+type ResultZSchema = typeof resultZSchema;
+export interface ResultZ extends ResultZSchema {}
+/** Result is what a Core did with an order. */
+export const resultZ: ResultZ = resultZSchema;
+export type Result =
+  FollowsResult | StoppedResult | NewerResult | UnlistedResult | RefusedResult;
+
+export const RESULT_SCHEMAS: {
+  [K in ResultType]: z.ZodType<Extract<Result, { type: K }>>;
+} = {
+  follows: followsResultZ,
+  stopped: stoppedResultZ,
+  newer: newerResultZ,
+  unlisted: unlistedResultZ,
+  refused: refusedResultZ,
+};
+
+const globalProjectTargetZSchema = z.object({
+  type: z.literal("global"),
+});
+type GlobalProjectTargetZSchema = typeof globalProjectTargetZSchema;
+export interface GlobalProjectTargetZ extends GlobalProjectTargetZSchema {}
+/** GlobalProjectTarget is the Global tier. */
+export const globalProjectTargetZ: GlobalProjectTargetZ = globalProjectTargetZSchema;
+export interface GlobalProjectTarget extends z.infer<typeof globalProjectTargetZ> {}
+
+const madeProjectTargetZSchema = z.object({
+  type: z.literal("made"),
+  /** name is the name of the project. */
+  name: z.string(),
+});
+type MadeProjectTargetZSchema = typeof madeProjectTargetZSchema;
+export interface MadeProjectTargetZ extends MadeProjectTargetZSchema {}
+/** MadeProjectTarget is a project that the copies create. */
+export const madeProjectTargetZ: MadeProjectTargetZ = madeProjectTargetZSchema;
+export interface MadeProjectTarget extends z.infer<typeof madeProjectTargetZ> {}
+
+const existingProjectTargetZSchema = z.object({
+  type: z.literal("existing"),
+  /** key is the key of the project on the other Core. */
+  key: z.uuid(),
+  /** name is the name of the project on the other Core. */
+  name: z.string(),
+});
+type ExistingProjectTargetZSchema = typeof existingProjectTargetZSchema;
+export interface ExistingProjectTargetZ extends ExistingProjectTargetZSchema {}
+/** ExistingProjectTarget is a project that the other Core has. */
+export const existingProjectTargetZ: ExistingProjectTargetZ =
+  existingProjectTargetZSchema;
+export interface ExistingProjectTarget extends z.infer<typeof existingProjectTargetZ> {}
+
+const goneProjectTargetZSchema = z.object({
+  type: z.literal("gone"),
+});
+type GoneProjectTargetZSchema = typeof goneProjectTargetZSchema;
+export interface GoneProjectTargetZ extends GoneProjectTargetZSchema {}
+/**
+ * GoneProjectTarget is a project that the other Core does not have any more, or that
+ * the user of the link cannot see. Nothing is copied until a person picks another one.
+ */
+export const goneProjectTargetZ: GoneProjectTargetZ = goneProjectTargetZSchema;
+export interface GoneProjectTarget extends z.infer<typeof goneProjectTargetZ> {}
+
+export const PROJECT_TARGET_TYPES = ["global", "made", "existing", "gone"] as const;
+const projectTargetTypeZSchema = z.enum(PROJECT_TARGET_TYPES);
+type ProjectTargetTypeZSchema = typeof projectTargetTypeZSchema;
+export interface ProjectTargetTypeZ extends ProjectTargetTypeZSchema {}
+export const projectTargetTypeZ: ProjectTargetTypeZ = projectTargetTypeZSchema;
+export type ProjectTargetType = z.infer<typeof projectTargetTypeZ>;
+
+const projectTargetZSchema = z.discriminatedUnion("type", [
+  globalProjectTargetZ,
+  madeProjectTargetZ,
+  existingProjectTargetZ,
+  goneProjectTargetZ,
+]);
+type ProjectTargetZSchema = typeof projectTargetZSchema;
+export interface ProjectTargetZ extends ProjectTargetZSchema {}
+/**
+ * ProjectTarget is where on the other Core the copies of the channels of a project go.
+ */
+export const projectTargetZ: ProjectTargetZ = projectTargetZSchema;
+export type ProjectTarget =
+  GlobalProjectTarget | MadeProjectTarget | ExistingProjectTarget | GoneProjectTarget;
+
+export const PROJECT_TARGET_SCHEMAS: {
+  [K in ProjectTargetType]: z.ZodType<Extract<ProjectTarget, { type: K }>>;
+} = {
+  global: globalProjectTargetZ,
+  made: madeProjectTargetZ,
+  existing: existingProjectTargetZ,
+  gone: goneProjectTargetZ,
 };
 const destinationZSchema = z.object({
   /** link is the key of the link to the other Core. */
@@ -227,6 +428,13 @@ const ruleZSchema = z.object({
   /** link is the key of the link to the Core that gets the copies. */
   link: link.keyZ,
   /**
+   * policy is the key of the policy on the other Core that this rule follows. That Core
+   * alone creates and changes the rule.
+   */
+  policy: policyKeyZ
+    .min(1, "Policy is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Policy is required"),
+  /**
    * everything is true when the rule copies every channel of this Core that no nearer
    * rule of the link covers. A link has at most one such rule.
    */
@@ -255,6 +463,21 @@ export interface RuleZ extends RuleZSchema {}
  */
 export const ruleZ: RuleZ = ruleZSchema;
 export interface Rule extends z.infer<typeof ruleZ> {}
+const orderRuleZSchema = z.object({
+  /** everything is true to copy every channel that no nearer rule covers. */
+  everything: z.boolean().default(false),
+  /** targets are the projects, channel folders, and channels to copy. */
+  targets: resource.idZ.array().default(() => []),
+  /** except are the parts of the targets to leave out. */
+  except: resource.idZ.array().default(() => []),
+  /** samples is in what detail the samples are copied. */
+  samples: samplesZ.prefault({ type: "all" }),
+});
+type OrderRuleZSchema = typeof orderRuleZSchema;
+export interface OrderRuleZ extends OrderRuleZSchema {}
+/** OrderRule is the part of a rule that a policy sets. */
+export const orderRuleZ: OrderRuleZ = orderRuleZSchema;
+export interface OrderRule extends z.infer<typeof orderRuleZ> {}
 const changeZSchema = z.object({
   /** channels is how many channels it is. */
   channels: z.uint32(),
@@ -277,6 +500,39 @@ export interface ChangeZ extends ChangeZSchema {}
  */
 export const changeZ: ChangeZ = changeZSchema;
 export interface Change extends z.infer<typeof changeZ> {}
+const answerZSchema = z.object({
+  /** policy is the key of the policy. */
+  policy: policyKeyZ,
+  /** result is what the Core did with the order. */
+  result: resultZ,
+});
+type AnswerZSchema = typeof answerZSchema;
+export interface AnswerZ extends AnswerZSchema {}
+/** Answer is what a Core says of one policy. */
+export const answerZ: AnswerZ = answerZSchema;
+export interface Answer extends z.infer<typeof answerZ> {}
+const projectPreviewZSchema = z.object({
+  /** project is the project on this Core. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /** name is the name of the project on this Core. */
+  name: z.string(),
+  /** channels is how many channels of the project the rule copies. */
+  channels: z.uint32(),
+  /** to is where new copies go. A copy that is there already stays where it is. */
+  to: projectTargetZ,
+  /** taken is how many of the channels cannot have their path there. */
+  taken: z.uint32(),
+  /** first is the first path that is taken. Absent when each one is free. */
+  first: takenPathZ.optional(),
+});
+type ProjectPreviewZSchema = typeof projectPreviewZSchema;
+export interface ProjectPreviewZ extends ProjectPreviewZSchema {}
+/**
+ * ProjectPreview is what a rule does on the other Core with the channels of one project
+ * of this Core.
+ */
+export const projectPreviewZ: ProjectPreviewZ = projectPreviewZSchema;
+export interface ProjectPreview extends z.infer<typeof projectPreviewZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** after starts the rules strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -299,7 +555,6 @@ export interface AppliedZ extends AppliedZSchema {}
 /** Applied is what the rules of one link do with one channel. */
 export const appliedZ: AppliedZ = appliedZSchema;
 export interface Applied extends z.infer<typeof appliedZ> {}
-export interface New extends z.input<typeof ruleZ> {}
 const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** rules are the rules the request selects. */
   rules: ruleZ.array().default(() => []),
@@ -309,6 +564,19 @@ export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
 /** RetrieveResponse holds the rules a RetrieveRequest selects. */
 export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
+const orderZSchema = z.object({
+  /** policy is the key of the policy. */
+  policy: policyKeyZ,
+  /** saved is when the other Core saved the policy, or deleted it. */
+  saved: telem.timeStampZ,
+  /** rule is what to copy. Absent to take the rule of the policy away. */
+  rule: orderRuleZ.optional(),
+});
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
+/** Order is what a policy of another Core asks of this one. */
+export const orderZ: OrderZ = orderZSchema;
+export interface Order extends z.infer<typeof orderZ> {}
 const previewZSchema = z.object({
   /**
    * changes are the channels that the rule copies, one entry for each way in which they

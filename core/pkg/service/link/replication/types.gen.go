@@ -17,16 +17,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	vmsgpack "github.com/vmihailenco/msgpack/v5"
+	"reflect"
 	"strconv"
+	"uuid"
 )
 
 // Key is the key of a replication rule.
 type Key = versions.Key
+
+// PolicyKey is the key of a policy on the Core that gets the copies.
+type PolicyKey = versions.PolicyKey
 
 // Samples is in what detail the other Core gets the samples of a channel.
 type Samples = versions.Samples
@@ -55,12 +62,316 @@ type ReducedSamples = versions.ReducedSamples
 type Rule = versions.Rule
 
 // ProjectPair is the project on another Core that gets the copies of the channels of a
-// project on this Core.
+// project on this Core. New copies go there. A copy that is there already stays where
+// it is.
 type ProjectPair = versions.ProjectPair
 
 // Destination is what holds for all copies on the Core at the other end of a link. It
 // goes with the link.
 type Destination = versions.Destination
+
+// Taken is the newest order of a policy that this Core did. It stays when a person
+// deletes the rule here, so the rule comes back only when the policy is saved again.
+type Taken = versions.Taken
+
+// Order is what a policy of another Core asks of this one.
+type Order struct {
+	// Policy is the key of the policy.
+	Policy PolicyKey `json:"policy" msgpack:"policy"`
+	// Saved is when the other Core saved the policy, or deleted it.
+	Saved telem.TimeStamp `json:"saved" msgpack:"saved"`
+	// Rule is what to copy. Absent to take the rule of the policy away.
+	Rule *OrderRule `json:"rule,omitzero" msgpack:"rule,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (o Order) Validate() error {
+	v := validate.New()
+	if o.Rule != nil {
+		v.Exec(func() error { return validate.PathedError(o.Rule.Validate(), "rule") })
+	}
+	return v.Error()
+}
+
+// OrderRule is the part of a rule that a policy sets.
+type OrderRule struct {
+	// Everything is true to copy every channel that no nearer rule covers.
+	Everything bool `json:"everything" msgpack:"everything"`
+	// Targets are the projects, channel folders, and channels to copy.
+	Targets []resource.ID `json:"targets" msgpack:"targets"`
+	// Except are the parts of the targets to leave out.
+	Except []resource.ID `json:"except" msgpack:"except"`
+	// Samples is in what detail the samples are copied.
+	Samples Samples `json:"samples" msgpack:"samples"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (o *OrderRule) SetDefaults() {
+	o.Samples.Variant = AllSamples{}
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (o *OrderRule) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain OrderRule
+	if reflect.ValueOf(*o).IsZero() {
+		o.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(o))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (o *OrderRule) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain OrderRule
+	if reflect.ValueOf(*o).IsZero() {
+		o.SetDefaults()
+	}
+	return dec.Decode((*plain)(o))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (o OrderRule) Validate() error {
+	v := validate.New()
+	for i := range o.Targets {
+		v.Exec(func() error { return validate.PathedError(o.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
+	}
+	for i := range o.Except {
+		v.Exec(func() error { return validate.PathedError(o.Except[i].Validate(), "except", strconv.Itoa(i)) })
+	}
+	v.Exec(func() error { return validate.PathedError(o.Samples.Validate(), "samples") })
+	return v.Error()
+}
+
+// ResultType is the "type" value that selects a variant of Result.
+type ResultType string
+
+const (
+	// FollowsResultType is an order that this Core does.
+	FollowsResultType ResultType = "follows"
+	// StoppedResultType is a policy with no rule on this Core: the order takes it away,
+	// or a person deleted it here since the policy was saved.
+	StoppedResultType ResultType = "stopped"
+	// NewerResultType is an order older than the one that this Core did.
+	NewerResultType ResultType = "newer"
+	// UnlistedResultType is a policy that has a rule on this Core and that the other
+	// Core did not name, as after a restore of an older backup there. The rule stays.
+	UnlistedResultType ResultType = "unlisted"
+	// RefusedResultType is an order that changed nothing.
+	RefusedResultType ResultType = "refused"
+)
+
+// ResultVariant is implemented by every Result variant.
+type ResultVariant interface {
+	isResultVariant()
+}
+
+// FollowsResult is an order that this Core does.
+type FollowsResult struct {
+	// Missing are the targets and exceptions that this Core does not have.
+	Missing []resource.ID `json:"missing" msgpack:"missing"`
+}
+
+func (FollowsResult) isResultVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (f FollowsResult) Validate() error {
+	v := validate.New()
+	for i := range f.Missing {
+		v.Exec(func() error { return validate.PathedError(f.Missing[i].Validate(), "missing", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// StoppedResult is a policy with no rule on this Core: the order takes it away, or a
+// person deleted it here since the policy was saved.
+type StoppedResult struct {
+}
+
+func (StoppedResult) isResultVariant() {}
+
+// NewerResult is an order older than the one that this Core did.
+type NewerResult struct {
+}
+
+func (NewerResult) isResultVariant() {}
+
+// UnlistedResult is a policy that has a rule on this Core and that the other Core did
+// not name, as after a restore of an older backup there. The rule stays.
+type UnlistedResult struct {
+}
+
+func (UnlistedResult) isResultVariant() {}
+
+// RefusedResult is an order that changed nothing.
+type RefusedResult struct {
+	// Reason says why this Core does not do the order.
+	Reason string `json:"reason" msgpack:"reason"`
+}
+
+func (RefusedResult) isResultVariant() {}
+
+// Result is what a Core did with an order.
+type Result struct {
+	Variant ResultVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Result) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case FollowsResult:
+		return json.MarshalEncode(enc, struct {
+			Type ResultType `json:"type"`
+			FollowsResult
+		}{Type: FollowsResultType, FollowsResult: v})
+	case StoppedResult:
+		return json.MarshalEncode(enc, struct {
+			Type ResultType `json:"type"`
+			StoppedResult
+		}{Type: StoppedResultType, StoppedResult: v})
+	case NewerResult:
+		return json.MarshalEncode(enc, struct {
+			Type ResultType `json:"type"`
+			NewerResult
+		}{Type: NewerResultType, NewerResult: v})
+	case UnlistedResult:
+		return json.MarshalEncode(enc, struct {
+			Type ResultType `json:"type"`
+			UnlistedResult
+		}{Type: UnlistedResultType, UnlistedResult: v})
+	case RefusedResult:
+		return json.MarshalEncode(enc, struct {
+			Type ResultType `json:"type"`
+			RefusedResult
+		}{Type: RefusedResultType, RefusedResult: v})
+	default:
+		return errors.Newf("Result: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Result) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type ResultType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case FollowsResultType:
+		var v struct {
+			Type ResultType `json:"type"`
+			FollowsResult
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FollowsResult
+	case StoppedResultType:
+		var v struct {
+			Type ResultType `json:"type"`
+			StoppedResult
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.StoppedResult
+	case NewerResultType:
+		var v struct {
+			Type ResultType `json:"type"`
+			NewerResult
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.NewerResult
+	case UnlistedResultType:
+		var v struct {
+			Type ResultType `json:"type"`
+			UnlistedResult
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.UnlistedResult
+	case RefusedResultType:
+		var v struct {
+			Type ResultType `json:"type"`
+			RefusedResult
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RefusedResult
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Result: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Result) Type() ResultType {
+	switch u.Variant.(type) {
+	case FollowsResult:
+		return FollowsResultType
+	case StoppedResult:
+		return StoppedResultType
+	case NewerResult:
+		return NewerResultType
+	case UnlistedResult:
+		return UnlistedResultType
+	case RefusedResult:
+		return RefusedResultType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Result) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case FollowsResult:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// Answer is what a Core says of one policy.
+type Answer struct {
+	// Policy is the key of the policy.
+	Policy PolicyKey `json:"policy" msgpack:"policy"`
+	// Result is what the Core did with the order.
+	Result Result `json:"result" msgpack:"result"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (a Answer) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(a.Result.Validate(), "result") })
+	return v.Error()
+}
 
 // Change is a number of channels that a rule would copy and that are copied in one way
 // now.
@@ -114,6 +425,224 @@ func (p Preview) Validate() error {
 		v.Exec(func() error { return validate.PathedError(p.Changes[i].Validate(), "changes", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// ProjectTargetType is the "type" value that selects a variant of ProjectTarget.
+type ProjectTargetType string
+
+const (
+	// GlobalProjectTargetType is the Global tier.
+	GlobalProjectTargetType ProjectTargetType = "global"
+	// MadeProjectTargetType is a project that the copies create.
+	MadeProjectTargetType ProjectTargetType = "made"
+	// ExistingProjectTargetType is a project that the other Core has.
+	ExistingProjectTargetType ProjectTargetType = "existing"
+	// GoneProjectTargetType is a project that the other Core does not have any more, or
+	// that the user of the link cannot see. Nothing is copied until a person picks
+	// another one.
+	GoneProjectTargetType ProjectTargetType = "gone"
+)
+
+// ProjectTargetVariant is implemented by every ProjectTarget variant.
+type ProjectTargetVariant interface {
+	isProjectTargetVariant()
+}
+
+// GlobalProjectTarget is the Global tier.
+type GlobalProjectTarget struct {
+}
+
+func (GlobalProjectTarget) isProjectTargetVariant() {}
+
+// MadeProjectTarget is a project that the copies create.
+type MadeProjectTarget struct {
+	// Name is the name of the project.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (MadeProjectTarget) isProjectTargetVariant() {}
+
+// ExistingProjectTarget is a project that the other Core has.
+type ExistingProjectTarget struct {
+	// Key is the key of the project on the other Core.
+	Key uuid.UUID `json:"key" msgpack:"key"`
+	// Name is the name of the project on the other Core.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (ExistingProjectTarget) isProjectTargetVariant() {}
+
+// GoneProjectTarget is a project that the other Core does not have any more, or that
+// the user of the link cannot see. Nothing is copied until a person picks another one.
+type GoneProjectTarget struct {
+}
+
+func (GoneProjectTarget) isProjectTargetVariant() {}
+
+// ProjectTarget is where on the other Core the copies of the channels of a project go.
+type ProjectTarget struct {
+	Variant ProjectTargetVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u ProjectTarget) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case GlobalProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			GlobalProjectTarget
+		}{Type: GlobalProjectTargetType, GlobalProjectTarget: v})
+	case MadeProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			MadeProjectTarget
+		}{Type: MadeProjectTargetType, MadeProjectTarget: v})
+	case ExistingProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			ExistingProjectTarget
+		}{Type: ExistingProjectTargetType, ExistingProjectTarget: v})
+	case GoneProjectTarget:
+		return json.MarshalEncode(enc, struct {
+			Type ProjectTargetType `json:"type"`
+			GoneProjectTarget
+		}{Type: GoneProjectTargetType, GoneProjectTarget: v})
+	default:
+		return errors.Newf("ProjectTarget: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *ProjectTarget) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type ProjectTargetType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case GlobalProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			GlobalProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GlobalProjectTarget
+	case MadeProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			MadeProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MadeProjectTarget
+	case ExistingProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			ExistingProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ExistingProjectTarget
+	case GoneProjectTargetType:
+		var v struct {
+			Type ProjectTargetType `json:"type"`
+			GoneProjectTarget
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GoneProjectTarget
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"ProjectTarget: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u ProjectTarget) Type() ProjectTargetType {
+	switch u.Variant.(type) {
+	case GlobalProjectTarget:
+		return GlobalProjectTargetType
+	case MadeProjectTarget:
+		return MadeProjectTargetType
+	case ExistingProjectTarget:
+		return ExistingProjectTargetType
+	case GoneProjectTarget:
+		return GoneProjectTargetType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u ProjectTarget) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
+// TakenPath is a path on the other Core that a copy needs and cannot have.
+type TakenPath struct {
+	// Path is the path on the other Core. The name of its project comes first.
+	Path string `json:"path" msgpack:"path"`
+	// Reason says what has the path, and what a person can do.
+	Reason string `json:"reason" msgpack:"reason"`
+}
+
+// ProjectPreview is what a rule does on the other Core with the channels of one project
+// of this Core.
+type ProjectPreview struct {
+	// Project is the project on this Core. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Name is the name of the project on this Core.
+	Name string `json:"name" msgpack:"name"`
+	// Channels is how many channels of the project the rule copies.
+	Channels uint32 `json:"channels" msgpack:"channels"`
+	// To is where new copies go. A copy that is there already stays where it is.
+	To ProjectTarget `json:"to" msgpack:"to"`
+	// Taken is how many of the channels cannot have their path there.
+	Taken uint32 `json:"taken" msgpack:"taken"`
+	// First is the first path that is taken. Absent when each one is free.
+	First *TakenPath `json:"first,omitzero" msgpack:"first,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p ProjectPreview) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(p.To.Validate(), "to") })
+	return v.Error()
+}
+
+// ProjectPaths is where the channels of a project that a rule copies sit in it.
+type ProjectPaths struct {
+	// Project is the project on this Core. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Paths are the paths of the channels that the rule copies. A path starts below the
+	// project.
+	Paths []string `json:"paths" msgpack:"paths"`
 }
 
 // OutcomeType is the "type" value that selects a variant of Outcome.

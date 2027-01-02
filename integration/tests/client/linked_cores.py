@@ -585,16 +585,16 @@ class LinkedCoresUpload(_LinkedCores):
 
 
 class LinkedCoresCopy(_LinkedCores):
-    """Core B copies every sample to Core A, also those from before the policy and from
-    while the link was down."""
+    """Core A keeps a copy of every sample of Core B, also of those from before the
+    policy and from while the link was down."""
 
-    near_dials = True
+    # Core A sends its policy to Core B, so it needs a link of its own.
+    near_dials = False
 
     def run(self) -> None:
         self.b.channels.create(name=PRESSURE, data_type="float64")
         self._write(0)
-        to = self.b.links.retrieve(name="Core A")
-        self.b.replication.rules.create(to=to, everything=True)
+        self.a.replication.policies.create(every=True)
         self._check_copied(1)
         self._write(1)
         self._check_copied(2)
