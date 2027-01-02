@@ -439,6 +439,9 @@ export class CaptureSession {
       args: [
         "--force-color-profile=srgb",
         "--hide-scrollbars",
+        // Without these, each screenshot waits for the next refresh of the screen.
+        "--disable-gpu-vsync",
+        "--disable-frame-rate-limit",
         // ignoreHTTPSErrors does not reach WebSocket TLS.
         ...(opts.insecure ? ["--ignore-certificate-errors"] : []),
       ],
@@ -503,6 +506,15 @@ export class CaptureSession {
       );
     }
     const cdp = await context.newCDPSession(page);
+    // This session does not know the scale that the context set. Without it, a
+    // screenshot resets the page's pixel ratio to 1, and the Console then draws its
+    // plots at half resolution.
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: opts.width,
+      height: opts.height,
+      deviceScaleFactor: opts.dsf,
+      mobile: false,
+    });
     await mkdir(path.join(opts.outDir, "frames"), { recursive: true });
     const session = new CaptureSession(browser, page, cdp, opts, origin, workers);
     if (opts.desktop) await session.awaitDesktop();
@@ -646,22 +658,13 @@ export class CaptureSession {
     optimizeForSpeed: boolean,
     quality?: number,
   ): Promise<Buffer> {
-    // A plain surface capture returns CSS-pixel resolution even when the context
-    // emulates a higher device scale factor; the clip's scale forces rendering at
-    // full device resolution (width*dsf x height*dsf).
+    await this.drawn();
     const { data } = await this.cdp.send("Page.captureScreenshot", {
       format,
       quality,
       fromSurface: true,
       optimizeForSpeed,
       captureBeyondViewport: false,
-      clip: {
-        x: 0,
-        y: 0,
-        width: this.opts.width,
-        height: this.opts.height,
-        scale: this.opts.dsf,
-      },
     });
     return Buffer.from(data, "base64");
   }
@@ -699,7 +702,6 @@ export class CaptureSession {
       };
     }
     this.stills[name] = boxes;
-    await this.drawn();
     const dir = path.join(this.opts.outDir, "stills");
     await mkdir(dir, { recursive: true });
     await writeFile(

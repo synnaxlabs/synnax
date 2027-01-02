@@ -29,6 +29,25 @@ const PAGE = `<!doctype html><body><script>
 
 const WORKER = "setTimeout(() => requestAnimationFrame(() => {}), 200);";
 
+/** A page whose worker draws the time as a color, in more time than a frame has. */
+const SLOW_PAGE = `<!doctype html><body><canvas width="320" height="180"></canvas><script>
+  const canvas = document.querySelector("canvas").transferControlToOffscreen();
+  new Worker("/slow.js").postMessage(canvas, [canvas]);
+</script></body>`;
+
+const SLOW_WORKER = `onmessage = ({ data }) => {
+  const ctx = data.getContext("2d");
+  const draw = () => {
+    const now = Math.round(Date.now());
+    ctx.fillStyle = "rgb(" + (now % 256) + ", " + ((now >> 8) % 256) + ", 0)";
+    ctx.fillRect(0, 0, 320, 180);
+    const random = new Uint8Array(65536);
+    for (let i = 0; i < 400; i++) crypto.getRandomValues(random);
+    requestAnimationFrame(draw);
+  };
+  setTimeout(() => requestAnimationFrame(draw), 200);
+};`;
+
 /** The page that a Core built without the Console serves. */
 const NO_CONSOLE = await readFile(
   path.join(import.meta.dirname, "../../../core/pkg/console/fallback.html"),
@@ -45,6 +64,10 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
       if (req.url === "/answer") setTimeout(() => res.end("ok"), ANSWER_MS);
       else if (req.url === "/worker.js")
         res.setHeader("Content-Type", "text/javascript").end(WORKER);
+      else if (req.url === "/slow.js")
+        res.setHeader("Content-Type", "text/javascript").end(SLOW_WORKER);
+      else if (req.url === "/slow")
+        res.setHeader("Content-Type", "text/html").end(SLOW_PAGE);
       else
         res
           .setHeader("Content-Type", "text/html")
@@ -69,6 +92,30 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
     expect(meta.frames).toBe(6);
     expect(await readdir(path.join(dir, "frames"))).toHaveLength(6);
     expect(existsSync(path.join(dir, "timeline.json"))).toBe(true);
+  });
+
+  it("should save frames at the device scale and keep the page at it", async () => {
+    const session = await launch({ dsf: 2 });
+    session.startRecording();
+    await session.hold(50);
+    expect(await session.page.evaluate(() => window.devicePixelRatio)).toBe(2);
+    await session.finish();
+    const frame = await readFile(path.join(dir, "frames", "000002.png"));
+    expect([frame.readUInt32BE(16), frame.readUInt32BE(20)]).toEqual([640, 360]);
+  });
+
+  it("should wait for a slow worker to draw each frame", async () => {
+    const session = await launch({ url: `${url}/slow` });
+    await session.settleWall(500);
+    session.startRecording();
+    await session.hold(200);
+    const { meta } = await session.finish();
+    const frames = await Promise.all(
+      (await readdir(path.join(dir, "frames"))).map(
+        async (name) => await readFile(path.join(dir, "frames", name), "base64"),
+      ),
+    );
+    expect(new Set(frames).size).toBe(meta.frames);
   });
 
   it("should fail when the last frame cannot be saved", async () => {
