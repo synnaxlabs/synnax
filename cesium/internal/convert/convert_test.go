@@ -1976,6 +1976,53 @@ var _ = Describe("Read", func() {
 			Entry("a stale copy", old{20, 21, 1, 24, 8}),
 		)
 
+		It("Should not time data with a lost first stamp of an index record whose "+
+			"start a power cut left as zeros", func() {
+			root.channel(idx(1))
+			// The stamp at 322 before the last one is lost.
+			root.file(1, 1, stamps(0, 322))
+			// A sector of zeros holds the first 59 records and the first 2 bytes of
+			// the last one, whose start was 322.
+			root.pointers(1, append(make([]old, 59), old{0, 323, 1, 0, 16})...)
+			root.channel(data(telem.Int64T))
+			root.file(2, 1, telem.NewSeriesV[int64](321, 322, 322).Data)
+			root.pointers(2, old{321, 323, 1, 0, 24})
+			s, _ := read()
+			Expect(s.Channels).To(HaveLen(1))
+			Expect(pointersOf(s.Channels[0], 0)).To(Equal(
+				[]state.Pointer{ptr(322, 322, 1, 1, 8, 8, 1)},
+			))
+			Expect(warned(
+				"cut a data pointer whose first stamp is lost, since nothing tells which " +
+					"stamps time its samples",
+			)).To(HaveLen(1))
+		})
+
+		It("Should keep each data sample at its own stamp, where an index record "+
+			"whose start a power cut left as zeros lost its first and last stamps",
+			func() {
+				root.channel(idx(1))
+				// The stamps at 367 and 377 are lost.
+				root.file(1, 1, stamps(0, 369, 371, 373, 375, 0))
+				// A sector of zeros holds the first 59 records and the first 2 bytes of
+				// the last one of each key, whose start was 367.
+				root.pointers(1, append(make([]old, 59), old{0, 378, 1, 0, 48})...)
+				root.channel(data(telem.Int64T))
+				root.file(
+					2,
+					1,
+					telem.NewSeriesV[int64](367, 369, 371, 373, 375, 377).Data,
+				)
+				root.pointers(2, append(make([]old, 59), old{0, 378, 1, 0, 48})...)
+				s, _ := read()
+				Expect(s.Channels).To(HaveLen(2))
+				Expect(pointersOf(s.Channels[1], 0)).To(ConsistOf(SatisfyAll(
+					HaveField("Alignment", telem.NewAlignment(1, 0)),
+					HaveField("Offset", uint32(0)),
+					HaveField("Samples", uint32(6)),
+				)))
+			})
+
 		It("Should not give a cut variable-type pointer the bytes of samples past its "+
 			"end, where its last sample has a lost stamp", func() {
 			root.channel(idx(1))
