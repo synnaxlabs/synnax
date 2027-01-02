@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,6 +40,23 @@ const renderTelemForm = () =>
   );
 
 describe("Value.TelemForm", () => {
+  it.each([
+    ["2 places when the precision is absent", undefined, "2"],
+    ["an explicit precision of 0", 0, "0"],
+  ])("should show %s", (_, precision, want) => {
+    renderForm(
+      <Value.TelemForm />,
+      { precision, units: "" },
+      schema,
+      createSynnaxWrapper({ client: null }),
+    );
+    const input = screen
+      .getByText("Precision")
+      .closest(".lyra-input__item")
+      ?.querySelector("input");
+    expect(input?.value).toBe(want);
+  });
+
   it("should round a typed fractional precision to a whole number", () => {
     const { value } = renderTelemForm();
     typePrecision("4.6");

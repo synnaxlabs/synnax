@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,11 +9,16 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Scale } from "@/schematic/node/common/scale";
 import type { Spec } from "@/schematic/node/spec";
+import { INSIDE } from "@/schematic/node/vessels/tank/display";
 import { TankForm } from "@/schematic/node/vessels/tank/Form";
 import { Preview, Symbol } from "@/schematic/node/vessels/tank/Symbol";
 
+export {
+  readoutStart,
+  showsReadout,
+  showsScale,
+} from "@/schematic/node/vessels/tank/display";
 export {
   isJacket,
   JACKET_GAP,
@@ -39,6 +44,5 @@ export const spec: Spec<"tank", schematic.TankNodeConfig> = {
   Preview,
   zIndex: 2,
   needsPosition: true,
-  colorFallbacks: Scale.colorFallbacks,
-  labelInside: true,
+  inside: INSIDE,
 };

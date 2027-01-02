@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, color, type record, scale as xScale, xy } from "@synnaxlabs/x";
+import { box, color, type record, scale, xy } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { aether } from "@/aether/aether";
@@ -17,8 +17,8 @@ import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
 import { render } from "@/vis/render";
-import { scale } from "@/vis/scale/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
@@ -31,12 +31,12 @@ const REGISTRY: aether.ComponentRegistry = {
   ...value.REGISTRY,
   ...stringValue.REGISTRY,
   ...gauge.REGISTRY,
-  ...scale.REGISTRY,
+  ...level.REGISTRY,
 };
 
 // What a diagram gives each element to lay out.
 interface LayoutContext extends render.LayoutContext {
-  viewportScale: xScale.XY;
+  viewportScale: scale.XY;
 }
 
 type Layout = render.BoxedLayout | null;
@@ -48,7 +48,10 @@ interface Child {
 }
 
 interface Mounted {
+  /** The canvas that most elements draw on. */
   surface: OffscreenCanvas;
+  /** The canvas under it, for what the page paints over. */
+  lower: OffscreenCanvas;
   find: (key: string) => aether.Component;
   unmount: () => void;
 }
@@ -66,10 +69,11 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
   const stack = buildStack({ registry: REGISTRY });
   const canvasPath = [...stack.basePath, "canvas"];
   const surface = new OffscreenCanvas(0, 0);
+  const lower = new OffscreenCanvas(0, 0);
   stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
     bootstrap: true,
     glCanvas: new OffscreenCanvas(0, 0),
-    lower2dCanvas: new OffscreenCanvas(0, 0),
+    lower2dCanvas: lower,
     upper2dCanvas: surface,
     region: REGION,
     dpr,
@@ -86,6 +90,7 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
     stack.driver.update([...diagramPath, key], type, state);
   const m: Mounted = {
     surface,
+    lower,
     find: (key) => stack.driver.find([...diagramPath, key]),
     unmount: () => stack.driver.delete([aetherTest.ROOT_KEY]),
   };
@@ -149,15 +154,11 @@ interface Alone {
   name: string;
   // Builds the element for one spec, as each spec's unmount releases its sources.
   child: () => Child;
+  /** The canvas that the element draws on. Defaults to the upper one. */
+  canvas?: "lower2d" | "upper2d";
 }
 
 const NARROW = box.construct(20, 16, 40, 20);
-
-const SCALES = [
-  { side: "right", caretSide: "right" },
-  { side: "left", caretSide: "left" },
-  { side: "right", caretSide: "top" },
-] as const;
 
 const gaugeAlone = (
   name: string,
@@ -196,12 +197,17 @@ const gaugeAlone = (
 
 const STANDING = { variant: "straight", direction: "y", length: 50 };
 const LYING = { variant: "straight", direction: "x", length: 80 };
+const BESIDE = { variant: "attached", side: "left", length: 100 };
 
 const GAUGES = [
   gaugeAlone("a gauge", { variant: "round", shape: "two_thirds" }, 42),
   gaugeAlone("half a gauge past its end", { variant: "round", shape: "half" }, 900),
   gaugeAlone("a gauge that stands", STANDING, 42, { size: "medium", numbered: true }),
   gaugeAlone("a gauge that lies", LYING, -900, { size: "medium", numbered: true }),
+  gaugeAlone("a gauge beside a body", BESIDE, 42, {
+    position: { x: 80, y: 20 },
+    numbered: true,
+  }),
 ];
 
 const ALONE: Alone[] = [
@@ -238,26 +244,26 @@ const ALONE: Alone[] = [
     }),
   },
   ...GAUGES,
-  ...SCALES.map((options): Alone => ({
-    name: `a scale on its ${options.side} with its caret on its ${options.caretSide}`,
+  {
+    name: "a level",
+    canvas: "lower2d",
     child: () => ({
-      key: "scale",
-      type: scale.Scale.TYPE,
+      key: "level",
+      type: level.Level.TYPE,
       state: {
         box: box.construct(80, 20, 24, 120),
         outline: "M0,0H24V120H0Z",
-        units: "psi",
+        color: color.construct("#3b84e5"),
         telem: telemTest.numberSourceSpec(telemTest.source(40)),
-        ...options,
       },
     }),
-  })),
+  },
 ];
 
 describe("Diagram damage", () => {
   describe("an element alone", () => {
     for (const dpr of [1, 2])
-      for (const { name, child: createChild } of ALONE)
+      for (const { name, canvas = "upper2d", child: createChild } of ALONE)
         it(`should draw ${name} inside its box at dpr ${dpr}`, async () => {
           const child = createChild();
           const zoom = 1.25;
@@ -269,14 +275,15 @@ describe("Diagram damage", () => {
             throw new Error(`${child.type} is not an element`);
           const layout = el.layout({
             region: REGION,
-            canvases: ["upper2d"],
+            canvases: [canvas],
             pointer: null,
-            viewportScale: xScale.XY.magnify(xy.construct(zoom)).translate(pan),
+            viewportScale: scale.XY.magnify(xy.construct(zoom)).translate(pan),
           });
           if (layout == null) throw new Error(`${name} laid out nothing`);
-          expect(inked(pixels(m.surface))).toBeGreaterThan(20);
+          const surface = canvas === "lower2d" ? m.lower : m.surface;
+          expect(inked(pixels(surface))).toBeGreaterThan(20);
           // The box holds every pixel the element draws, rounded out to device pixels.
-          const ink = inkBound(m.surface);
+          const ink = inkBound(surface);
           expect(box.left(ink)).toBeGreaterThanOrEqual(
             Math.floor(box.left(layout.box) * dpr),
           );

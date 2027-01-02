@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,7 +55,7 @@ export const useClipboard = (): Clipboard => {
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Schematic.useGetCopied();
   const handleError = Status.useErrorHandler();
-  const fitted = Schematic.Node.Coil.useFitted();
+  const fitted = Schematic.Node.Accessories.useFitted();
   const targetsIn = (s: schematic.Schematic, keys: string[]): Map<string, Config> => {
     const selected = new Set(keys);
     const elements = [...s.nodes, ...s.edges].filter(({ key }) => selected.has(key));

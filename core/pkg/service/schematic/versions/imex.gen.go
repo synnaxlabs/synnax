@@ -87,7 +87,7 @@ var Links = []imex.Link{
 		Path:     "nodes.*.config.target_channel",
 		Type:     "channel",
 		Union:    "nodes.*.config.variant",
-		Variants: []string{"gauge", "scale"},
+		Variants: []string{"gauge", "scale", "tank"},
 	},
 	{
 		Path:     "nodes.*.config.bar_color.key",
@@ -111,12 +111,6 @@ var Links = []imex.Link{
 		Path:     "nodes.*.config.level_color.key",
 		Type:     "color",
 		Union:    "nodes.*.config.level_color.type",
-		Variants: []string{"named"},
-	},
-	{
-		Path:     "nodes.*.config.axis_color.key",
-		Type:     "color",
-		Union:    "nodes.*.config.axis_color.type",
 		Variants: []string{"named"},
 	},
 	{

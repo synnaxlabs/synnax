@@ -40,9 +40,8 @@ import (
 const EncodingJSON = "JSON"
 
 // JSONCodec is the encoder for the JSON serialization. It pretty-prints its output,
-// since an exported file is read by a person. Its output is deterministic, so
-// re-exporting an unchanged project rewrites the same bytes rather than a spurious
-// diff.
+// since an exported file is read by a person. Its output is deterministic, so two
+// exports of a record that did not change give the same bytes.
 var JSONCodec http.FileCodec = xjson.NewCodec(
 	jsontext.WithIndent("  "),
 	json.Deterministic(true),

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, location, xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -15,10 +14,9 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
-import { BandStrip } from "@/vis/bandStrip";
 import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
@@ -49,11 +47,8 @@ export const Number = ({
     },
   } = rest;
   const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
-  const radius = Primitive.contentRadius(Theming.use());
-  // The boxes are empty until the first measure, and nothing draws in an empty box.
+  // The box is empty until the first measure, and nothing draws in an empty box.
   const { ref, box: content } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
-  const { ref: stripRef, box: stripBox } =
-    BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const [offNominal, setOffNominal] = useState(false);
   const faded = Lens.useFaded(nodeKey);
   const source = telem.streamChannelValue({ channel, rollingAverage, units });
@@ -101,21 +96,15 @@ export const Number = ({
       fillColor={fill}
       strip={
         redline.bands.length > 0 ? (
-          <BandStrip.BandStrip
-            ref={stripRef}
+          <Primitive.Strip
             aetherKey={`${nodeKey}-strip`}
+            position={position}
+            loading={loading}
             faded={faded}
-            onOffNominalChange={setOffNominal}
-            box={loading ? box.ZERO : stripBox}
             source={source}
             scale={redline}
             stalenessTimeout={stalenessTimeout}
-            borderRadius={{
-              topLeft: 0,
-              topRight: 0,
-              bottomLeft: radius,
-              bottomRight: radius,
-            }}
+            onOffNominalChange={setOffNominal}
           />
         ) : undefined
       }

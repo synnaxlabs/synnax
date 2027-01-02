@@ -374,6 +374,8 @@ export class CaptureSession {
   private readonly tracks: Record<string, number[]> = {};
   private readonly stills: Record<string, Record<string, Rect>> = {};
   private frame = 0;
+  /** Settles when the last frame is on disk. */
+  private written: Promise<void> = Promise.resolve();
   /** When the last tick ended, in real time. */
   private tickedAt = 0;
   private appMs = 0;
@@ -625,7 +627,15 @@ export class CaptureSession {
     for (const [track, sample] of this.samplers) this.tracks[track].push(sample());
     if (data != null) {
       const name = String(this.frame).padStart(6, "0");
-      await writeFile(path.join(this.opts.outDir, "frames", `${name}.png`), data);
+      // The next frame draws during this write, because a slow disk takes nearly as
+      // long to save a frame as the browser takes to draw one.
+      await this.written;
+      this.written = writeFile(
+        path.join(this.opts.outDir, "frames", `${name}.png`),
+        data,
+      );
+      // The next frame and finish await the write, so a failure still throws there.
+      this.written.catch(() => undefined);
     }
     this.frame++;
   }
@@ -1151,6 +1161,7 @@ export class CaptureSession {
       ? await this.page.evaluate(() => (window as any).__studioDesktop.unanswered)
       : [];
     await this.browser.close();
+    await this.written;
     if (unanswered.length > 0)
       throw new Error(
         `the Console asked the Desktop shell for ${unanswered.join(", ")}, which ` +

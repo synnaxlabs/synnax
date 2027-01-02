@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,17 +18,10 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runCapture } from "@/cli/pipeline";
+import { runCapture, runRender, withCompositor } from "@/cli/pipeline";
 import { portInUse } from "@/fixtures";
-
-const freePort = async (): Promise<number> => {
-  const server = createServer().listen(0, "localhost");
-  await once(server, "listening");
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, "close");
-  return port;
-};
+import { freePort } from "@/fixtures/testutil";
+import { parse } from "@/timeline";
 
 // A capture starts a browser, which takes seconds on a busy computer.
 describe("runCapture", { timeout: 30_000 }, () => {
@@ -156,5 +149,63 @@ export default async (session) => {
     expect(code).toBe(1);
     expect(existsSync(path.join(dir, "failure.png"))).toBe(true);
     expect(await portInUse(port)).toBe(false);
+  });
+});
+
+describe("withCompositor", { timeout: 120_000 }, () => {
+  // One white pixel, which fills the frame.
+  const PNG =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
+
+  const timeline = parse({
+    meta: {
+      version: 1,
+      fps: 60,
+      width: 64,
+      height: 36,
+      dsf: 1,
+      theme: "light",
+      frames: 2,
+    },
+    events: [],
+    origin: { x: 0, y: 0 },
+  });
+
+  it("should render two captures from one build and keep their frames", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "studio-pipeline-"));
+    try {
+      const captures = ["light", "dark"].map((theme) => path.join(dir, theme));
+      for (const captureDir of captures) {
+        await mkdir(path.join(captureDir, "frames"), { recursive: true });
+        for (const frame of ["000000", "000001"])
+          await writeFile(
+            path.join(captureDir, "frames", `${frame}.png`),
+            Buffer.from(PNG, "base64"),
+          );
+      }
+      const compositor = await withCompositor(async (compositor) => {
+        // A frame that does not load fails its render.
+        await Promise.all(
+          captures.map(
+            async (captureDir) =>
+              await runRender({
+                compositor,
+                timeline,
+                captureDir,
+                outputLocation: `${captureDir}.mp4`,
+                draft: true,
+              }),
+          ),
+        );
+        return compositor;
+      });
+      expect(existsSync(compositor)).toBe(false);
+      for (const captureDir of captures) {
+        expect(existsSync(`${captureDir}.mp4`)).toBe(true);
+        expect(await readdir(path.join(captureDir, "frames"))).toHaveLength(2);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
