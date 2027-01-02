@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/time"
 	"github.com/synnaxlabs/arc/stl/variable"
 	"github.com/synnaxlabs/arc/stl/wasm"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -1079,7 +1080,7 @@ func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
 func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	nodeType := nodeKey
 	if n, ok := t.prog.Program.Nodes.Find(nodeKey); ok {
-		nodeType = n.Type
+		nodeType = symbol.FunctionName(n.Type)
 	}
 	var (
 		read  channels.ReadError

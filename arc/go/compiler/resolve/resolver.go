@@ -108,7 +108,7 @@ func (r *Resolver) recordPlaceholder(writerID int, handle uint32, offset int) {
 //     variables in target.Type are reconciled against concreteType to
 //     produce a per-instantiation type suffix.
 //   - Anything else, a user module's member included, is a locally-compiled
-//     function looked up at link time via RegisterLocal(target.QualifiedName(), ...).
+//     function looked up at link time via RegisterLocal(target.FunctionKey(), ...).
 func (r *Resolver) EmitCall(
 	w *wasm.Writer,
 	writerID int,
@@ -126,7 +126,7 @@ func (r *Resolver) EmitCall(
 		return
 	}
 	r.record(w, writerID, pendingRef{
-		name:         target.QualifiedName(),
+		name:         target.FunctionKey(),
 		concreteType: concreteType,
 	})
 }

@@ -6346,10 +6346,10 @@ var _ = Describe("Task", func() {
 
 				prog := arc.Text{
 					Raw: fmt.Sprintf(`
-					func divide_test() {
+					func write() {
 						%s = 10 / %s
 					}
-					%s -> divide_test()
+					%s -> write()
 				`, outputCh.Name, inputCh.Name, inputCh.Name),
 				}
 
@@ -6375,7 +6375,7 @@ var _ = Describe("Task", func() {
 					g.Expect(stat.Variant).To(BeEquivalentTo("warning"))
 					g.Expect(stat.Message).To(Equal("Node failed"))
 					g.Expect(stat.Description).
-						To(HavePrefix("The divide_test node failed: "))
+						To(HavePrefix("The write node failed: "))
 					g.Expect(stat.Description).
 						To(HaveSuffix(": integer divide by zero"))
 					g.Expect(stat.Details.Running).To(BeTrue())

@@ -48,13 +48,16 @@ var HoldStructMigration = migrate.NewEntry(
 
 // RenameInGraph returns a copy of g with the name to in place of from in each function,
 // each input and output of one, and each node and edge that uses them. It does not
-// change the function bodies.
+// change the function bodies. A node keeps the type from when that is a built-in
+// function that g does not declare.
 func RenameInGraph(g graph.Graph, from, to string) graph.Graph {
 	rename := func(name *string) {
 		if *name == from {
 			*name = to
 		}
 	}
+	_, declared := g.Functions.Find(from)
+	keepType := !declared && slices.Contains(channelv1.BuiltinNames(), from)
 	g.Functions, g.Edges = slices.Clone(g.Functions), slices.Clone(g.Edges)
 	for i := range g.Functions {
 		f := &g.Functions[i]
@@ -76,7 +79,7 @@ func RenameInGraph(g graph.Graph, from, to string) graph.Graph {
 	for node, values := range g.Inputs {
 		renamed := make(msgpack.EncodedJSON, len(values))
 		for name, value := range values {
-			if called, ok := value.(string); ok && name == "type" {
+			if called, ok := value.(string); ok && name == "type" && !keepType {
 				rename(&called)
 				value = called
 			}

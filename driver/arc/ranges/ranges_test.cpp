@@ -25,6 +25,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "arc/cpp/runtime/node/factory.h"
+#include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/stl/testutil/testutil.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/testutil/testutil.h"
@@ -453,6 +454,21 @@ TEST_F(RangesTest, WarnsOnRefusedEndWhileCoreUnreachable) {
         calls[0].description,
         ::testing::EndsWith("Check the connection to the Core. Dropped 1 range change.")
     );
+}
+
+/// @brief it should not count declared functions named create and end as range changes.
+TEST(UsesRanges, IgnoresDeclaredFunctions) {
+    const auto program = ::arc::runtime::testutil::compile_text(
+        new_test_client(),
+        R"(
+    func create() i64 {
+        return 1
+    }
+    func end() {v i64} {}
+    create() -> end())"
+    );
+    ASSERT_EQ(program.nodes.size(), 2u);
+    EXPECT_FALSE(uses_ranges(program, status::wasm_imports(program)));
 }
 
 /// @brief it should report the refused calls of each message once, with their count

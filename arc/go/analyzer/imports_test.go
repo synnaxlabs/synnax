@@ -153,6 +153,17 @@ var _ = Describe("Import Pass", func() {
 			},
 		)
 
+		It("Should reject an alias with the name of a built-in function", func(
+			bCtx SpecContext,
+		) {
+			prog := MustSucceed(parser.Parse("import time as len\n"))
+			ctx := context.NewRoot(bCtx, prog, root)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(
+				"name conflict: len is the name of a built-in function",
+			))
+		})
+
 		It("Should diagnose an unknown module", func(bCtx SpecContext) {
 			prog := MustSucceed(parser.Parse(`import banana`))
 			ctx := context.NewRoot(bCtx, prog, root)

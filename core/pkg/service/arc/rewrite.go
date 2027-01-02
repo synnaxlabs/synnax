@@ -118,6 +118,29 @@ func NameStructs(
 	return changed, nil
 }
 
+// NameBuiltins writes the new names of w for each declaration of a that has the name of
+// a built-in function: in its texts, as RewriteSource does, and in its graph. It
+// reports whether it changed a.
+func NameBuiltins(ctx context.Context, w channelv1.Builtins, a *Arc) (bool, error) {
+	b := a.Base()
+	changed, err := RewriteSource(ctx, w, a.Type(), &b.Source, nil)
+	if err != nil {
+		return false, err
+	}
+	if src, ok := b.Source.Variant.(GraphSource); ok {
+		g := src.Graph
+		for _, name := range channelv1.BuiltinNames() {
+			g = v5.RenameInGraph(g, name, w.Name(name))
+		}
+		if !reflect.DeepEqual(g, src.Graph) {
+			src.Graph, changed = g, true
+			b.Source.Variant = src
+		}
+	}
+	a.SetBase(b)
+	return changed, nil
+}
+
 // rewriteTexts returns the text that w makes of each of sources, the texts of one Arc,
 // and calls done, when not nil, with each source and its result.
 func rewriteTexts(

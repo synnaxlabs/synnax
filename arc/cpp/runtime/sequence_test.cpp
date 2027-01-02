@@ -5659,4 +5659,64 @@ TEST(NextCompletionTest, FlushesTheWritesOfTheLastStage) {
     h.push("src", x::telem::Series(20.0f));
     EXPECT_TRUE(flushed<float>(h, "dst").empty());
 }
+
+class RuntimeNameTest : public testing::TestWithParam<std::string> {};
+
+/// @brief it should run a function whose name the runtime uses, and the nodes that the
+/// compiler adds.
+TEST_P(RuntimeNameTest, RunsAFunctionWithTheName) {
+    const auto source = testutil::replace_all(
+        R"(
+    func NAME() {v f64} f64 {
+        return v * 2
+    }
+    func outer() {v f64} f64 {
+        return NAME(v) + 1
+    }
+    sequence main() {
+        n f64 := 0.0
+        total f64 $= 0.0
+        stage s {
+            5.0 -> n
+            2.0 -> total
+            n + total + 2.0 -> %c%
+        }
+    }
+    %x% -> NAME() -> %a%
+    %x% -> outer() -> %b%
+    %x% => main())",
+        "NAME",
+        GetParam()
+    );
+    Sequence h(
+        source,
+        {{"x", x::telem::FLOAT64_T},
+         {"a", x::telem::FLOAT64_T},
+         {"b", x::telem::FLOAT64_T},
+         {"c", x::telem::FLOAT64_T}}
+    );
+    h.push("x", x::telem::Series(3.0));
+    const auto fr = h.flush();
+    EXPECT_EQ(last<double>(fr, h.key("a")), 6.0);
+    EXPECT_EQ(last<double>(fr, h.key("b")), 7.0);
+    EXPECT_EQ(last<double>(fr, h.key("c")), 9.0);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Names,
+    RuntimeNameTest,
+    testing::Values(
+        "write",
+        "on",
+        "constant",
+        "variable",
+        "stateful_variable",
+        "memory",
+        "gt",
+        "set",
+        "create",
+        "end"
+    ),
+    [](const testing::TestParamInfo<std::string> &info) { return info.param; }
+);
 }

@@ -350,10 +350,11 @@ func (s *Service) writePaths(
 }
 
 // upgradeText rewrites, in the texts of a, each name struct (NameStructs), then each
-// name with a '-' (channelv1.Dashes), which channels resolve, and then each cast that
-// Arc now reads in another way (channelv1.Casts). It writes a warning status for each
-// cast that Casts warns about, and for each name that it kept or that has a second
-// reading.
+// name with a '-' (channelv1.Dashes), which channels resolve, then each declaration
+// that has the name of a built-in function (NameBuiltins), and then each cast that Arc
+// now reads in another way (channelv1.Casts), since the new text of a cast can call
+// len. It writes a warning status for each cast that Casts warns about, and for each
+// name that it kept or that has a second reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -404,17 +405,27 @@ func (s *Service) upgradeText(
 	if err != nil {
 		return err
 	}
-	for _, w := range []channelv1.TextRewriter{
-		dashes,
-		channelv1.Casts{
-			Renames: renames,
-			Ambient: ambient,
-			Modules: func() symbol.ModuleResolver { return s.importLoader(tx, reader) },
-		},
-	} {
-		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
-			return err
-		}
+	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
+		return err
+	}
+	a.SetBase(b)
+	builtins, err := channelv1.NewFileBuiltins(
+		renames, ambient, Texts(a.Type(), b.Source), tx,
+	)
+	if err != nil {
+		return err
+	}
+	if _, err = NameBuiltins(ctx, builtins, a); err != nil {
+		return err
+	}
+	casts := channelv1.Casts{
+		Renames: renames,
+		Ambient: ambient,
+		Modules: func() symbol.ModuleResolver { return s.importLoader(tx, reader) },
+	}
+	b = a.Base()
+	if _, err = RewriteSource(ctx, casts, a.Type(), &b.Source, report); err != nil {
+		return err
 	}
 	a.SetBase(b)
 	return nil

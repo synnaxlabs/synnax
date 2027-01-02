@@ -101,7 +101,8 @@ func clamp() {x f64} f64 {
 
 Writing `y := 100.0` in the `if` block fails with
 `name conflict: name y conflicts with existing variable at line 2, col 4`. A variable
-can use the name of a standard library function, such as `min`.
+can use the name of a standard library function that needs an import, such as `min`. It
+cannot use `len` or `select`.
 
 <Divider.Divider x />
 

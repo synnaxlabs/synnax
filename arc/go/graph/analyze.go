@@ -11,6 +11,7 @@ package graph
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -105,8 +106,12 @@ func Analyze(
 	if !aCtx.Diagnostics.Ok() {
 		return ir.IR{}, aCtx.Diagnostics
 	}
+	functions := slices.Clone(g.Functions)
+	for i, fn := range functions {
+		functions[i].Key = fn.Symbol.FunctionKey()
+	}
 	out := ir.IR{
-		Functions:  g.Functions,
+		Functions:  functions,
 		Edges:      irEdges,
 		Nodes:      irNodes,
 		Symbols:    aCtx.Scope,
@@ -199,6 +204,9 @@ func buildNode(
 	nodeType, fnSym, ok := resolveNodeFunction(aCtx, key, inputs)
 	if !ok {
 		return ir.Node{}, false
+	}
+	if fnSym.AST != nil {
+		nodeType = fnSym.FunctionKey()
 	}
 	freshType := types.Freshen(fnSym.Type, key)
 	node := ir.Node{

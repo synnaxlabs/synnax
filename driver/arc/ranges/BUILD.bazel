@@ -42,6 +42,7 @@ cc_test(
     deps = [
         ":ranges",
         "//arc/cpp/runtime/node",
+        "//arc/cpp/runtime/testutil:compile",
         "//arc/cpp/stl/testutil",
         "//client/cpp:synnax",
         "//client/cpp/testutil",

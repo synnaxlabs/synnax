@@ -28,6 +28,7 @@
 
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/stl/testutil/testutil.h"
 #include "driver/arc/status/status.h"
 #include "driver/arc/testutil/testutil.h"
@@ -183,6 +184,21 @@ TEST(RefusedDescription, NamesTheDiskWhenTheOutboxIsBehind) {
     const auto description = refused_description(1, ::driver::outbox::BEHIND, true);
     EXPECT_NE(description.find("disk of the Driver"), std::string::npos);
     EXPECT_EQ(description.find("connection to the Core"), std::string::npos);
+}
+
+/// @brief it should not count a declared function named set as a set of a status.
+TEST(SetsStatuses, IgnoresADeclaredFunction) {
+    const auto program = ::arc::runtime::testutil::compile_text(
+        new_test_client(),
+        R"(
+    func set() i64 {
+        return 1
+    }
+    func sink() {v i64} {}
+    set() -> sink())"
+    );
+    ASSERT_EQ(program.nodes.size(), 2u);
+    EXPECT_FALSE(sets_statuses(program, wasm_imports(program)));
 }
 
 /// @brief it should handle only the set node.

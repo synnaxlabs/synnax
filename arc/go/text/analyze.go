@@ -2860,8 +2860,8 @@ func analyzeFunctionNode(
 	key := kg.generate(name, "")
 	// Node.Type is the canonical module path so factories find it. After
 	// alias indirection in Resolve, sym's tree position already points at
-	// the canonical module member; QualifiedName joins the parts.
-	nodeType := sym.QualifiedName()
+	// the canonical module member; FunctionKey joins the parts.
+	nodeType := sym.FunctionKey()
 	freshType := types.Freshen(sym.Type, key)
 	n := ir.Node{
 		Key:      key,
@@ -2938,7 +2938,7 @@ func lowerSynthNode[T antlr.ParserRuleContext](
 	outputType := ctx.Constraints.ApplySubstitutions(freshType.Outputs[0].Type)
 	n := ir.Node{
 		Key:      key,
-		Type:     sym.QualifiedName(),
+		Type:     sym.FunctionKey(),
 		Channels: sym.Channels.Copy(),
 		Inputs:   freshType.Inputs,
 		Outputs:  types.Params{{Name: ir.DefaultOutputParam, Type: outputType}},
@@ -3246,7 +3246,7 @@ func collectFunctions(scope *symbol.Symbol) []ir.Function {
 			bodyAst = fnDecl.Block()
 		}
 		fns = append(fns, ir.Function{
-			Key:      c.QualifiedName(),
+			Key:      c.FunctionKey(),
 			Body:     ir.Body{Raw: bodyAst.GetText(), AST: bodyAst},
 			Inputs:   symbol.FlatParams(c.Type.Inputs),
 			Outputs:  c.Type.Outputs,

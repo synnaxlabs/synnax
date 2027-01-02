@@ -188,11 +188,12 @@ func compileUserFunction(
 // including the 8-byte dirty mask.
 func outputMemorySize(fn ir.Function) (uint32, error) {
 	var size uint32 = 8
+	name := symbol.FunctionName(fn.Key)
 	for _, oParam := range fn.Outputs {
 		if !oParam.Type.IsValid() {
 			return 0, errors.Newf(
 				"function %s has output %q with unresolved type",
-				fn.Key, oParam.Name,
+				name, oParam.Name,
 			)
 		}
 		switch {
@@ -203,7 +204,7 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 		default:
 			return 0, errors.Newf(
 				"function %s has output %q of type %s, which a named output cannot hold",
-				fn.Key,
+				name,
 				oParam.Name,
 				oParam.Type,
 			)

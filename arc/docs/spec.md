@@ -1107,6 +1107,9 @@ error.
 **Global namespace**: All functions, sequences, and external channels must have unique
 names.
 
+**Built-in functions**: No declaration can have the name `select` or `len`, except an
+exported one of a module, because an importer reads it through the module.
+
 **Variable scoping**: Variables are function-scoped. Cannot shadow global names.
 
 **Channel declaration**: Channels are external to Arc, referenced by path.

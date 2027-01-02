@@ -1115,6 +1115,20 @@ var _ = Describe("Compiler", func() {
 			Expect(MustBeOK(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
 		})
 
+		DescribeTable("Should name the function as the source does when memory cannot "+
+			"hold an output",
+			func(ctx SpecContext, output types.Type, message string) {
+				Expect(compiler.Compile(ctx, ir.IR{Functions: ir.Functions{{
+					Key:     "write$user",
+					Outputs: types.Params{{Name: "high", Type: output}},
+				}}})).Error().To(MatchError(ContainSubstring(message)))
+			},
+			Entry("an output with no type", types.Type{},
+				`function write has output "high" with unresolved type`),
+			Entry("a function", types.Function(types.FunctionProperties{}),
+				`function write has output "high" of type`),
+		)
+
 		It("Should compile a named output that holds a series", func(ctx SpecContext) {
 			output := MustSucceed(compile(
 				ctx, "func f() (out series i64) {\n\tout = [1, 2]\n}",
@@ -4470,19 +4484,6 @@ var _ = Describe("Compiler", func() {
 	})
 
 	Describe("Function Calls", func() {
-		It("Should call a declared function named len", func(ctx SpecContext) {
-			output := MustSucceed(compile(ctx, `
-			func len(x i64) i64 {
-				return x * 2
-			}
-
-			func main() i64 {
-				return len(21)
-			}
-			`))
-			Expect(callMain(ctx, r, output)).To(Equal(uint64(42)))
-		})
-
 		It("Should call another function and return its result", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func add() {a i64, b i64} i64 {

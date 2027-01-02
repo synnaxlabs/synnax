@@ -1623,6 +1623,59 @@ var _ = Describe("Scope", func() {
 			child2.AutoName("stage_")
 			Expect(child2.Name).To(Equal("stage_1"))
 		})
+		It("Should skip a name that a sibling has", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, nil)
+			MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "expression_0",
+				Kind: symbol.KindFunction,
+			}))
+			child := MustSucceed(
+				root.Add(ctx, symbol.Symbol{Kind: symbol.KindFunction}),
+			)
+			Expect(child.AutoName("expression_").Name).To(Equal("expression_1"))
+		})
+	})
+
+	Describe("FunctionKey", func() {
+		declare := func(
+			ctx SpecContext, root *symbol.Symbol, name string,
+		) *symbol.Symbol {
+			GinkgoHelper()
+			return MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: name,
+				Kind: symbol.KindFunction,
+				AST:  antlr.NewBaseParserRuleContext(nil, 0),
+			}))
+		}
+		ambient := func() []*symbol.Symbol {
+			return []*symbol.Symbol{
+				{Name: "write", Kind: symbol.KindFunction},
+				{Name: "constant", Kind: symbol.KindFunction, Internal: true},
+				{Name: "pressure", Kind: symbol.KindChannel},
+			}
+		}
+		DescribeTable("Should return the key of a declared function",
+			func(ctx SpecContext, name, key string) {
+				root := symbol.NewRoot(nil, ambient())
+				Expect(declare(ctx, root, name).FunctionKey()).To(Equal(key))
+				Expect(symbol.FunctionName(key)).To(Equal(name))
+			},
+			Entry("with its own name", "double", "double"),
+			Entry("with the name of a built-in function", "write", "write$user"),
+			Entry("with the name of an internal function", "constant", "constant$user"),
+			Entry("with the name of a channel", "pressure", "pressure"),
+			Entry("with the name of the guest memory", "memory", "memory$user"),
+		)
+		It("Should return the name of a built-in function", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, ambient())
+			write := MustSucceed(root.Resolve(ctx, "write"))
+			Expect(write.FunctionKey()).To(Equal("write"))
+		})
+		It("Should return the qualified name in a user module", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, ambient())
+			root.Name, root.UserDefined = "valves", true
+			Expect(declare(ctx, root, "write").FunctionKey()).To(Equal("valves.write"))
+		})
 	})
 
 	Describe("Channels", func() {

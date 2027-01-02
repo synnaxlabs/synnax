@@ -534,12 +534,16 @@ func (s *Symbol) FilterChildrenByKind(kind Kind) []*Symbol {
 	})
 }
 
-// AutoName assigns a unique name by appending a numeric ID from the parent's
-// counter. Returns s for method chaining.
+// AutoName assigns a name that no sibling has, by appending a numeric ID from the
+// parent's counter. Returns s for method chaining.
 func (s *Symbol) AutoName(prefix string) *Symbol {
-	idx := s.Parent.addIndex()
-	s.Name = prefix + strconv.Itoa(idx)
-	return s
+	for {
+		name := prefix + strconv.Itoa(s.Parent.addIndex())
+		if s.Parent.FindChild(name) == nil {
+			s.Name = name
+			return s
+		}
+	}
 }
 
 // Add creates a new child Symbol from sym and appends it to s.children.
@@ -763,6 +767,44 @@ func (s *Symbol) QualifiedName() string {
 		return p.Name + "." + s.Name
 	}
 	return s.Name
+}
+
+// functionKeySuffix ends the key of a function whose name the runtimes use. An Arc
+// identifier cannot hold '$', so no other function has the key.
+const functionKeySuffix = "$user"
+
+// runtimeNames holds the names that the runtimes use and the ambient prelude does not
+// declare: the types of variable nodes, the export of the guest memory, and the bare
+// names that the Driver takes for members of the status and ranges modules.
+var runtimeNames = set.New(
+	"variable", "stateful_variable", "memory", "set", "create", "end",
+)
+
+// FunctionKey returns the key of the function s in a compiled program, which is also
+// the type of its nodes and the name of its WASM export. It is the qualified name of s,
+// with a suffix when s is declared in source and the runtimes use its name.
+func (s *Symbol) FunctionKey() string {
+	name := s.QualifiedName()
+	if s.AST == nil || s.Parent == nil || s.Parent.UserDefined {
+		return name
+	}
+	if runtimeNames.Contains(name) || s.Root().hidesFunction(name) {
+		return name + functionKeySuffix
+	}
+	return name
+}
+
+// FunctionName returns the name in source of the function with the key, for messages.
+func FunctionName(key string) string {
+	return strings.TrimSuffix(key, functionKeySuffix)
+}
+
+// hidesFunction reports whether the ambient prelude of the root s declares a function
+// with the name.
+func (s *Symbol) hidesFunction(name string) bool {
+	return s.Parent != nil && s.Parent.findChild(func(child *Symbol) bool {
+		return child.Kind == KindFunction && child.Name == name
+	}) != nil
 }
 
 // ResolveOption tunes Resolve's behavior. The zero set of options is the

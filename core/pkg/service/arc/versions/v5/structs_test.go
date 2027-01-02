@@ -93,6 +93,19 @@ var _ = Describe("RenameInGraph", func() {
 		Expect(old).To(Equal(named("struct")))
 	})
 
+	It("Should rename a node of a function that hides a built-in one", func() {
+		Expect(v5.RenameInGraph(named("select"), "select", "to")).
+			To(Equal(named("to")))
+	})
+
+	It("Should keep the type of a node of a built-in function", func() {
+		g := graph.Graph{Inputs: map[string]msgpack.EncodedJSON{
+			"n": {"type": "select", "select": 1.0},
+		}}
+		Expect(v5.RenameInGraph(g, "select", "to").Inputs["n"]).
+			To(Equal(msgpack.EncodedJSON{"type": "select", "to": 1.0}))
+	})
+
 	It("Should return a graph without the name as it is", func() {
 		Expect(v5.RenameInGraph(named("other"), "gone", "to")).
 			To(Equal(named("other")))

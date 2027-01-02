@@ -36,6 +36,29 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// importArcV062 imports a v0.62 file named name that holds raw.
+func importArcV062(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	fileType, name, raw string,
+) arc.Key {
+	GinkgoHelper()
+	env := imex.Envelope{Version: 4, Type: fileType, Name: name}
+	Expect(env.Encode(map[string]any{
+		"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
+	})).To(Succeed())
+	var id resource.ID
+	Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
+			Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
+			Allows: func(access.Action, resource.ID) bool { return true },
+		})
+		return err
+	})).To(Succeed())
+	return MustSucceed(uuid.Parse(id.Key))
+}
+
 var _ = Describe("Struct name upgrade", func() {
 	open := func(ctx context.Context, n testutil.Node) *service.Layer {
 		GinkgoHelper()
@@ -236,36 +259,13 @@ var _ = Describe("Struct name upgrade", func() {
 		}, "func struct_1()"),
 	)
 
-	// importV062 imports a v0.62 file named name that holds raw.
-	importV062 := func(
-		ctx context.Context,
-		n testutil.Node,
-		l *service.Layer,
-		fileType, name, raw string,
-	) arc.Key {
-		GinkgoHelper()
-		env := imex.Envelope{Version: 4, Type: fileType, Name: name}
-		Expect(env.Encode(map[string]any{
-			"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
-		})).To(Succeed())
-		var id resource.ID
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
-				Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
-				Allows: func(access.Action, resource.ID) bool { return true },
-			})
-			return err
-		})).To(Succeed())
-		return MustSucceed(uuid.Parse(id.Key))
-	}
-
 	It("Should warn about a use in an imported file that a later variable takes", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"struct"}, noEdit)
 		l := open(ctx, n)
-		key := importV062(
+		key := importArcV062(
 			ctx,
 			n,
 			l,
@@ -290,7 +290,7 @@ var _ = Describe("Struct name upgrade", func() {
 			storeV062(ctx, n, []string{"struct", "out"}, noEdit)
 			storeArcV062(ctx, n, "struct_1 := 1")
 			l := open(ctx, n)
-			key := importV062(ctx, n, l, fileType, name, raw)
+			key := importArcV062(ctx, n, l, fileType, name, raw)
 			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
 			Expect(arcOf(ctx, n, key).Base().Name).To(Equal(expectedName))
 		},

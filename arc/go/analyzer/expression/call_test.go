@@ -270,24 +270,6 @@ var _ = Describe("len", func() {
 		Entry("a string of a channel", `len(str(count)) -> count`),
 	)
 
-	It("Should check a call of a declared len by its own signature", func(
-		ctx SpecContext,
-	) {
-		expectSuccess(ctx, `
-			func len(x i64) i64 { return x * 2 }
-			func f() i64 { return len(21) }
-		`, nil)
-	})
-
-	It("Should not panic on a call of a declared len with no parameters", func(
-		ctx SpecContext,
-	) {
-		expectSuccess(ctx, `
-			func len() i64 { return 0 }
-			func f() i64 { return len() }
-		`, nil)
-	})
-
 	DescribeTable("Should reject a call that has no series or string",
 		func(ctx SpecContext, code, message string) {
 			expectFailure(ctx, code, count, message)

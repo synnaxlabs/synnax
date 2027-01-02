@@ -650,4 +650,10 @@ TEST(IRTest, testEdgeStreamOperator) {
     ASSERT_EQ(ss.str(), "a.out -> b.in (continuous)");
 }
 
+/// @brief it should return the name in source of the function that a node runs.
+TEST(IRTest, FunctionNameDropsTheKeySuffix) {
+    EXPECT_EQ(function_name("write$user"), "write");
+    EXPECT_EQ(function_name("write"), "write");
+    EXPECT_EQ(function_name("status.set"), "status.set");
+}
 }

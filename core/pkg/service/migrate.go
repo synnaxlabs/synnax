@@ -228,10 +228,45 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
+// builtinArcMigration gives each declaration of an Arc that has the name of a built-in
+// function a new name (channelv1.Builtins). It runs after dashedArcMigration, since a
+// name such as len-1 is not a use of len, and before newCastMigration, which can write
+// a call of len.
+var builtinArcMigration = migrate.New(
+	"v63_builtin_arc_names",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		channels, err := storedChannels(ctx, tx)
+		if err != nil {
+			return err
+		}
+		renames, err := channelv1.DashRename(tx, channels)
+		if err != nil {
+			return err
+		}
+		arcs, err := storedArcs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		srcs := lo.FlatMap(arcs, func(a arc.Arc, _ int) []channelv1.Source {
+			return arc.Texts(a.Type(), a.Base().Source)
+		})
+		w := channelv1.NewBuiltins(renames, storedArcSymbols(), srcs)
+		if err = w.Store(ctx, tx); err != nil {
+			return err
+		}
+		return updateArcs(ctx, tx, arcs, func(
+			a *arc.Arc,
+			_ func(channelv1.Source, channelv1.Result) error,
+		) (bool, error) {
+			return arc.NameBuiltins(ctx, w, a)
+		})
+	},
+)
+
 // newCastMigration returns the migration that rewrites each cast in an Arc that Arc now
 // reads in another way, so that it keeps its v0.62 value (channelv1.Casts). It runs
-// after dashedArcMigration, so each '-' is an operator, and before every pass that
-// needs the text of an Arc to compile.
+// after builtinArcMigration, so each '-' is an operator and len is the built-in
+// function, and before every pass that needs the text of an Arc to compile.
 func newCastMigration(service *arc.Service) gorp.Migration {
 	return migrate.New(
 		"v63_casts",

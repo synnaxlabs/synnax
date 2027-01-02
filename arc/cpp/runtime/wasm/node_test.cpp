@@ -832,13 +832,13 @@ TEST(NodeTest, NoInputNodeExecutesOnEveryNext) {
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
-func constant() i64 {
+func answer() i64 {
     return 42
 }
-constant() -> )" + output_name;
+answer() -> )" + output_name;
 
     const Compiled p(client, source);
-    const auto &func_node = p.node("constant");
+    const auto &func_node = p.node("answer");
     auto node = p.open(func_node);
 
     std::vector<std::string> changed_outputs;

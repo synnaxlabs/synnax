@@ -31,6 +31,8 @@ tank_pt -> scale(k=6.895) -> tank_pt_kpa
 | `{triggers}` | No       | Parameters that values from upstream fill.                     |
 | Output       | No       | `type`, `name type`, or `(name type, ...)`.                    |
 
+No function can have the name `len` or `select`, except one that a module exports.
+
 A function with no parentheses is a parse error. A function declared in a function body
 is a parse error too. The last braces of a declaration are the body, so `func f() { }`
 has no triggers and `func f() {v f64} { }` has one.

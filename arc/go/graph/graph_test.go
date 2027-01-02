@@ -171,6 +171,29 @@ var _ = Describe("Graph", func() {
 			Expect(params[1].Type).To(Equal(types.I64()))
 		})
 
+		It("Should give a function with a built-in name its own key",
+			func(ctx SpecContext) {
+				nodes, inputs := buildNodes(nodeSpec{key: "n", typ: "write"})
+				g := MustSucceed(graph.Parse(arc.Graph{
+					Functions: []ir.Function{{
+						Key: "write",
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.I64()},
+						},
+						Body: ir.Body{Raw: `{
+							return 1
+						}`},
+					}},
+					Nodes:  nodes,
+					Inputs: inputs,
+				}))
+				inter, diags := graph.Analyze(ctx, g, NewGraphRoot(nil))
+				Expect(diags).To(HaveNoDiagnostics())
+				Expect(inter.Functions[0].Key).To(Equal("write$user"))
+				Expect(inter.Nodes[0].Type).To(Equal("write$user"))
+				Expect(g.Functions[0].Key).To(Equal("write"))
+			})
+
 		DescribeTable("constant errors in a function body",
 			func(ctx SpecContext, body string, code diagnostics.ErrorCode) {
 				g := MustSucceed(graph.Parse(graph.Graph{

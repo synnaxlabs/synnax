@@ -788,6 +788,85 @@ type identifier struct {
 	qualified bool
 	// reserved is true for the word struct where a v0.62 Core read it as a name.
 	reserved bool
+	// callee is true where the text calls the name.
+	callee bool
+	// label says whether the name is a label, not a name in scope.
+	label label
+}
+
+// label is how an identifier names an input or an output of a function.
+type label uint8
+
+const (
+	// labelNone is an identifier that is no label.
+	labelNone label = iota
+	// labelLocal names an input in a call, as in f(x=1), or an output in a routing
+	// table.
+	labelLocal
+	// labelMember is labelLocal for a member of a module, as in lib.f(x=1).
+	labelMember
+)
+
+// labels finds the labels among the tokens of a text, given each in order.
+type labels struct {
+	code []antlr.Token
+	// open holds the position of each bracket that is not closed.
+	open []int
+	// pairs holds the position of the bracket that each bracket closes.
+	pairs map[int]int
+}
+
+// next reads the token at i and returns what label it is.
+func (l *labels) next(i int) label {
+	switch l.kind(i) {
+	case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
+		l.open = append(l.open, i)
+	case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
+		if last := len(l.open) - 1; last >= 0 {
+			l.pairs[i], l.open = l.open[last], l.open[:last]
+		}
+	case parser.ArcLexerIDENTIFIER:
+		if len(l.open) == 0 {
+			return labelNone
+		}
+		open := l.open[len(l.open)-1]
+		before, after := l.kind(i-1), l.kind(i+1)
+		first := i-1 == open || before == parser.ArcLexerCOMMA
+		switch {
+		case !first:
+		case l.calls(open) && after == parser.ArcLexerASSIGN:
+			return l.of(open)
+		case l.kind(open) == parser.ArcLexerLBRACE && after == parser.ArcLexerCOLON:
+			// The table follows the call and its operator.
+			if paren, ok := l.pairs[open-2]; ok {
+				return l.of(paren)
+			}
+			return labelLocal
+		}
+	}
+	return labelNone
+}
+
+// of returns the label of the call whose paren is at i.
+func (l *labels) of(i int) label {
+	if l.kind(i-2) == parser.ArcLexerDOT {
+		return labelMember
+	}
+	return labelLocal
+}
+
+// calls reports whether the token at i opens the arguments of a call: a paren that
+// touches the token before it.
+func (l *labels) calls(i int) bool {
+	return i > 0 && l.kind(i) == parser.ArcLexerLPAREN &&
+		l.code[i-1].GetStop()+1 == l.code[i].GetStart()
+}
+
+func (l *labels) kind(i int) int {
+	if i < 0 || i >= len(l.code) {
+		return antlr.TokenInvalidType
+	}
+	return l.code[i].GetTokenType()
 }
 
 // identifiers calls found with each identifier and each quoted name that the live lexer
@@ -815,7 +894,9 @@ func words(src string, cfg parser.Config, found func(identifier)) {
 		return i >= 0 && i < len(code) && code[i].GetTokenType() == parser.ArcLexerDOT
 	}
 	asIs := func(expr string) (string, bool) { return expr, true }
+	named := labels{code: code, pairs: make(map[int]int)}
 	for i, t := range code {
+		label := named.next(i)
 		at := span{
 			start:  offset[t.GetStart()],
 			end:    offset[t.GetStop()+1],
@@ -829,6 +910,8 @@ func words(src string, cfg parser.Config, found func(identifier)) {
 				name:      raw,
 				member:    dot(i-1) || dot(i+1),
 				qualified: dot(i - 1),
+				callee:    named.calls(i + 1),
+				label:     label,
 			})
 		case parser.ArcLexerSTRUCT:
 			if !declaresStruct(code, i) {
