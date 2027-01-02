@@ -176,6 +176,11 @@ const { page = false } = Astro.props;
         }
     }
 
+    /* It takes focus only so that a screen reader reads it. */
+    .contact-success-title {
+        outline: none;
+    }
+
     .contact-success-sub {
         color: var(--pluto-gray-l8);
     }

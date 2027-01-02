@@ -144,6 +144,27 @@ describe("ContactForm", () => {
       expect(container().classList).toContain("success");
     });
 
+    it("should focus the thanks after a success", async () => {
+      setup();
+      fill();
+      await send();
+      expect(document.activeElement?.textContent).toBe("Thanks for reaching out!");
+    });
+
+    it("should let only the half in view take focus", async () => {
+      setup();
+      const form = document.querySelector("form")!;
+      const thanks = document.querySelector(".contact-success-message")!;
+      const inert = () => [form, thanks].map((el) => el.hasAttribute("inert"));
+      expect(inert()).toEqual([false, true]);
+      fill();
+      await send();
+      expect(inert()).toEqual([true, false]);
+      fireEvent.click(screen.getByText("Back"));
+      expect(inert()).toEqual([false, true]);
+      expect(document.activeElement).toBe(submit());
+    });
+
     it("should capture the submission in PostHog after a success", async () => {
       const { capture } = setup();
       fill();
