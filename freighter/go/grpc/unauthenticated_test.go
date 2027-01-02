@@ -271,6 +271,25 @@ var _ = Describe("UnauthenticatedLimits", func() {
 		Expect(c.status()).To(Equal("0"))
 	})
 
+	It("Should not limit a later request on the connection of an authenticated caller",
+		func(ctx SpecContext) {
+			c := dialPartial(ctx, addr)
+			release <- struct{}{}
+			c.begin(unary, token)
+			c.send(request(100), true)
+			Expect(c.status()).To(Equal("0"))
+			body := request(2 * total)
+			c.begin(unary, "")
+			c.send(body[:len(body)-10], false)
+			Expect(c.settle()).To(Succeed())
+			Expect(clock.Pending()).To(BeZero())
+			clock.Advance(timeout)
+			release <- struct{}{}
+			c.send(body[len(body)-10:], true)
+			Expect(c.status()).To(Equal("0"))
+		},
+	)
+
 	It("Should refuse a request with headers over the limit", func(ctx SpecContext) {
 		c := dialPartial(ctx, addr)
 		c.begin(unary, strings.Repeat("a", headerSize))
