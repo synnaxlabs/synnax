@@ -15,9 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/metrics"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -42,11 +40,8 @@ var _ = Describe("Service", func() {
 				metrics.RetrieveLoadRequest{},
 			))
 			Expect(load.Memory).To(BeNumerically(">", 0))
-			Expect(load.Disk).To(HaveValue(Equal(framer.DiskSpace{
-				Size:    10 * telem.Gigabyte,
-				Free:    4 * telem.Gigabyte,
-				Reserve: 500 * telem.Megabyte,
-			})))
+			// The Core of this suite keeps its data in memory.
+			Expect(load.Disk).To(BeNil())
 			Expect(load.Filling).To(BeNil())
 		})
 

@@ -19,13 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/metrics"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,13 +43,9 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	store := DeferClose(storagetestutil.OpenLayer(
-		GinkgoT().Context(),
-		storagetestutil.OnDisk(10*telem.Gigabyte, 4*telem.Gigabyte),
-	))
-	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
+	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(layer.Open(ctx, node))
+	svc = layer.Start(ctx, node)
 	grant = apitestutil.NewGrant(db, svc)
 	apiSvc := MustSucceed(metrics.NewService(metrics.ServiceConfig{
 		Metrics: svc.Metrics,
