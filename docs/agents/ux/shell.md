@@ -158,6 +158,12 @@
 - "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
 
+## Bottom toolbar
+
+- The bottom toolbar keeps the height that the user set, also when it has nothing to
+  show, such as "No properties to configure" on Settings. Rejected: a toolbar that
+  shrinks to its header.
+
 ## Channels toolbar
 
 - The open project's channel folders and channels fill the toolbar, with no heading. One
