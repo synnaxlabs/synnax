@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,7 +31,11 @@ import (
 // analyze parses and runs full source-level analysis with the STL prelude
 // attached, plus an optional flat list of channels attached to the same
 // ambient. Returns the diagnostics it produced.
-func analyze(source string, extras ...[]symbol.Symbol) *diagnostics.Diagnostics {
+func analyze(
+	ctx context.Context,
+	source string,
+	extras ...[]symbol.Symbol,
+) *diagnostics.Diagnostics {
 	t, parseDiag := text.Parse(text.Text{Raw: source})
 	if parseDiag != nil && !parseDiag.Ok() {
 		return parseDiag
@@ -43,7 +47,7 @@ func analyze(source string, extras ...[]symbol.Symbol) *diagnostics.Diagnostics 
 			root.Parent.AddChild(&s)
 		}
 	}
-	_, diag := text.Analyze(context.Background(), t, root)
+	_, diag := text.Analyze(ctx, t, root)
 	return diag
 }
 
@@ -73,8 +77,8 @@ var _ = Describe("Imports", func() {
 	})
 
 	Describe("required for qualified module access", func() {
-		It("Should reject time.now without an import", func() {
-			d := analyze(`
+		It("Should reject time.now without an import", func(ctx SpecContext) {
+			d := analyze(ctx, `
 trig -> get_now() -> now_out
 func get_now() {t u8} i64 ns {
     return time.now()
@@ -85,8 +89,8 @@ func get_now() {t u8} i64 ns {
 			Expect(messages(d)).To(ContainSubstring(`add ` + "`import time`"))
 		})
 
-		It("Should accept time.now with import time", func() {
-			d := analyze(`
+		It("Should accept time.now with import time", func(ctx SpecContext) {
+			d := analyze(ctx, `
 import time
 
 trig -> get_now() -> now_out
@@ -97,8 +101,10 @@ func get_now() {t u8} i64 ns {
 			Expect(d).To(HaveNoDiagnostics())
 		})
 
-		It("Should accept time.now as a flow node with import time", func() {
-			d := analyze(`
+		It("Should accept time.now as a flow node with import time", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 import time
 
 trig -> time.now() -> now_out
@@ -106,8 +112,8 @@ trig -> time.now() -> now_out
 			Expect(d).To(HaveNoDiagnostics())
 		})
 
-		It("Should accept multiple modules in one block", func() {
-			d := analyze(`
+		It("Should accept multiple modules in one block", func(ctx SpecContext) {
+			d := analyze(ctx, `
 import ( time control )
 
 trig -> control.set_authority(value=200, channel=valve_cmd)
@@ -116,8 +122,10 @@ func get_now() i64 ns { return time.now() }
 			Expect(d).To(HaveNoDiagnostics())
 		})
 
-		It("Should accept control.set_authority with import control", func() {
-			d := analyze(`
+		It("Should accept control.set_authority with import control", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 import control
 
 trig -> control.set_authority(value=200, channel=valve_cmd)
@@ -127,8 +135,8 @@ trig -> control.set_authority(value=200, channel=valve_cmd)
 	})
 
 	Describe("aliases", func() {
-		It("Should bind the alias as the qualifier", func() {
-			d := analyze(`
+		It("Should bind the alias as the qualifier", func(ctx SpecContext) {
+			d := analyze(ctx, `
 import time as t
 
 trig -> t.now() -> now_out
@@ -136,8 +144,8 @@ trig -> t.now() -> now_out
 			Expect(d).To(HaveNoDiagnostics())
 		})
 
-		It("Should reject the original name when aliased", func() {
-			d := analyze(`
+		It("Should reject the original name when aliased", func(ctx SpecContext) {
+			d := analyze(ctx, `
 import time as t
 
 trig -> time.now() -> now_out
@@ -146,7 +154,9 @@ trig -> time.now() -> now_out
 			Expect(messages(d)).To(ContainSubstring(`module "time" is not imported`))
 		})
 
-		It("Should rewrite the alias to the canonical module in IR node types", func() {
+		It("Should rewrite the alias to the canonical module in IR node types", func(
+			ctx SpecContext,
+		) {
 			t, parseDiag := text.Parse(text.Text{Raw: `
 import time as t
 
@@ -160,7 +170,7 @@ trig -> t.now() -> now_out
 				s := chans[i]
 				root.Parent.AddChild(&s)
 			}
-			i, d := text.Analyze(context.Background(), t, root)
+			i, d := text.Analyze(ctx, t, root)
 			Expect(d).To(HaveNoDiagnostics())
 			var found bool
 			for _, n := range i.Nodes {
@@ -178,10 +188,10 @@ trig -> t.now() -> now_out
 	})
 
 	Describe("hierarchical paths", func() {
-		It("Should error on unknown module 'math.trig'", func() {
+		It("Should error on unknown module 'math.trig'", func(ctx SpecContext) {
 			// math.trig is grammatically valid but no module is registered
 			// under that path, so the analyzer rejects the import itself.
-			d := analyze(`
+			d := analyze(ctx, `
 import math.trig
 
 sensor -> trig.sin() -> output
@@ -192,8 +202,8 @@ sensor -> trig.sin() -> output
 	})
 
 	Describe("diagnostics", func() {
-		It("Should report an unused import as a warning", func() {
-			d := analyze(`
+		It("Should report an unused import as a warning", func(ctx SpecContext) {
+			d := analyze(ctx, `
 import time
 
 func double() {v f64} f64 { return v * 2 }
@@ -218,8 +228,8 @@ sensor -> double() -> output
 `}, root))
 		})
 
-		It("Should report duplicate imports", func() {
-			d := analyze(`
+		It("Should report duplicate imports", func(ctx SpecContext) {
+			d := analyze(ctx, `
 import ( time time )
 
 trig -> get_now() -> now_out
@@ -231,8 +241,8 @@ func get_now() {t u8} i64 ns {
 			Expect(messages(d)).To(ContainSubstring(`duplicate import`))
 		})
 
-		It("Should report unknown modules", func() {
-			d := analyze(`
+		It("Should report unknown modules", func(ctx SpecContext) {
+			d := analyze(ctx, `
 import banana
 
 sensor -> avg() -> output
@@ -241,8 +251,10 @@ sensor -> avg() -> output
 			Expect(messages(d)).To(ContainSubstring(`unknown module "banana"`))
 		})
 
-		It("Should not double-report an unknown module as unused", func() {
-			d := analyze(`
+		It("Should not double-report an unknown module as unused", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 import banana
 
 sensor -> avg() -> output
@@ -252,8 +264,10 @@ sensor -> avg() -> output
 			).ToNot(ContainSubstring(`unused import: "banana"`))
 		})
 
-		It("Should not flag a misspelled member as an unused import", func() {
-			d := analyze(`
+		It("Should not flag a misspelled member as an unused import", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 import time
 
 trig -> time.doesnotexist() -> now_out
@@ -266,8 +280,10 @@ trig -> time.doesnotexist() -> now_out
 	})
 
 	Describe("ordering", func() {
-		It("Should reject an import that follows a function declaration", func() {
-			d := analyze(`
+		It("Should reject an import that follows a function declaration", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 func get_now() i64 { return 0 }
 
 import time
@@ -280,8 +296,10 @@ trig -> get_now() -> now_out
 			))
 		})
 
-		It("Should reject an import that follows a flow statement", func() {
-			d := analyze(`
+		It("Should reject an import that follows a flow statement", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 sensor -> output
 
 import time
@@ -292,8 +310,10 @@ import time
 			))
 		})
 
-		It("Should reject an import that follows the authority block", func() {
-			d := analyze(`
+		It("Should reject an import that follows the authority block", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 authority 100
 
 import control
@@ -306,8 +326,10 @@ trig -> control.set_authority(value=200, channel=valve_cmd)
 			))
 		})
 
-		It("Should accept imports interleaved among themselves at the top", func() {
-			d := analyze(`
+		It("Should accept imports interleaved among themselves at the top", func(
+			ctx SpecContext,
+		) {
+			d := analyze(ctx, `
 import time
 import control
 

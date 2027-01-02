@@ -66,7 +66,7 @@ func (rp *repairer) write(ctx context.Context) error {
 	if err = rp.r.Restart([]log.Record{&log.Restart{}}); err != nil {
 		return err
 	}
-	if err = rp.writeHead(g, snapshot); err != nil {
+	if err = rp.writeHead(ctx, g, snapshot); err != nil {
 		return err
 	}
 	rp.rep.Repaired, rp.rep.Generation = true, g
@@ -171,7 +171,11 @@ func (rp *repairer) writeLost(ctx context.Context) error {
 // writeHead writes the head of generation g that holds snapshot, with the parts that
 // the head of recovery names, as a switch does. When no head passes, the head names no
 // part, and writeHead removes no file.
-func (rp *repairer) writeHead(g uint64, snapshot *state.Snapshot) error {
+func (rp *repairer) writeHead(
+	ctx context.Context,
+	g uint64,
+	snapshot *state.Snapshot,
+) error {
 	if rp.r.headless != nil {
 		// With no older head that passes, the clean of a switch removes every log below
 		// g, the bad logs included.
@@ -179,7 +183,7 @@ func (rp *repairer) writeHead(g uint64, snapshot *state.Snapshot) error {
 	}
 	rp.ckpt.Head(g, snapshot)
 	// The owner runs the queued head, then stops, once its context is done.
-	done, cancel := context.WithCancel(context.Background())
+	done, cancel := context.WithCancel(ctx)
 	cancel()
 	rp.ckpt.Run(done)
 	return rp.failed

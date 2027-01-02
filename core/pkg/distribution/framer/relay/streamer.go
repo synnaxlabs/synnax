@@ -296,11 +296,7 @@ func (s *streamer) forward(ctx context.Context) error {
 			}
 		case r, ok := <-s.responses:
 			if !ok {
-				// The select can take the closed responses before a pending signal.
-				if _, err = s.sendMissed(received, send); err != nil {
-					return err
-				}
-				return s.err
+				return s.finish(received, send)
 			}
 			received++
 			fr := s.filter(r)
@@ -316,6 +312,16 @@ func (s *streamer) forward(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// finish sends the marker for the drops left once responses has closed, since the
+// select can take that before a pending signal on missed. It returns the error that the
+// streamer ends with.
+func (s *streamer) finish(received uint64, send func(Response) error) error {
+	if _, err := s.sendMissed(received, send); err != nil {
+		return err
+	}
+	return s.err
 }
 
 // filter returns the frame of r with only the series that the streamer wants.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -85,6 +85,7 @@ func openBenchEnv(b *testing.B) benchEnv {
 		Calculation:  calcs,
 		ChannelGraph: graph,
 	}))
+	stopGraph := GoRun(ctx, graph.Run)
 	stop := GoRun(ctx, framers.Run)
 	return benchEnv{
 		db:      node.DB,
@@ -93,7 +94,7 @@ func openBenchEnv(b *testing.B) benchEnv {
 		dist:    node.Framer,
 		close: func(b *testing.B) {
 			b.Helper()
-			if err := errors.Join(stop(), io.MultiCloser{
+			if err := errors.Join(stop(), stopGraph(), io.MultiCloser{
 				node, groups, labels, statuses, channels, calcs, graph, framers,
 			}.Close()); err != nil {
 				b.Error(err)
