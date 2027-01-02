@@ -33,6 +33,7 @@ const renderCommand = async (
   variant: Node.Variant,
   config: Record<string, unknown> = {},
   editable: boolean = true,
+  selected: boolean = false,
 ) => {
   const { Node: Symbol } = Node.resolveSpec(variant);
   const { factory, sinks } = TelemTest.createChannels();
@@ -60,7 +61,7 @@ const renderCommand = async (
     Wrapper,
     <Symbol
       nodeKey={KEY}
-      selected={false}
+      selected={selected}
       name="N1"
       onNameChange={vi.fn()}
       onConfigChange={vi.fn()}
@@ -123,6 +124,7 @@ describe("Node control", () => {
     const { container, getByText, getByRole, control } = await renderCommand(
       "setpoint",
       { places: { items: items.map((item) => ({ item, side: "bottom" })) } },
+      false,
     );
     const boxes = (): box.Box[] =>
       [getByText("N1"), getByRole("textbox")].map((el) => box.construct(el));
@@ -136,10 +138,14 @@ describe("Node control", () => {
     ["under", ["label", "control"]],
     ["above", ["control", "label"]],
   ])("should show a hidden icon placed %s the name clear of it", async (_, items) => {
-    const { container, getByText, control } = await renderCommand("setpoint", {
-      control: { hidden: true },
-      places: { items: items.map((item) => ({ item, side: "bottom" })) },
-    });
+    const { container, getByText, control } = await renderCommand(
+      "setpoint",
+      {
+        control: { hidden: true },
+        places: { items: items.map((item) => ({ item, side: "bottom" })) },
+      },
+      false,
+    );
     await control.hold({ channel: COMMAND, key: "purge" });
     const icon = (): Element | null => container.querySelector(".pluto-control-icon");
     expect(icon()).toBeNull();
@@ -153,6 +159,43 @@ describe("Node control", () => {
     expect(boxes()).toEqual(before);
     for (const b of before)
       expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true);
+  });
+
+  describe("icon while a person edits", () => {
+    const PLACED = { places: { items: [{ item: "control", side: "bottom" }] } };
+    const renderIcon = async (
+      config: Record<string, unknown>,
+      selected: boolean = false,
+    ) => {
+      const r = await renderCommand("setpoint", config, true, selected);
+      await r.control.hold({ channel: COMMAND, key: "purge", name: "Purge" });
+      return r.queryByRole("button", { name: "Control icon" });
+    };
+
+    it("should show where a person placed it", async () => {
+      expect(await renderIcon(PLACED)).not.toBeNull();
+    });
+
+    it("should show where nobody placed it only on a selected symbol", async () => {
+      expect(await renderIcon({})).toBeNull();
+      expect(await renderIcon({}, true)).not.toBeNull();
+    });
+
+    it("should not show when a person hid it", async () => {
+      const hidden = { ...PLACED, control: { hidden: true } };
+      expect(await renderIcon(hidden, true)).toBeNull();
+    });
+
+    it("should have the box of the icon that operates", async () => {
+      const edit = await renderIcon(PLACED);
+      if (edit == null) throw new Error("no icon");
+      const size = box.dims(box.construct(edit));
+      const { container, control } = await renderCommand("setpoint", PLACED, false);
+      await control.hold({ channel: COMMAND, key: "purge" });
+      const icon = container.querySelector(".pluto-control-icon");
+      if (icon == null) throw new Error("no icon");
+      expect(box.dims(box.construct(icon))).toEqual(size);
+    });
   });
 
   describe.each<[Node.Variant, "button" | "textbox"]>([

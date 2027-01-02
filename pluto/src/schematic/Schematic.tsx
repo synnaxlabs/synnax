@@ -349,7 +349,9 @@ const Provider = ({
               <Problem.Provider visible={visible} editable={editable}>
                 <Lens.Focus />
                 <LinesProvider snap={snap}>
-                  <Tooltip.Provider>{children}</Tooltip.Provider>
+                  <Node.Grid.DropScope>
+                    <Tooltip.Provider>{children}</Tooltip.Provider>
+                  </Node.Grid.DropScope>
                 </LinesProvider>
               </Problem.Provider>
             </DragScope>

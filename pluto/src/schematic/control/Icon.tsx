@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import "@/schematic/control/Icon.css";
 
+import { Icon as LyraIcon } from "@synnaxlabs/lyra/icon";
 import type { location } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
@@ -41,6 +42,9 @@ export interface IconProps extends Pick<Control.Parts.IconProps, "part" | "style
 /**
  * Icon shows who has control of a symbol, and a click on it takes or returns control of
  * only that symbol. It hides while nobody has control, except in the Controls lens.
+ * While a person edits, it shows where it sits and not who has control, on a symbol
+ * whose items a person can move and wherever a person placed it. A click then selects
+ * the symbol.
  */
 export const Icon = ({
   part,
@@ -51,7 +55,7 @@ export const Icon = ({
   className,
   style,
   ...rest
-}: IconProps): ReactElement => {
+}: IconProps): ReactElement | null => {
   const { editable } = Diagram.useContext();
   const { scale, spot } = useSpot(part);
   const all = Lens.useKey() === "controls";
@@ -64,21 +68,35 @@ export const Icon = ({
     vars.left = spot.x;
     vars.top = spot.y;
   }
+  const iconClass = CSS.cls(
+    ICON_CLASS,
+    CSS.loc(side),
+    floating && CSS.BM("symbol-control-icon", spot == null ? "below" : "floating"),
+    !floating && concealed && CSS.BM("symbol-control-icon", "outside"),
+    className,
+  );
+  if (editable) {
+    if (concealed || (floating && !movable)) return null;
+    return (
+      <Control.Parts.HolderButton
+        holder={null}
+        aria-label="Control icon"
+        propagateClick
+        className={iconClass}
+        style={vars}
+        {...rest}
+      >
+        <LyraIcon.Control className={CSS.BE("symbol-control-icon", "glyph")} />
+      </Control.Parts.HolderButton>
+    );
+  }
   return (
     <Control.Parts.Icon
       part={part}
-      inert={editable}
-      persistent={all || movable}
+      persistent={all}
       concealed={concealed && !all}
       room={!floating}
-      hideTooltip={movable}
-      className={CSS.cls(
-        ICON_CLASS,
-        CSS.loc(side),
-        floating && CSS.BM("symbol-control-icon", spot == null ? "below" : "floating"),
-        !floating && concealed && CSS.BM("symbol-control-icon", "outside"),
-        className,
-      )}
+      className={iconClass}
       style={vars}
       {...rest}
     />

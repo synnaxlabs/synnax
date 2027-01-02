@@ -29,6 +29,7 @@ import {
 import {
   Children,
   cloneElement,
+  type ComponentPropsWithRef,
   createContext,
   type CSSProperties,
   type FC,
@@ -47,8 +48,9 @@ import { createPortal } from "react-dom";
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import type { Custom } from "@/schematic/node/common/custom";
+import { Hints } from "@/schematic/node/common/grid/Hints";
 import {
-  Hints,
+  BESIDE_CLASS,
   ITEM_ATTRIBUTE,
   usePlaceDrag,
 } from "@/schematic/node/common/grid/placeDrag";
@@ -272,6 +274,25 @@ SlotContext.displayName = "Grid.SlotContext";
 /** useSlot returns where the item that holds the caller draws. */
 export const useSlot = (): SlotValue => use(SlotContext);
 
+// The edge of an item that has room for a part beside it.
+const FreeEdgeContext = createContext<location.Outer>("left");
+FreeEdgeContext.displayName = "Grid.FreeEdgeContext";
+
+/**
+ * Beside holds a part of an item, such as a badge, at the edge of the item that faces
+ * neither the body nor another item. It takes no room, so a part that comes or goes
+ * moves nothing.
+ */
+export const Beside = ({
+  className,
+  ...rest
+}: ComponentPropsWithRef<"div">): ReactElement => (
+  <div
+    className={CSS.cls(BESIDE_CLASS, CSS.loc(use(FreeEdgeContext)), className)}
+    {...rest}
+  />
+);
+
 type Side = Places.Side<ItemProps>;
 
 type StartDrag = (e: PointerEvent<HTMLElement>, itemKey: string) => void;
@@ -279,6 +300,8 @@ type StartDrag = (e: PointerEvent<HTMLElement>, itemKey: string) => void;
 interface SlotProps {
   side: Side;
   layout: string;
+  /** landing are the items as they sit after a release. */
+  landing: Places.Sides;
   /** scaled is true for the side that a scale stands on. */
   scaled: boolean;
   /** onDrag starts a drag of an item. Undefined while the items stay in place. */
@@ -308,21 +331,25 @@ const nudgeStyle = (nudge: xy.XY): CSSProperties =>
 interface PlacedItemProps
   extends xy.XY, Pick<ItemProps, "itemKey">, Pick<SlotProps, "onDrag"> {
   children: ItemElement;
+  freeEdge: location.Outer;
   held: boolean;
   /** handle makes a drag on the item move the symbol while the item stays in place. */
   handle: boolean;
+  /** waiting hides the item while the others move. */
+  waiting?: boolean;
 }
 
 // PlacedItem keeps its element while its props stay the same, so a live value does not
-// draw the item again. The React Compiler skips a component with no JSX, so the
-// fragment stays.
+// draw the item again.
 const PlacedItem = ({
   x,
   y,
   itemKey,
+  freeEdge,
   held,
   onDrag,
   handle,
+  waiting = false,
   children,
 }: PlacedItemProps): ReactElement => {
   const props: ElementProps = {
@@ -336,17 +363,21 @@ const PlacedItem = ({
       "nodrag",
       "nopan",
       held && CSS.M("held"),
+      waiting && CSS.BE("grid", "waiting"),
     );
     props[ITEM_ATTRIBUTE] = itemKey;
     props.onPointerDown = (e) => onDrag(e, itemKey);
   } else if (handle)
     props.className = CSS.cls(children.props.className, DRAG_HANDLE_CLASS);
-  return <>{cloneElement(children, props)}</>;
+  return (
+    <FreeEdgeContext value={freeEdge}>{cloneElement(children, props)}</FreeEdgeContext>
+  );
 };
 
 const Slot = ({
   side,
   layout,
+  landing,
   scaled,
   onDrag,
   held,
@@ -374,6 +405,7 @@ const Slot = ({
             itemKey={itemKey}
             x={nudge.x}
             y={nudge.y}
+            freeEdge={Places.freeEdge(landing, itemKey)}
             held={held === itemKey}
             onDrag={onDrag}
             handle={side.side === "center"}
@@ -386,24 +418,33 @@ const Slot = ({
   );
 };
 
-interface FloatProps extends Pick<SlotProps, "layout" | "onDrag" | "held"> {
+interface FloatProps extends Pick<SlotProps, "layout" | "landing" | "onDrag" | "held"> {
   item: ItemProps;
-  offset: xy.XY;
+  offset?: xy.XY;
+  waiting: boolean;
 }
 
-const Float = ({ item, layout, onDrag, held, offset }: FloatProps): ReactElement => {
+const Float = ({
+  item,
+  layout,
+  landing,
+  onDrag,
+  held,
+  offset: { x, y } = xy.ZERO,
+  waiting,
+}: FloatProps): ReactElement => {
   const { itemKey, location: side, children } = item;
-  const isHeld = held === itemKey;
-  const { x, y } = isHeld ? offset : xy.ZERO;
   return (
     <SlotContext value={{ side, layout, floating: true }}>
       <PlacedItem
         itemKey={itemKey}
         x={x}
         y={y}
-        held={isHeld}
+        freeEdge={Places.freeEdge(landing, itemKey)}
+        held={held === itemKey}
         onDrag={onDrag}
         handle={false}
+        waiting={waiting}
       >
         {children}
       </PlacedItem>
@@ -669,29 +710,32 @@ export const Grid: FC<GridProps> = ({
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
   const scaled = scale == null ? "" : `${scale.side} ${scale.gap} ${scale.width}`;
   const bodyLayout = `${orientation}|${insets}|${foot ?? 0}|${scaled}`;
-  const { sides, hints, held, offset, startDrag } = usePlaceDrag({
-    nodeKey,
-    bodyRef,
-    items,
-    sides: stored,
-    places,
-    frame,
-    inside,
-    inset,
-    foot,
-    scale,
-    onChange: (next) => onPlacesChange?.({ places: next }),
-  });
+  // A lock makes a symbol not draggable, so its items stay in place, and its
+  // rotate and resize controls hide.
+  const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
+  const movable = editable && !locked && onPlacesChange != null;
+  const { sides, landing, resting, offsets, hints, held, moving, startDrag } =
+    usePlaceDrag({
+      nodeKey,
+      bodyRef,
+      movable,
+      items,
+      sides: stored,
+      places,
+      frame,
+      inside,
+      inset,
+      foot,
+      scale,
+      onChange: (next) => onPlacesChange?.({ places: next }),
+    });
   const slots = `${bodyLayout}|${Places.layoutKey(sides)}`;
   const floats = items.filter(
     ({ floating, itemKey }) => floating === true && !Places.holds(sides, itemKey),
   );
-  // Lines keep their way around an item until it lands.
-  const layout = `${bodyLayout}|${Places.layoutKey(stored)}`;
+  // Lines keep their way around the items until they rest.
+  const layout = `${bodyLayout}|${Places.layoutKey(resting)}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
-  // A lock makes a symbol not draggable, so its items stay in place, and its
-  // rotate and resize controls hide.
-  const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
   const adjustable = useControlsContext() && editable && !locked;
@@ -709,14 +753,16 @@ export const Grid: FC<GridProps> = ({
       }
     />
   );
-  const onDrag = editable && !locked && onPlacesChange != null ? startDrag : undefined;
+  const onDrag = movable ? startDrag : undefined;
   return (
     <>
+      {hints != null && <Hints {...hints} />}
       {SIDES.map((side) => (
         <Slot
           key={side}
           side={sides[side]}
           layout={slots}
+          landing={landing}
           scaled={scale?.side === side}
           onDrag={onDrag}
           held={held}
@@ -728,12 +774,13 @@ export const Grid: FC<GridProps> = ({
           key={item.itemKey}
           item={item}
           layout={slots}
+          landing={landing}
           onDrag={onDrag}
           held={held}
-          offset={offset}
+          offset={offsets.get(item.itemKey)}
+          waiting={moving != null && moving !== item.itemKey}
         />
       ))}
-      {hints != null && <Hints {...hints} />}
       {adjustable && allowRotate && (
         <Button.Button
           className={CSS.BE("grid", "rotate")}

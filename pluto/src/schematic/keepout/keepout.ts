@@ -116,7 +116,7 @@ const READOUT = ".pluto-symbol__readout";
  * hidden icon that shows for a moment takes no room.
  */
 const ICON =
-  ".pluto-grid__item > :is(.pluto-control-icon, .pluto-control-icon__room)" +
+  ".pluto-grid__item > :is(.pluto-symbol-control-icon, .pluto-control-icon__room)" +
   ":not(.pluto-symbol-control-icon--outside)";
 
 /** SLOT selects each side of a symbol that holds its name, its readout, or its placed

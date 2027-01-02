@@ -124,6 +124,24 @@ export const locate = (
   return located;
 };
 
+/** @returns the box that each item on any side draws in, by the key of the item. */
+export const locateAll = (
+  sides: Sides,
+  body: Body,
+  sizes: Sizes,
+  spacing: Spacing,
+): Map<string, box.Box> => {
+  const drawn = new Map<string, box.Box>();
+  for (const side of Object.values(sides)) {
+    const located = locate(side, body, sizes, spacing);
+    for (const { item, nudge } of side.items) {
+      const at = located.get(item.itemKey);
+      if (at != null) drawn.set(item.itemKey, box.translate(at, nudge));
+    }
+  }
+  return drawn;
+};
+
 /** Spot is a place that an item can take. */
 export interface Spot<I extends Placeable = Placeable> {
   /** side is the side of the screen with the item in its place. */
@@ -131,7 +149,14 @@ export interface Spot<I extends Placeable = Placeable> {
   /** box is where the item draws in the place. */
   box: box.Box;
   /** next is the item beside the place, and undefined on a side with no other item. */
-  next?: { box: box.Box; direction: direction.Direction; before: boolean };
+  next?: {
+    itemKey: string;
+    box: box.Box;
+    direction: direction.Direction;
+    before: boolean;
+    /** between is true when an item sits on each side of the place. */
+    between: boolean;
+  };
 }
 
 const LOCATIONS: location.Location[] = ["top", "right", "bottom", "left", "center"];
@@ -163,7 +188,10 @@ export const spots = <I extends Placeable>(
     const side = sides[loc];
     const rest = side.items.filter(({ item }) => item !== held.item);
     const shown = rest.filter(({ item }) => sizes.has(item.itemKey));
-    const add = (to: Side<I>, next?: Omit<NonNullable<Spot["next"]>, "box">): void => {
+    const add = (
+      to: Side<I>,
+      next?: Omit<NonNullable<Spot["next"]>, "box" | "itemKey">,
+    ): void => {
       const boxes = locate(to, body, sizes, spacing);
       const own = boxes.get(itemKey);
       if (own == null) return;
@@ -175,7 +203,10 @@ export const spots = <I extends Placeable>(
       found.push({
         side: to,
         box: own,
-        next: next == null || by == null ? undefined : { ...next, box: by },
+        next:
+          next == null || by == null
+            ? undefined
+            : { ...next, itemKey: beside.item.itemKey, box: by },
       });
     };
     if (shown.length === 0) {
@@ -194,7 +225,8 @@ export const spots = <I extends Placeable>(
         const at = i === shown.length ? rest.length : rest.indexOf(shown[i]);
         const items = [...rest.slice(0, at), entry, ...rest.slice(at)];
         const before = i === 0;
-        add({ ...side, direction: dir, items }, { direction: dir, before });
+        const between = !before && i < shown.length;
+        add({ ...side, direction: dir, items }, { direction: dir, before, between });
       }
   }
   return found;
@@ -207,4 +239,49 @@ export const nearest = <I extends Placeable>(
 ): Spot<I> | undefined => {
   const middle = box.center(held);
   return array.minBy(all, (spot) => xy.distance(box.center(spot.box), middle));
+};
+
+// How far past its neighbor an item goes before a stack turns into items side by side,
+// or back, in pixels of the screen.
+const TURN_MARGIN = 6;
+// How much closer another spot must be before an item leaves the one it has, in pixels
+// of the screen.
+const STAY_MARGIN = 4;
+
+export interface ChooseParams<I extends Placeable> {
+  all: Spot<I>[];
+  /** held is where the pointer holds the item. */
+  held: box.Box;
+  /** current is the spot that the item has now. */
+  current?: Spot<I>;
+  zoom: number;
+}
+
+/**
+ * choose returns the spot whose middle is closest to the middle of a held item. An item
+ * keeps its current spot until another is clearly closer, and a side keeps its
+ * direction until the item is clearly past its neighbor there.
+ */
+export const choose = <I extends Placeable>({
+  all,
+  held,
+  current,
+  zoom,
+}: ChooseParams<I>): Spot<I> | undefined => {
+  const middle = box.center(held);
+  const turnsEarly = ({ side }: Spot<I>): boolean => {
+    if (current?.next == null || side.side !== current.side.side) return false;
+    if (side.direction === current.side.direction) return false;
+    const { box: neighbor, direction: dir } = current.next;
+    const across = direction.swap(dir);
+    const reach = box.dim(neighbor, across) / 2 + TURN_MARGIN / zoom;
+    return Math.abs(middle[across] - box.center(neighbor)[across]) < reach;
+  };
+  return array.minBy(
+    all.filter((spot) => !turnsEarly(spot)),
+    (spot) => {
+      const away = xy.distance(box.center(spot.box), middle);
+      return spot === current ? away - STAY_MARGIN / zoom : away;
+    },
+  );
 };

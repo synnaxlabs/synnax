@@ -98,6 +98,8 @@ export interface Placeable {
   /** floating keeps the item off the sides until a person places it, so it takes no
    * room there and moves no other item. */
   floating?: boolean;
+  /** textDirection is the way that the text of the item runs. Defaults to x. */
+  textDirection?: direction.Direction;
 }
 
 export interface Arranged<I extends Placeable> {
@@ -184,6 +186,29 @@ export const holds = (sides: Sides, itemKey: string): boolean =>
   Object.values(sides).some(({ items }) =>
     items.some(({ item }) => item.itemKey === itemKey),
   );
+
+// Along the text first: at its start, then at its end.
+const EDGES: Record<direction.Direction, location.Outer[]> = {
+  x: ["left", "right", "top", "bottom"],
+  y: ["top", "bottom", "right", "left"],
+};
+
+/**
+ * freeEdge returns the edge of an item that faces neither the body nor another item. Of
+ * several, it returns the start of the text of the item, then the end.
+ */
+export const freeEdge = (sides: Sides, itemKey: string): location.Outer => {
+  for (const { side, direction: dir, items } of Object.values(sides)) {
+    const index = items.findIndex(({ item }) => item.itemKey === itemKey);
+    if (index === -1) continue;
+    const taken = new Set<location.Location>([location.swap(side)]);
+    if (index > 0) taken.add(dir === "x" ? "left" : "top");
+    if (index < items.length - 1) taken.add(dir === "x" ? "right" : "bottom");
+    const edges = EDGES[items[index].item.textDirection ?? "x"];
+    return edges.find((edge) => !taken.has(edge)) ?? edges[0];
+  }
+  return "left";
+};
 
 /** @returns a text that changes when the place of an item on the screen changes. */
 export const layoutKey = (sides: Sides): string =>
@@ -313,6 +338,28 @@ export const drop = (
   if (from.side === to.side) return write(places, frame, [target]);
   const left = { ...from, items: from.items.filter((i) => !isHeld(i)) };
   return write(places, frame, [left, target]);
+};
+
+/**
+ * dropAlike returns the places with an item moved as it moved on another symbol. A side
+ * that holds other items keeps its alignment. It keeps its direction too, unless the
+ * item landed beside another one there and has one item to sit beside here.
+ * @param sides - The items as the places arrange them.
+ * @param to - The side of the other symbol, with the items that it holds.
+ */
+export const dropAlike = (
+  places: schematic.Places,
+  frame: Frame,
+  sides: Sides,
+  itemKey: string,
+  to: Side,
+): schematic.Places => {
+  const { direction, align, items } = sides[to.side];
+  const others = items.filter(({ item }) => item.itemKey !== itemKey).length;
+  if (others === 0) return drop(places, frame, sides, itemKey, to);
+  const turns = others === 1 && to.items.length > 1;
+  const own = { ...to, align, direction: turns ? to.direction : direction };
+  return drop(places, frame, sides, itemKey, own);
 };
 
 /** @returns the side with an item moved off its place, in the pixels of the screen. */
