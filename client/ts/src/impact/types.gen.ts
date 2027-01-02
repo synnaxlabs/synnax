@@ -115,6 +115,11 @@ const unitPickZSchema = z.object({
   from: z.string().optional(),
   /** rack is the rack of a new record that needs one. */
   rack: rack.keyZ.optional(),
+  /**
+   * device is the device that the file is, one of the devices of its line. The apply
+   * writes the file to that device and moves a global one into the unit.
+   */
+  device: resource.idZ.optional(),
 });
 type UnitPickZSchema = typeof unitPickZSchema;
 export interface UnitPickZ extends UnitPickZSchema {}
@@ -438,7 +443,10 @@ const unitLineZSchema = z.object({
   side: unitSideZ,
   /** record is the record that changes. Absent for a new one. */
   record: resource.idZ.optional(),
-  /** from is the path that the record has now, for a rename. */
+  /**
+   * from is the path that the record has now, for a rename. That of a global device
+   * that the apply moves into the unit is its path among the global records.
+   */
   from: z.string().optional(),
   /** before is the file of the record now. Absent for a new one. */
   before: z.string().optional(),
@@ -465,15 +473,30 @@ const unitLineZSchema = z.object({
    */
   racks: rack.keyZ.array().default(() => []),
   /**
-   * unmatched are the secrets and the certificates that the file of a device names and
-   * that the Core does not have. An apply does not set such a link: a new device has
-   * none, and a stored device keeps the one that it has, if any.
+   * devices are the devices that the file of a found device can be, when it has none
+   * yet: each device of its type with no file, in the unit or global.
+   */
+  devices: resource.idZ.array().default(() => []),
+  /**
+   * waitsFor are the paths of the devices that the record uses and that the apply
+   * leaves out. The apply then leaves out the record too.
+   */
+  waitsFor: z
+    .string()
+    .array()
+    .default(() => []),
+  /**
+   * unmatched are the links of the file to records that the Core does not have: the
+   * secrets and the certificates of a device, and the records that an apply leaves out
+   * of the tabs of a panel. An apply does not set such a link. A new device has none, a
+   * stored device keeps the one that it has, if any, and a panel has no such tab.
    */
   unmatched: unmatchedLinkZ.array().default(() => []),
   /**
    * choice is what the apply does: the pick, or else the default. Absent when a person
-   * must pick, and then the apply fails: one of racks, the delete of a channel with
-   * recorded data, or a line with shortened above zero.
+   * must pick, and then the apply fails: one of racks, the device of a file that has
+   * none yet, the delete of a channel with recorded data, or a line with shortened
+   * above zero.
    */
   choice: unitChoiceZ.optional(),
   /**

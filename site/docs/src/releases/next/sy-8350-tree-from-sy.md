@@ -19,9 +19,10 @@ Three commands put the configuration of a Core in Git and bring it back.
   last apply, the plan shows both versions.
 - Each device has a file too, so the address of a PLC is in Git next to the tasks that
   read it. An apply makes the devices that you set up, such as Modbus and OPC UA
-  servers, and links the tasks to them. A device that the Driver finds, such as an NI
-  module, must be in the project first. The files name the password of a device and
-  never hold it. The plan lists each secret and certificate that the Core does not have.
+  servers, and links the tasks to them. For a device that the Driver finds, such as an
+  NI module, you pick once which one the file is, and the apply moves it into the
+  project. The files name the password of a device and never hold it. The plan lists
+  each secret and certificate that the Core does not have.
 - `sy apply "rig/projects/stand 3"` shows the same plan, asks, and writes every change
   in one transaction. A task that runs goes on with its old configuration until you
   deploy it. A task whose file you deleted stops, and the plan says so first. A channel

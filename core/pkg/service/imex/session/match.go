@@ -429,6 +429,12 @@ type match struct {
 	// fits are the records that target is most likely a rename of: a record of base
 	// with no file now, or a record of the Core with no file.
 	fits []*unitRecord
+	// device reports whether a pick made core the record of target, the file of a found
+	// device.
+	device bool
+	// devices are the records that target, the file of a found device with no record,
+	// can be.
+	devices []*unitRecord
 	// of is the match of the channel or the project whose retention rule the match is,
 	// or nil.
 	of *match
@@ -643,6 +649,19 @@ func (m *matcher) pick(path, from string) error {
 		from,
 		c.target.typ,
 	)
+}
+
+// pairStored makes r, a record of the Core that no file holds, the record of c. The
+// record of base at the place of r becomes the base of c.
+func (m *matcher) pairStored(c *match, r *unitRecord) {
+	at := r.place()
+	if m.unfiled[at] == r {
+		if b, ok := m.lone[at]; ok {
+			m.pairBase(c, b)
+		}
+		delete(m.unfiled, at)
+	}
+	c.core = r
 }
 
 // maxFits is the number of records that a trait can name as fits. A trait that more

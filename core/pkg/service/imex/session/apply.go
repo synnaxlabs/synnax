@@ -177,6 +177,9 @@ func (a *Applier) apply(
 	if err = w.pair(m); err != nil {
 		return UnitResult{}, err
 	}
+	if err = w.matchDevices(m); err != nil {
+		return UnitResult{}, err
+	}
 	rules := matchRules(m, base, files, core)
 	if err = w.plan(m, rules); err != nil {
 		return UnitResult{}, err
@@ -215,6 +218,8 @@ func (a *Applier) newUnitApply(
 		strict:    strict,
 		types:     typesOf(unit.Path),
 		unmatched: make(map[string][]impact.UnmatchedLink),
+		leftOut:   make(map[named]string),
+		arrived:   make(set.Set[named]),
 		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
 			return p.Path
 		}),
@@ -324,9 +329,9 @@ func (w *unitApply) writeLine(l *unitLine) error {
 }
 
 // listUnmatched lists the links that an apply of the file of l would leave out, when l
-// is a device that stays as it is.
+// is a device or a panel that stays as it is.
 func (w *unitApply) listUnmatched(l *unitLine) error {
-	if !resource.IsDevice(l.target.typ) {
+	if !resource.IsDevice(l.target.typ) && l.target.typ != resource.TypePanel {
 		return nil
 	}
 	format, err := w.services.ImEx.Format(l.target.env)

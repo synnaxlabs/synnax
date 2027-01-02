@@ -24,6 +24,15 @@ from x.exceptions import Error
 _CHANGES = 3
 """The exit code of a plan with changes. The code 2 is that of a wrong command line."""
 
+_FOUND: list[resource.Type] = [
+    "ni_chassis",
+    "ni_device",
+    "labjack_device",
+    "ethercat_master",
+    "ethercat_slave",
+]
+"""The types of the devices that only a scan can make."""
+
 
 def add_commands(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
@@ -167,6 +176,17 @@ def _add_plan_options(command: argparse.ArgumentParser) -> None:
         nargs=2,
         metavar=("PATH", "RACK"),
         help="Put the new record at PATH on RACK, the name or the key of a rack.",
+    )
+    command.add_argument(
+        "--device",
+        action="append",
+        default=[],
+        nargs=2,
+        metavar=("PATH", "DEVICE"),
+        help=(
+            "Take DEVICE, the name or the ID of a device that a scan found, as the "
+            "device of the file PATH."
+        ),
     )
     command.add_argument(
         "--holder",
@@ -331,6 +351,25 @@ def _rack_key(client: Synnax, rack: str) -> int:
     return int(rack) if rack.isdecimal() else client.racks.retrieve(name=rack).key
 
 
+def _device_id(client: Synnax, device: str) -> resource.ID:
+    """Returns the ID of the found device that device, its name or its ID, names."""
+    if device.partition(":")[0] in _FOUND:
+        return resource.ID(device)
+    ids = [
+        r.id
+        for r in client.resources.search(device, types=_FOUND, limit=1000)
+        if r.name == device
+    ]
+    if len(ids) == 0:
+        raise ValidationError(f'No scan found a device with the name "{device}".')
+    if len(ids) > 1:
+        raise ValidationError(
+            f'More than one device has the name "{device}". Give the ID of one: '
+            f"{' or '.join(str(i) for i in ids)}"
+        )
+    return ids[0]
+
+
 def _picks(client: Synnax, args: argparse.Namespace) -> list[tree.Pick]:
     """Returns the picks of the options, one for each path."""
     picks: dict[str, tree.Pick] = {}
@@ -348,6 +387,8 @@ def _picks(client: Synnax, args: argparse.Namespace) -> list[tree.Pick]:
         at(new).from_ = old
     for path, rack in args.rack:
         at(path).rack = _rack_key(client, rack)
+    for path, device in args.device:
+        at(path).device = _device_id(client, device)
     return list(picks.values())
 
 
@@ -397,7 +438,12 @@ def _notes(client: Synnax, line: tree.Line) -> str:
     notes = []
     if line.from_ is not None:
         notes.append(f"from {line.from_}")
-    if line.change == "create" and line.side != "files":
+    if len(line.waits_for) > 0:
+        paths = " and ".join(line.waits_for)
+        notes.append(f"uses the device of {paths}, which the apply leaves out")
+    elif line.change == "create" and line.type in _FOUND:
+        notes.append(_device_note(client, line))
+    elif line.change == "create" and line.side != "files":
         notes.append("the Core no longer has it. To make it again: --take PATH")
     elif line.side == "core":
         notes.append("changed only in the Core. To take the file: --take PATH")
@@ -431,6 +477,18 @@ def _notes(client: Synnax, line: tree.Line) -> str:
     elif line.running:
         notes.append("changed, not deployed: the task runs with its old config")
     return "; ".join(notes)
+
+
+def _device_note(client: Synnax, line: tree.Line) -> str:
+    """Returns the note of the file of a found device that has no device yet."""
+    leave = "To leave it out: --keep PATH"
+    if len(line.devices) == 0:
+        return f"no scan found a device that it can be. {leave}"
+    names = [f'"{r.name}" ({r.id})' for r in client.resources.retrieve([*line.devices])]
+    return (
+        "needs a device that a scan found: --device PATH DEVICE, with "
+        f"{' or '.join(names)}. {leave}"
+    )
 
 
 def _shortened(line: tree.Line) -> str:

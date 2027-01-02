@@ -265,7 +265,13 @@ type unitApply struct {
 	lines  []*unitLine
 	// unmatched holds the links that leave left out, by the file that holds them.
 	unmatched map[string][]impact.UnmatchedLink
-	res       UnitResult
+	// leftOut holds the path of each new device that the apply leaves out, and of each
+	// record that it leaves out with one.
+	leftOut map[named]string
+	// arrived are the devices that the unit has with this apply and did not have
+	// before.
+	arrived set.Set[named]
+	res     UnitResult
 }
 
 // start makes the writer of w. For the files of a new project, it makes the project
@@ -295,17 +301,26 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 	return nil
 }
 
-// leave leaves out a link of a device to a secret or a certificate that the Core does
-// not have, and lists it. A person makes the two apart from the files, which hold no
-// value, so a device can come first.
+// leave leaves out a link that the apply cannot set, and lists it: one of a device to a
+// secret or a certificate that the Core does not have, and one of a panel to a record
+// that the apply leaves out. A person makes the secret and the certificate apart from
+// the files, which hold no value, so a device can come first.
 func (w *unitApply) leave(
 	rec fileRecord,
 	t resource.Type,
 	at []string,
 	name imex.Name,
 ) (bool, error) {
-	if !resource.IsDevice(rec.typ) ||
-		t != resource.TypeSecret && t != resource.TypeCertificate {
+	switch {
+	case resource.IsDevice(rec.typ):
+		if t != resource.TypeSecret && t != resource.TypeCertificate {
+			return false, nil
+		}
+	case rec.typ == resource.TypePanel:
+		if _, ok := w.leftOut[named{typ: t, path: name.Text}]; !ok {
+			return false, nil
+		}
+	default:
 		return false, nil
 	}
 	found, err := w.recs.named(t, name.Text)
