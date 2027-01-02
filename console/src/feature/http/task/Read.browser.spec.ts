@@ -729,6 +729,55 @@ describe("Read", () => {
     await waitFor(() => expect(screen.queryByLabelText(/^Body/)).toBeNull());
   });
 
+  it("should save the body that a user types for a QUERY request", async () => {
+    const { draft } = await renderWithServer();
+    await addEndpoint();
+    fireEvent.click(await screen.findByRole("button", { name: "QUERY" }));
+    commitFieldInput(await screen.findByLabelText(/^Body/), '{"unit": "psi"}');
+    await waitFor(async () => {
+      const [ep] = await retrieveEndpoints(draft.key);
+      const request = await retrieveRequest(ep);
+      expect(request.http?.method).toBe("QUERY");
+      expect(request.payload.fields).toMatchObject([
+        { pointer: "/unit", default: "psi" },
+      ]);
+    });
+  });
+
+  it("should name a QUERY endpoint in the color of a GET endpoint", async () => {
+    await renderWithServer([
+      await createEndpoint({ key: "ep1", path: "/data" }),
+      await createEndpoint({ key: "ep2", path: "/search", method: "QUERY" }),
+    ]);
+    const colorOf = async (path: string, method: string) => {
+      const item = await screen.findByRole("treeitem", { name: new RegExp(path) });
+      return getComputedStyle(await within(item).findByText(method)).color;
+    };
+    expect(await colorOf("/search", "QUERY")).toBe(await colorOf("/data", "GET"));
+  });
+
+  it("should keep the request body when the method switches between POST and QUERY", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/search",
+      method: "POST",
+      body: '{"query": "latest"}',
+      fields: [createField("temperature")],
+    });
+    const { payload: sent } = await retrieveRequest(ep);
+    await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/search/ }));
+    for (const method of ["QUERY", "POST"]) {
+      fireEvent.click(await screen.findByRole("button", { name: method }));
+      await waitFor(async () => {
+        const { http: line, payload: held } = await retrieveRequest(ep);
+        expect(line?.method).toBe(method);
+        expect(held).toEqual(sent);
+      });
+      expect(screen.getByDisplayValue('{"query":"latest"}')).toBeTruthy();
+    }
+  });
+
   it("should disable and enable an endpoint through the context menu", async () => {
     const { draft } = await renderWithServer([
       await createEndpoint({ key: "ep1", path: "/data", fields: [createField("v")] }),

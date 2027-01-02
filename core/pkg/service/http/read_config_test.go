@@ -460,6 +460,30 @@ var _ = Describe("Read config", func() {
 			Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
 		})
 
+		It("Should start an endpoint that sends a QUERY request with a body",
+			func(ctx SpecContext) {
+				reply := jsonMessage(
+					"Reply",
+					jsonField("v", "/v", icd.FloatJSONField{}),
+				)
+				request := jsonMessage("QUERY /search", jsonField(
+					"unit", "/unit", icd.StringJSONField{Default: new("psi")},
+				))
+				request.Replies = []icd.MessageKey{reply.Key}
+				request.HTTP = &icd.HTTPRequest{
+					Method: xhttp.MethodQuery,
+					Path:   "/search",
+				}
+				ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, reply}}
+				createICD(ctx, &ic)
+				ch := createChannel(ctx, telem.Float64T)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(
+					ic, readMessage(reply, binding(reply, 0, ch)),
+				)))
+				Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
+			},
+		)
+
 		It("Should start an endpoint whose request names each message it reads",
 			func(ctx SpecContext) {
 				f := createFormat(ctx)

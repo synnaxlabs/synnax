@@ -24,12 +24,18 @@ export interface EndpointLabelProps {
   request?: icd.WriteMessage;
 }
 
-// The API-docs convention: each method gets its own hue.
-const METHOD_COLORS: Partial<Record<http.Method, string>> = {
-  GET: "var(--pluto-secondary-z)",
+const SAFE_COLOR = "var(--pluto-secondary-z)";
+
+// The API-docs convention: a hue for each method. The safe methods share one.
+const METHOD_COLORS: Record<http.Method, string> = {
+  GET: SAFE_COLOR,
+  HEAD: SAFE_COLOR,
+  OPTIONS: SAFE_COLOR,
+  QUERY: SAFE_COLOR,
   POST: "var(--pluto-warning-z)",
   PUT: "var(--pluto-primary-z)",
   PATCH: "var(--pluto-success-z)",
+  DELETE: "var(--pluto-error-z)",
 };
 
 /**

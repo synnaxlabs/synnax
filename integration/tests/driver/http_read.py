@@ -21,6 +21,7 @@ from tests.driver.http_task import (
     read_channel_keys,
 )
 from tests.driver.task import assert_streamed_values, create_states
+from x import payload
 
 
 class HTTPReadFloat(HTTPReadTaskCase):
@@ -108,30 +109,31 @@ class HTTPReadMultipleEndpoints(HTTPReadTaskCase):
 
 
 class HTTPReadParameters(HTTPReadTaskCase):
-    """Sends requests whose parameters change what the simulator answers, and checks
-    each answer.
+    """Sends requests whose parameters or body change what the simulator answers, and
+    checks each answer.
 
     The first request fills its path from a path parameter and sends the default of a
     query parameter, so the simulator scales the temperature to 20. The second sends one
     query parameter with the endpoint's value and one with its default, so the simulator
     counts 2. The third sends the default of a header parameter, so the simulator
-    authenticates the API key.
+    authenticates the API key. The fourth sends a QUERY request with a body, which the
+    simulator echoes.
     """
 
     task_name = "HTTP Read Parameters"
     # The value of the channel of each endpoint, in the order of the endpoints.
-    EXPECTED = [20.0, 2.0, 1.0]
+    EXPECTED = [20.0, 2.0, 1.0, 3.0]
 
     def run(self) -> None:
         self.test_task_exists()
         self.test_start_and_stop()
-        self.test_parameters_reach_the_server()
+        self.test_requests_reach_the_server()
 
-    def test_parameters_reach_the_server(self) -> None:
-        """The simulator answers each request with the value that its parameters
-        select."""
+    def test_requests_reach_the_server(self) -> None:
+        """The simulator answers each request with the value that its parameters or its
+        body select."""
         assert self.tsk is not None
-        self.log("Testing: Parameters reach the server")
+        self.log("Testing: Requests reach the server")
         keys = read_channel_keys(self.tsk)
         with self.client.open_streamer(keys) as streamer, self.tsk.run():
             assert_streamed_values(
@@ -153,6 +155,9 @@ class HTTPReadParameters(HTTPReadTaskCase):
             client, name="http_parameters_count", data_type=i64
         ).key
         auth_key = create_channel(client, name="http_parameters_auth", data_type=u8).key
+        echo_key = create_channel(
+            client, name="http_parameters_echo", data_type=f64
+        ).key
         endpoints = [
             create_read_endpoint(
                 client,
@@ -213,8 +218,26 @@ class HTTPReadParameters(HTTPReadTaskCase):
                     ),
                 ],
             ),
+            create_read_endpoint(
+                client,
+                method="QUERY",
+                path="/api/v1/echo",
+                bindings=[
+                    (
+                        sy.icd.FloatJSONField(name="echo", pointer="/echo/value"),
+                        echo_key,
+                    )
+                ],
+                body=sy.icd.JSONPayload(
+                    fields=[
+                        sy.icd.FloatJSONField(
+                            name="value", pointer="/value", default=payload.Float(3.0)
+                        )
+                    ]
+                ),
+            ),
         ]
-        return endpoints, [temp_key, count_key, auth_key]
+        return endpoints, [temp_key, count_key, auth_key, echo_key]
 
 
 class HTTPReadCappedFanOut(HTTPReadTaskCase):

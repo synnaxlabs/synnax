@@ -217,9 +217,9 @@ def create_app(auth_type: str = "none", delay_ms: int = 0) -> Flask:
             200,
         )
 
-    @app.route("/api/v1/echo", methods=["POST"])
+    @app.route("/api/v1/echo", methods=["POST", "QUERY"])
     def api_echo() -> tuple[Response, int]:
-        """Echoes back the request JSON body. Useful for testing POST."""
+        """Echoes back the request JSON body. Useful for testing POST and QUERY."""
         body = request.get_json(silent=True) or {}
         return (
             jsonify(
@@ -526,6 +526,7 @@ def run_server(
     print(f"  POST {scheme}://{host}:{port}/api/v1/ping         - Ping/pong (POST)")
     print(f"  GET  {scheme}://{host}:{port}/api/v1/metrics      - Sensor metrics")
     print(f"  POST {scheme}://{host}:{port}/api/v1/echo         - Echo request body")
+    print(f"  QUERY {scheme}://{host}:{port}/api/v1/echo        - Echo request body")
     print(f"  GET  {scheme}://{host}:{port}/api/v1/data         - Mixed data types")
     print(
         f"  GET  {scheme}://{host}:{port}/api/v1/device       - Device with enum values"
